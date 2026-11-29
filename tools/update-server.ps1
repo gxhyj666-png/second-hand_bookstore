@@ -65,6 +65,13 @@ $scriptLocal = Join-Path $repo 'deploy\update-server.sh'
 & scp @sshOpts $scriptLocal "${User}@${Server}:/opt/update-server.sh" 2>&1 | Out-Null
 if ($LASTEXITCODE -ne 0) { Fail "更新脚本上传失败（scp 返回 $LASTEXITCODE）" }
 
+# 3.5 有本地凭证文件就一起传（放到 /opt/server.env，由远端脚本落到仓库 .env）
+$envLocal = Join-Path $repo 'deploy\server.env'
+if (Test-Path $envLocal) {
+    & scp @sshOpts $envLocal "${User}@${Server}:/opt/server.env" 2>&1 | Out-Null
+    if ($LASTEXITCODE -ne 0) { Fail "server.env 上传失败（scp 返回 $LASTEXITCODE）" }
+}
+
 # 4. 远端执行
 $remoteCmd = 'bash /opt/update-server.sh'
 if ($Fresh) { $remoteCmd = 'bash /opt/update-server.sh --fresh' }

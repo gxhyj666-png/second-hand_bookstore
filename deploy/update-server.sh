@@ -34,6 +34,11 @@ git fetch "$BUNDLE" 'refs/heads/*:refs/remotes/bundle/*' --force >/dev/null 2>&1
 git reset --hard bundle/main >/dev/null 2>&1 || fail E_GIT_RESET "git reset 失败"
 COMMIT=$(git log --oneline -1 | cut -c1-7)
 
+if [ -f /opt/server.env ]; then
+  cp /opt/server.env "$REPO_DIR/.env"
+  echo "      已写入 $REPO_DIR/.env（短信/实名等运行期开关）"
+fi
+
 echo "[4/8] 数据库"
 if [ "$FRESH" = "yes" ]; then
   docker compose down -v >/dev/null 2>&1 || fail E_DB_DROP "清空数据卷失败"
