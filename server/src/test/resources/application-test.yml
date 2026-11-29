@@ -1,0 +1,27 @@
+# 单测环境：H2 内存库 + 全 mock 第三方。
+# 用内存库是为了让 mvn test 不碰 data/ 里的演示数据，跑完即销毁。
+spring:
+  datasource:
+    driver-class-name: org.h2.Driver
+    url: jdbc:h2:mem:tl_test;MODE=MySQL;DATABASE_TO_LOWER=TRUE;CASE_INSENSITIVE_IDENTIFIERS=TRUE;DB_CLOSE_DELAY=-1
+    username: sa
+    password: ""
+  sql:
+    init:
+      mode: always
+      schema-locations: classpath:schema-h2.sql
+      continue-on-error: false
+
+mybatis-plus:
+  configuration:
+    log-impl: org.apache.ibatis.logging.nologging.NoLoggingImpl
+
+app:
+  sms-provider: mock
+  identity-provider: mock
+  isbn-provider: mock
+  sms-interval-seconds: 0
+
+logging:
+  level:
+    com.textbook.loop: warn

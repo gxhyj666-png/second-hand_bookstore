@@ -1,0 +1,181 @@
+package com.textbook.loop.service;
+
+import com.baomidou.mybatisplus.core.conditions.query.LambdaQueryWrapper;
+import com.baomidou.mybatisplus.core.conditions.update.LambdaUpdateWrapper;
+import com.textbook.loop.common.BizException;
+import com.textbook.loop.domain.BizListing;
+import com.textbook.loop.domain.BizOrders;
+import com.textbook.loop.mapper.BizListingMapper;
+import com.textbook.loop.mapper.BizOrdersMapper;
+import org.junit.jupiter.api.DisplayName;
+import org.junit.jupiter.api.Test;
+import org.springframework.beans.factory.annotation.Autowired;
+import org.springframework.boot.test.context.SpringBootTest;
+import org.springframework.test.context.ActiveProfiles;
+
+import java.math.BigDecimal;
+import java.time.LocalDateTime;
+import java.util.List;
+import java.util.Map;
+
+import static org.junit.jupiter.api.Assertions.assertEquals;
+import static org.junit.jupiter.api.Assertions.assertNotNull;
+import static org.junit.jupiter.api.Assertions.assertThrows;
+import static org.junit.jupiter.api.Assertions.assertTrue;
+
+/**
+ * 交易主链路的回归测试：把"靠人肉点页面才能发现"的几条不变量钉死在代码里。
+ *
+ * <p>覆盖：防超卖、幂等重复提交、非法状态迁移、核销码过期/错码、重复申请退款、越权读单。
+ * 用 H2 内存库 + 种子数据（买家 id=2 张同学、卖家 id=3 李同学、路人 id=5 陈班长）。</p>
+ *
+ * <p>注意：属性在注解里覆盖成 mock，是因为本机可能存在 gitignored 的
+ * application-market-local.yml（会把 identity-provider 切成 aliyun → 单测打外网）。</p>
+ */
+@SpringBootTest(properties = {
+        "app.identity-provider=mock",
+        "app.isbn-provider=mock",
+        "app.sms-provider=mock"
+})
+@ActiveProfiles("test")
+class OrderFlowTest {
+
+    private static final long BUYER = 2L;
+    private static final long SELLER = 3L;
+    private static final long OUTSIDER = 5L;
+    private static final long TEXTBOOK = 1L;
+    private static final long COURSE = 1L;
+
+    @Autowired
+    private OrderService orderService;
+
+    @Autowired
+    private ListingService listingService;
+
+    @Autowired
+    private BizListingMapper listingMapper;
+
+    @Autowired
+    private BizOrdersMapper ordersMapper;
+
+    /** 每个用例现发一本书，避免用例之间互相干扰（种子商品可能被别的用例锁掉）。 */
+    private BizListing freshListing() {
+        return listingService.publish(SELLER, TEXTBOOK, COURSE, new BigDecimal("18.00"), "LIKE_NEW",
+                "单测用书：封面有轻微折痕", "梅园 3 栋 402", List.of());
+    }
+
+    private int bizCode(Runnable action) {
+        BizException ex = assertThrows(BizException.class, action::run);
+        return ex.getCode();
+    }
+
+    @Test
+    @DisplayName("防超卖：同一本书被第二个人下单时直接失败，商品保持 LOCKED")
+    void secondOrderOnSameListingIsRejected() {
+        BizListing listing = freshListing();
+        BizOrders first = orderService.create(BUYER, listing.getId(), null, "ut-lock-first");
+        assertNotNull(first.getOrderNo());
+        assertEquals("PENDING_PAY", first.getStatus());
+
+        int code = bizCode(() -> orderService.create(BUYER, listing.getId(), null, "ut-lock-second"));
+        assertEquals(40900, code);
+
+        BizListing after = listingMapper.selectById(listing.getId());
+        assertEquals("LOCKED", after.getStatus());
+        assertEquals(1, ordersMapper.selectCount(new LambdaQueryWrapper<BizOrders>()
+                .eq(BizOrders::getListingId, listing.getId())));
+    }
+
+    @Test
+    @DisplayName("幂等：同一 requestId 重复下单返回同一张订单，不会重复扣库存")
+    void sameRequestIdReturnsSameOrder() {
+        BizListing listing = freshListing();
+        BizOrders first = orderService.create(BUYER, listing.getId(), null, "ut-idem-same");
+        BizOrders second = orderService.create(BUYER, listing.getId(), null, "ut-idem-same");
+
+        assertEquals(first.getId(), second.getId());
+        assertEquals(first.getOrderNo(), second.getOrderNo());
+        assertEquals(1, ordersMapper.selectCount(new LambdaQueryWrapper<BizOrders>()
+                .eq(BizOrders::getListingId, listing.getId())));
+    }
+
+    @Test
+    @DisplayName("非法状态迁移：未支付的订单不能被卖家核销")
+    void cannotVerifyBeforePayment() {
+        BizListing listing = freshListing();
+        BizOrders order = orderService.create(BUYER, listing.getId(), null, "ut-illegal-verify");
+
+        int code = bizCode(() -> orderService.verify(SELLER, order.getOrderNo(), "123456", "ut-sign.jpg"));
+        assertEquals(40900, code);
+        assertEquals("PENDING_PAY", ordersMapper.selectById(order.getId()).getStatus());
+    }
+
+    @Test
+    @DisplayName("核销码过期：把有效期改到过去，核销必须被拒")
+    void expiredVerifyCodeIsRejected() {
+        BizListing listing = freshListing();
+        BizOrders created = orderService.create(BUYER, listing.getId(), null, "ut-code-expire");
+        orderService.pay(BUYER, created.getOrderNo(), "MOCK");
+
+        Map<String, Object> codeView = orderService.verifyCode(created.getOrderNo(), BUYER);
+        String code = String.valueOf(codeView.get("code"));
+        assertEquals(6, code.length());
+
+        // 直接把有效期改到一分钟前，模拟"买家出示后聊久了"
+        ordersMapper.update(null, new LambdaUpdateWrapper<BizOrders>()
+                .eq(BizOrders::getId, created.getId())
+                .set(BizOrders::getVerifyExpireAt, LocalDateTime.now().minusMinutes(1)));
+
+        BizException ex = assertThrows(BizException.class,
+                () -> orderService.verify(SELLER, created.getOrderNo(), code, "ut-sign.jpg"));
+        assertEquals(40900, ex.getCode());
+        assertTrue(ex.getMessage().contains("过期"), ex.getMessage());
+    }
+
+    @Test
+    @DisplayName("核销码错码：卖家输入错误数字不能完成交易")
+    void wrongVerifyCodeIsRejected() {
+        BizListing listing = freshListing();
+        BizOrders created = orderService.create(BUYER, listing.getId(), null, "ut-code-wrong");
+        orderService.pay(BUYER, created.getOrderNo(), "MOCK");
+        String right = String.valueOf(orderService.verifyCode(created.getOrderNo(), BUYER).get("code"));
+        String wrong = right.equals("000000") ? "111111" : "000000";
+
+        int code = bizCode(() -> orderService.verify(SELLER, created.getOrderNo(), wrong, "ut-sign.jpg"));
+        assertEquals(40900, code);
+        assertEquals("WAIT_VERIFY", ordersMapper.selectById(created.getId()).getStatus());
+    }
+
+    @Test
+    @DisplayName("重复退款：已完成的订单只能提交一次售后申请")
+    void completedOrderCanOnlyRefundOnce() {
+        BizListing listing = freshListing();
+        BizOrders created = orderService.create(BUYER, listing.getId(), null, "ut-refund-once");
+        orderService.pay(BUYER, created.getOrderNo(), "MOCK");
+        String code = String.valueOf(orderService.verifyCode(created.getOrderNo(), BUYER).get("code"));
+        BizOrders done = orderService.verify(SELLER, created.getOrderNo(), code, "ut-sign.jpg");
+        assertEquals("COMPLETED", done.getStatus());
+
+        orderService.applyRefund(BUYER, created.getOrderNo(), "书里有 12 页缺页", "ut-evidence.jpg", "RETURN");
+
+        int second = bizCode(() -> orderService.applyRefund(BUYER, created.getOrderNo(),
+                "再申请一次", "ut-evidence.jpg", "RETURN"));
+        assertEquals(40900, second);
+    }
+
+    @Test
+    @DisplayName("越权：与订单无关的用户看不到订单详情与售后记录")
+    void outsiderCannotReadOrder() {
+        BizListing listing = freshListing();
+        BizOrders created = orderService.create(BUYER, listing.getId(), null, "ut-outsider");
+
+        int detailCode = bizCode(() -> orderService.detail(created.getOrderNo(), OUTSIDER));
+        int refundCode = bizCode(() -> orderService.refunds(created.getOrderNo(), OUTSIDER));
+        assertEquals(40300, detailCode);
+        assertEquals(40300, refundCode);
+
+        // 买卖双方自己看是正常的
+        assertNotNull(orderService.detail(created.getOrderNo(), BUYER));
+        assertNotNull(orderService.detail(created.getOrderNo(), SELLER));
+    }
+}
