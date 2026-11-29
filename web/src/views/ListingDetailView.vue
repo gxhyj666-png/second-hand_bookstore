@@ -448,12 +448,13 @@ onMounted(load)
 }
 .gallery {
   position: relative;
-  margin-top: 12px;
-  border-radius: var(--radius);
+  margin-top: 10px;
+  border-radius: var(--radius-lg);
   overflow: hidden;
-  background: #eef4f1;
+  background: linear-gradient(135deg, #eaf4ef, #f6f8f7);
   aspect-ratio: 4 / 3;
-  max-height: 340px;
+  max-height: 360px;
+  box-shadow: var(--shadow);
 }
 .gallery :deep(.van-swipe) {
   height: 100%;
@@ -474,8 +475,10 @@ onMounted(load)
   background: linear-gradient(135deg, #eaf4ef, #f6f8f7);
 }
 .gallery-fallback span {
-  font-size: 52px;
+  font-size: 58px;
   font-weight: 800;
+  color: #4f9274;
+  letter-spacing: 2px;
 }
 .gallery-fallback small {
   color: var(--muted);
@@ -501,17 +504,20 @@ onMounted(load)
   flex-wrap: wrap;
 }
 .price.big {
-  font-size: 26px;
+  font-size: 30px;
+  letter-spacing: -0.6px;
+  line-height: 1.1;
 }
 .origin {
   color: var(--muted);
   font-size: 12px;
 }
 .title {
-  margin: 8px 0 6px;
+  margin: 10px 0 8px;
   font-size: 19px;
   line-height: 1.45;
   font-weight: 700;
+  letter-spacing: 0.2px;
 }
 .meta-row {
   display: flex;
@@ -527,11 +533,12 @@ onMounted(load)
   gap: 3px;
 }
 .desc {
-  margin: 12px 0 0;
-  padding-top: 12px;
+  margin: 14px 0 0;
+  padding-top: 14px;
   border-top: 1px dashed var(--line);
   color: var(--ink-2);
   font-size: 14px;
+  line-height: 1.75;
   white-space: pre-wrap;
   word-break: break-word;
 }
@@ -551,17 +558,18 @@ onMounted(load)
   font-size: 14px;
 }
 .avatar {
-  width: 46px;
-  height: 46px;
+  width: 48px;
+  height: 48px;
   border-radius: 50%;
   overflow: hidden;
   display: grid;
   place-items: center;
-  background: var(--brand-weak);
+  background: linear-gradient(135deg, #e3f1e9, #f2f7f4);
   color: var(--brand);
   font-size: 20px;
   font-weight: 700;
   flex: none;
+  box-shadow: 0 0 0 3px #fff, 0 2px 8px rgba(31, 106, 77, 0.16);
 }
 .avatar img {
   width: 100%;
@@ -641,9 +649,11 @@ onMounted(load)
   right: 0;
   bottom: 0;
   z-index: 30;
-  background: #fff;
-  border-top: 1px solid var(--line);
-  padding: 8px 12px calc(8px + env(safe-area-inset-bottom, 0px));
+  background: rgba(255, 255, 255, 0.94);
+  backdrop-filter: saturate(160%) blur(14px);
+  border-top: 1px solid rgba(22, 32, 28, 0.06);
+  box-shadow: 0 -8px 24px -18px rgba(16, 32, 24, 0.5);
+  padding: 10px 12px calc(10px + env(safe-area-inset-bottom, 0px));
 }
 .action-inner {
   max-width: 1120px;
@@ -675,9 +685,15 @@ onMounted(load)
 }
 .want-btn {
   flex: 1;
+  height: 44px;
+  font-size: 15px;
+  font-weight: 600;
+  letter-spacing: 0.5px;
 }
 .chat-btn {
   flex: none;
+  height: 44px;
+  padding: 0 14px;
 }
 .popup {
   padding: 16px 14px calc(14px + env(safe-area-inset-bottom, 0px));

@@ -8,9 +8,10 @@
 
     <van-tabbar
       v-if="showTabbar"
+      class="app-tabbar"
       :model-value="activeTab"
-      active-color="#2f7d5a"
-      inactive-color="#9aa0a6"
+      active-color="#1f6a4d"
+      inactive-color="#9aa29c"
       safe-area-inset-bottom
       @change="onTabChange"
     >
@@ -89,5 +90,42 @@ onUnmounted(() => {
 .app-shell {
   min-height: 100vh;
   padding-bottom: env(safe-area-inset-bottom, 0);
+}
+
+.app-tabbar :deep(.van-tabbar-item) {
+  padding-top: 4px;
+}
+
+.app-tabbar :deep(.van-tabbar-item__icon) {
+  font-size: 22px;
+  margin-bottom: 2px;
+}
+
+.app-tabbar :deep(.van-tabbar-item--active .van-tabbar-item__icon) {
+  transform: translateY(-1px);
+  transition: transform 0.18s ease;
+}
+
+/* 中间「发布」做成凸起的品牌色按钮，和次要 tab 拉开层级 */
+.app-tabbar :deep(.van-tabbar-item:nth-child(3) .van-tabbar-item__icon) {
+  width: 36px;
+  height: 36px;
+  margin-top: -12px;
+  margin-bottom: 2px;
+  display: grid;
+  place-items: center;
+  border-radius: 50%;
+  color: #fff;
+  background: linear-gradient(135deg, var(--brand-2), var(--brand));
+  box-shadow: 0 8px 18px -8px rgba(31, 106, 77, 0.9);
+  font-size: 20px;
+}
+
+.app-tabbar :deep(.van-tabbar-item:nth-child(3) .van-tabbar-item__text) {
+  margin-top: 2px;
+}
+
+.app-tabbar :deep(.van-tabbar-item__badge) {
+  box-shadow: 0 0 0 2px #fff;
 }
 </style>

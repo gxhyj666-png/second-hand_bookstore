@@ -487,14 +487,20 @@ onMounted(() => {
   color: var(--ink-2);
   font-size: 13px;
   height: 32px;
-  padding: 0 10px;
+  padding: 0 11px;
   border-radius: 999px;
   cursor: pointer;
+  box-shadow: 0 1px 2px rgba(16, 32, 24, 0.04);
+  transition: all 0.15s ease;
+}
+.chip:hover {
+  border-color: rgba(31, 106, 77, 0.4);
 }
 .chip.active {
-  border-color: var(--brand);
-  color: var(--brand);
-  background: var(--brand-weak);
+  border-color: transparent;
+  color: #fff;
+  background: linear-gradient(135deg, var(--brand-2), var(--brand));
+  box-shadow: 0 6px 14px -8px rgba(31, 106, 77, 0.9);
 }
 .chip.reset {
   color: var(--muted);
@@ -512,9 +518,10 @@ onMounted(() => {
   background: none;
   color: var(--muted);
   font-size: 13px;
-  padding: 6px 10px;
-  border-radius: 8px;
+  padding: 6px 11px;
+  border-radius: 999px;
   cursor: pointer;
+  transition: all 0.15s ease;
 }
 .sort.active {
   color: var(--brand);
@@ -541,7 +548,7 @@ onMounted(() => {
   overflow: hidden;
 }
 .ghost-cover {
-  aspect-ratio: 4 / 3;
+  aspect-ratio: 3 / 2;
   border-radius: 0;
 }
 .ghost-line {

@@ -1,15 +1,27 @@
 :root {
-  --brand: #2f7d5a;
-  --brand-weak: #eaf4ef;
-  --accent: #e6532f;
-  --ink: #1c2226;
-  --ink-2: #4a5459;
-  --muted: #8a9099;
-  --line: #e8ebed;
-  --bg: #f5f6f7;
+  /* 品牌色：墨绿，取自旧书封面与校园梧桐 */
+  --brand: #1f6a4d;
+  --brand-2: #2f8b64;
+  --brand-weak: #e9f4ee;
+  --accent: #e2542a;
+  --ink: #16201c;
+  --ink-2: #45514b;
+  --muted: #8b938d;
+  --line: #e6eae6;
+  --bg: #f4f6f3;
   --card: #fff;
-  --radius: 12px;
-  --shadow: 0 1px 2px rgba(20, 30, 40, 0.04), 0 6px 18px rgba(20, 30, 40, 0.05);
+  --radius: 14px;
+  --radius-lg: 20px;
+  --shadow: 0 1px 2px rgba(16, 32, 24, 0.05), 0 10px 24px -14px rgba(16, 32, 24, 0.22);
+  --shadow-lg: 0 2px 4px rgba(16, 32, 24, 0.06), 0 18px 40px -22px rgba(16, 32, 24, 0.32);
+
+  /* 让 Vant 组件跟随品牌色，避免按钮/标签各用一套绿 */
+  --van-primary-color: #1f6a4d;
+  --van-success-color: #1f6a4d;
+  --van-radius-md: 12px;
+  --van-radius-lg: 16px;
+  --van-text-color: #16201c;
+  --van-text-color-2: #8b938d;
 }
 
 * {
@@ -23,7 +35,9 @@ body {
   background: var(--bg);
   color: var(--ink);
   font: 15px/1.6 -apple-system, BlinkMacSystemFont, 'PingFang SC', 'Hiragino Sans GB',
-    'Microsoft YaHei', 'Helvetica Neue', Arial, sans-serif;
+    'Microsoft YaHei', 'Noto Sans SC', 'Helvetica Neue', Arial, sans-serif;
+  -webkit-font-smoothing: antialiased;
+  text-rendering: optimizeLegibility;
 }
 
 a {
@@ -36,15 +50,38 @@ img {
   max-width: 100%;
 }
 
+::selection {
+  background: rgba(31, 106, 77, 0.16);
+}
+
+::-webkit-scrollbar {
+  width: 8px;
+  height: 8px;
+}
+
+::-webkit-scrollbar-thumb {
+  background: rgba(22, 32, 28, 0.16);
+  border-radius: 999px;
+}
+
+::-webkit-scrollbar-thumb:hover {
+  background: rgba(22, 32, 28, 0.26);
+}
+
+:focus-visible {
+  outline: 2px solid rgba(31, 106, 77, 0.5);
+  outline-offset: 2px;
+}
+
 .page {
   min-height: 100vh;
-  padding-bottom: calc(64px + env(safe-area-inset-bottom, 0px));
+  padding-bottom: calc(76px + env(safe-area-inset-bottom, 0px));
 }
 
 /* 手机单列、平板两列、桌面三到四列 —— 一套代码同时服务 PC 浏览器与手机浏览器 */
 .container {
   width: 100%;
-  max-width: 1120px;
+  max-width: 1160px;
   margin: 0 auto;
   padding: 0 12px;
 }
@@ -73,9 +110,9 @@ img {
 
 .card {
   background: var(--card);
-  border-radius: var(--radius);
+  border-radius: var(--radius-lg);
   box-shadow: var(--shadow);
-  padding: 14px;
+  padding: 16px;
 }
 
 .row {
@@ -100,46 +137,68 @@ img {
   color: var(--accent);
   font-weight: 700;
   font-variant-numeric: tabular-nums;
+  letter-spacing: -0.2px;
 }
 
 .tag {
-  display: inline-block;
-  padding: 1px 7px;
+  display: inline-flex;
+  align-items: center;
+  gap: 3px;
+  padding: 1px 8px;
   border-radius: 999px;
   font-size: 12px;
   line-height: 18px;
   background: var(--brand-weak);
   color: var(--brand);
+  font-weight: 500;
+  white-space: nowrap;
 }
 
 .tag.warn {
-  background: #fff4e5;
-  color: #b26a00;
+  background: #fff3e0;
+  color: #a86200;
 }
 
 .tag.muted {
-  background: #f1f3f4;
-  color: #6b6f76;
+  background: #f1f3f2;
+  color: #6b736e;
 }
 
 .tag.danger {
   background: #fdecea;
-  color: #c0392b;
+  color: #bf392a;
 }
 
 .section-title {
   display: flex;
   align-items: center;
   justify-content: space-between;
-  margin: 18px 0 10px;
-  font-size: 16px;
+  gap: 10px;
+  margin: 22px 0 12px;
+  font-size: 17px;
   font-weight: 700;
+  letter-spacing: 0.2px;
+}
+
+.section-title::before {
+  content: '';
+  width: 4px;
+  height: 16px;
+  border-radius: 999px;
+  background: linear-gradient(180deg, var(--brand-2), var(--brand));
+}
+
+.section-title > :first-child {
+  flex: 1;
 }
 
 .section-title .more {
   font-size: 13px;
   font-weight: 400;
   color: var(--muted);
+  display: inline-flex;
+  align-items: center;
+  gap: 2px;
 }
 
 .clamp-2 {
@@ -156,7 +215,7 @@ img {
 }
 
 .skeleton {
-  background: linear-gradient(90deg, #eef0f2 25%, #f6f7f8 37%, #eef0f2 63%);
+  background: linear-gradient(90deg, #eceeec 25%, #f5f7f5 37%, #eceeec 63%);
   background-size: 400% 100%;
   animation: shimmer 1.2s ease-in-out infinite;
   border-radius: 8px;
@@ -172,5 +231,40 @@ img {
 }
 
 .van-tabbar {
-  border-top: 1px solid var(--line);
+  border-top: 1px solid rgba(22, 32, 28, 0.06);
+  background: rgba(255, 255, 255, 0.94) !important;
+  backdrop-filter: saturate(150%) blur(12px);
+  box-shadow: 0 -6px 20px -16px rgba(16, 32, 24, 0.4);
+}
+
+.van-tabbar-item__text {
+  font-size: 11px;
+  letter-spacing: 0.2px;
+}
+
+.van-button--primary {
+  background-image: linear-gradient(135deg, var(--brand-2), var(--brand));
+  border-color: transparent;
+  box-shadow: 0 6px 16px -10px rgba(31, 106, 77, 0.9);
+}
+
+.van-button--primary.van-button--plain {
+  background-image: none;
+  background: var(--brand-weak);
+  border-color: rgba(31, 106, 77, 0.24);
+  color: var(--brand);
+  box-shadow: none;
+}
+
+.van-cell {
+  font-size: 14px;
+}
+
+.van-cell-group--inset {
+  border-radius: var(--radius) !important;
+  overflow: hidden;
+}
+
+.van-empty__description {
+  color: var(--muted);
 }

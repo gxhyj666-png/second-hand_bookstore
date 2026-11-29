@@ -218,10 +218,25 @@ onMounted(load)
   background: var(--bg);
 }
 .profile-hero {
-  background: linear-gradient(150deg, #245f45 0%, #2f7d5a 60%, #4fa37e 100%);
+  position: relative;
+  overflow: hidden;
+  background:
+    radial-gradient(120% 90% at 92% -20%, rgba(255, 255, 255, 0.24) 0%, rgba(255, 255, 255, 0) 60%),
+    linear-gradient(150deg, #1e6448 0%, #2b7b5a 58%, #46a17a 100%);
   color: #fff;
-  padding: 30px 18px 58px;
-  border-radius: 0 0 20px 20px;
+  padding: 30px 18px 62px;
+  border-radius: 0 0 26px 26px;
+}
+.profile-hero::after {
+  content: "";
+  position: absolute;
+  width: 180px;
+  height: 180px;
+  right: -70px;
+  top: -60px;
+  border-radius: 50%;
+  border: 1px solid rgba(255, 255, 255, 0.16);
+  pointer-events: none;
 }
 .profile {
   display: flex;
@@ -229,15 +244,16 @@ onMounted(load)
   gap: 14px;
 }
 .avatar {
-  width: 60px;
-  height: 60px;
+  width: 62px;
+  height: 62px;
   border-radius: 50%;
   overflow: hidden;
   flex: none;
   display: grid;
   place-items: center;
-  background: rgba(255, 255, 255, 0.2);
-  border: 2px solid rgba(255, 255, 255, 0.45);
+  background: rgba(255, 255, 255, 0.18);
+  border: 2px solid rgba(255, 255, 255, 0.5);
+  box-shadow: 0 6px 16px -10px rgba(0, 0, 0, 0.6);
   font-size: 24px;
   font-weight: 800;
 }
@@ -296,8 +312,10 @@ onMounted(load)
 .stats {
   margin-top: 20px;
   display: flex;
-  background: rgba(255, 255, 255, 0.13);
-  border-radius: 12px;
+  background: rgba(255, 255, 255, 0.14);
+  border: 1px solid rgba(255, 255, 255, 0.14);
+  backdrop-filter: blur(6px);
+  border-radius: 16px;
   overflow: hidden;
 }
 .stat {
@@ -341,8 +359,9 @@ onMounted(load)
   background: transparent;
 }
 .container {
-  margin-top: -36px;
+  margin-top: -42px;
   position: relative;
+  z-index: 1;
 }
 .verify-banner {
   display: flex;
@@ -382,16 +401,21 @@ onMounted(load)
 .quick {
   border: 0;
   background: #fff;
-  border-radius: 12px;
-  padding: 12px 4px;
+  border-radius: 16px;
+  padding: 14px 4px;
   display: flex;
   flex-direction: column;
   align-items: center;
-  gap: 6px;
+  gap: 7px;
   font-size: 12px;
   color: var(--ink-2);
   cursor: pointer;
   box-shadow: var(--shadow);
+  transition: transform 0.15s ease, box-shadow 0.15s ease;
+}
+.quick:hover {
+  transform: translateY(-2px);
+  box-shadow: var(--shadow-lg);
 }
 .quick-icon {
   position: relative;
@@ -415,6 +439,13 @@ onMounted(load)
 }
 .menu-group {
   overflow: hidden;
+}
+.menu-group :deep(.van-cell) {
+  padding: 13px 16px;
+}
+.menu-group :deep(.van-cell__left-icon) {
+  color: var(--brand);
+  font-size: 18px;
 }
 .unread {
   color: var(--accent);

@@ -334,9 +334,10 @@ onUnmounted(() => {
   color: #e2703a;
 }
 .orders-head {
-  background: #fff;
+  background: linear-gradient(180deg, #fff 0%, #fbfcfb 100%);
   padding: 20px 16px 0;
   border-bottom: 1px solid var(--line);
+  box-shadow: 0 8px 20px -22px rgba(16, 32, 24, 0.55);
 }
 .orders-head h1 {
   margin: 0 0 4px;
@@ -362,15 +363,26 @@ onUnmounted(() => {
   padding: 6px 14px;
   font-size: 13px;
   cursor: pointer;
+  box-shadow: 0 1px 2px rgba(16, 32, 24, 0.04);
+  transition: all 0.15s ease;
+}
+.chip:hover {
+  border-color: rgba(31, 106, 77, 0.4);
 }
 .chip.active {
-  border-color: var(--brand);
-  background: var(--brand);
+  border-color: transparent;
+  background: linear-gradient(135deg, var(--brand-2), var(--brand));
   color: #fff;
+  box-shadow: 0 6px 14px -8px rgba(31, 106, 77, 0.9);
 }
 .order-card {
-  margin-bottom: 10px;
+  margin-bottom: 12px;
   cursor: pointer;
+  transition: transform 0.15s ease, box-shadow 0.15s ease;
+}
+.order-card:hover {
+  transform: translateY(-2px);
+  box-shadow: var(--shadow-lg);
 }
 .order-top {
   font-size: 12px;
@@ -386,15 +398,15 @@ onUnmounted(() => {
   margin-top: 10px;
 }
 .thumb {
-  width: 54px;
-  height: 70px;
-  border-radius: 8px;
+  width: 56px;
+  height: 72px;
+  border-radius: 10px;
   overflow: hidden;
   flex: none;
   display: grid;
   place-items: center;
-  background: var(--brand-weak);
-  color: var(--brand);
+  background: linear-gradient(135deg, #e7f2ec, #f3f8f5);
+  color: #4f9274;
   font-size: 22px;
   font-weight: 700;
 }
@@ -416,7 +428,8 @@ onUnmounted(() => {
   font-size: 12px;
 }
 .amount {
-  font-size: 16px;
+  font-size: 17px;
+  font-weight: 700;
   flex: none;
 }
 .order-actions {

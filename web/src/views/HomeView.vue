@@ -13,11 +13,11 @@
         <h1 class="greet">{{ greeting }}，{{ store.isLogin ? store.nickname : '同学' }}</h1>
         <p class="sub">
           <template v-if="store.isLogin">
-            信用分 <strong>{{ store.creditScore }}</strong>
-            <span v-if="store.verified" class="tag">已认证</span>
-            <span v-else class="muted">· 完成学号认证更可信</span>
+            <span class="credit-pill">信用分 <strong>{{ store.creditScore }}</strong></span>
+            <span v-if="store.verified" class="verify-pill">已认证</span>
+            <span v-else class="muted-light">完成学生认证更可信</span>
           </template>
-          <template v-else>校内实名交易，毕业季把教材传给下一届</template>
+          <template v-else>校内实名交易 · 毕业季把教材传给下一届</template>
         </p>
 
         <div class="search-pill" role="button" tabindex="0" @click="go('/search')" @keyup.enter="go('/search')">
@@ -237,35 +237,65 @@ onActivated(() => {
 .home {
   background: var(--bg);
 }
+
+/* 顶部：深绿渐变 + 两圈柔光，压住大面积纯色 */
 .hero {
-  padding: 16px 0 20px;
-  background: linear-gradient(160deg, #2f7d5a 0%, #3f8f6c 58%, #56a381 100%);
+  position: relative;
+  padding: 18px 0 42px;
+  background:
+    radial-gradient(120% 80% at 88% -10%, rgba(255, 255, 255, 0.26) 0%, rgba(255, 255, 255, 0) 55%),
+    radial-gradient(90% 70% at 0% 110%, rgba(9, 62, 42, 0.45) 0%, rgba(9, 62, 42, 0) 60%),
+    linear-gradient(160deg, #1f6a4d 0%, #2c7d5c 55%, #46a17a 100%);
   color: #fff;
-  border-radius: 0 0 22px 22px;
+  border-radius: 0 0 26px 26px;
+  overflow: hidden;
+}
+.hero::before,
+.hero::after {
+  content: '';
+  position: absolute;
+  border-radius: 50%;
+  border: 1px solid rgba(255, 255, 255, 0.14);
+  pointer-events: none;
+}
+.hero::before {
+  width: 220px;
+  height: 220px;
+  right: -70px;
+  top: -90px;
+}
+.hero::after {
+  width: 140px;
+  height: 140px;
+  right: 24px;
+  top: 30px;
+  border-color: rgba(255, 255, 255, 0.1);
 }
 .brand-row {
-  align-items: flex-start;
+  align-items: center;
 }
 .brand {
   font-size: 19px;
   font-weight: 800;
   letter-spacing: 1px;
+  display: flex;
+  align-items: baseline;
 }
 .brand small {
   font-size: 11px;
   font-weight: 400;
-  opacity: 0.75;
-  margin-left: 4px;
-  letter-spacing: 0;
+  opacity: 0.72;
+  margin-left: 6px;
+  letter-spacing: 0.4px;
 }
 .brand-dot {
-  margin: 0 2px;
-  opacity: 0.6;
+  margin: 0 3px;
+  opacity: 0.55;
 }
 .msg-btn {
   position: relative;
-  border: 0;
-  background: rgba(255, 255, 255, 0.16);
+  border: 1px solid rgba(255, 255, 255, 0.22);
+  background: rgba(255, 255, 255, 0.14);
   color: #fff;
   width: 38px;
   height: 38px;
@@ -273,11 +303,16 @@ onActivated(() => {
   display: grid;
   place-items: center;
   cursor: pointer;
+  backdrop-filter: blur(6px);
+  transition: background 0.15s ease;
+}
+.msg-btn:hover {
+  background: rgba(255, 255, 255, 0.24);
 }
 .badge {
   position: absolute;
-  top: -2px;
-  right: -2px;
+  top: -3px;
+  right: -3px;
   min-width: 17px;
   height: 17px;
   padding: 0 4px;
@@ -287,76 +322,117 @@ onActivated(() => {
   font-size: 10px;
   line-height: 17px;
   text-align: center;
+  box-shadow: 0 0 0 2px rgba(31, 106, 77, 0.6);
 }
 .greet {
-  margin: 14px 0 4px;
-  font-size: 24px;
-  line-height: 1.3;
-  font-weight: 700;
+  margin: 16px 0 6px;
+  font-size: 25px;
+  line-height: 1.28;
+  font-weight: 800;
+  letter-spacing: 0.3px;
 }
 .sub {
-  margin: 0 0 14px;
+  margin: 0 0 16px;
   font-size: 13px;
-  opacity: 0.88;
+  opacity: 0.92;
   display: flex;
   align-items: center;
   flex-wrap: wrap;
-  gap: 6px;
+  gap: 8px;
 }
-.sub strong {
-  font-size: 15px;
+.credit-pill {
+  display: inline-flex;
+  align-items: center;
+  gap: 4px;
+  padding: 2px 10px;
+  border-radius: 999px;
+  background: rgba(255, 255, 255, 0.18);
+  border: 1px solid rgba(255, 255, 255, 0.16);
+  font-size: 12px;
 }
-.sub .tag {
-  background: rgba(255, 255, 255, 0.22);
-  color: #fff;
+.credit-pill strong {
+  font-size: 14px;
+  font-weight: 700;
+  font-variant-numeric: tabular-nums;
 }
-.sub .muted {
-  color: rgba(255, 255, 255, 0.75);
+.verify-pill {
+  font-size: 12px;
+  padding: 1px 9px;
+  border-radius: 999px;
+  background: #fff;
+  color: var(--brand);
+  font-weight: 600;
+}
+.muted-light {
+  color: rgba(255, 255, 255, 0.72);
+  font-size: 12px;
 }
 .search-pill {
   display: flex;
   align-items: center;
   gap: 8px;
-  height: 44px;
-  padding: 0 8px 0 14px;
+  height: 46px;
+  padding: 0 6px 0 14px;
   border-radius: 999px;
   background: #fff;
   color: var(--muted);
   font-size: 14px;
   cursor: pointer;
-  box-shadow: 0 6px 18px rgba(12, 44, 30, 0.16);
+  box-shadow: 0 10px 24px -14px rgba(6, 34, 23, 0.8);
+  transition: box-shadow 0.2s ease, transform 0.15s ease;
+}
+.search-pill:hover {
+  box-shadow: 0 14px 30px -14px rgba(6, 34, 23, 0.85);
 }
 .search-pill span:nth-child(2) {
   flex: 1;
 }
 .search-go {
-  background: var(--brand-weak);
-  color: var(--brand);
+  background: linear-gradient(135deg, var(--brand-2), var(--brand));
+  color: #fff;
   font-size: 13px;
   font-weight: 600;
-  padding: 5px 14px;
+  padding: 7px 16px;
   border-radius: 999px;
 }
 .content {
   min-height: 50vh;
   padding-bottom: 16px;
 }
+
+/* 入口磁贴要压在 hero 底边上，pull-refresh 默认 overflow:hidden 会把它裁掉 */
+.home :deep(.van-pull-refresh),
+.home :deep(.van-pull-refresh__track) {
+  overflow: visible;
+}
+
+/* 入口磁贴：做成浮起在白底上的卡片，压住 hero 底边 */
 .tiles {
-  margin: 16px 0 2px;
+  position: relative;
+  z-index: 1;
+  margin: -26px 0 4px;
+  padding: 14px 8px 10px;
   display: grid;
   grid-template-columns: repeat(6, minmax(0, 1fr));
   gap: 4px;
+  background: var(--card);
+  border-radius: var(--radius-lg);
+  box-shadow: var(--shadow-lg);
 }
 .tile {
   display: flex;
   flex-direction: column;
   align-items: center;
-  gap: 6px;
-  padding: 8px 0;
-  border-radius: 12px;
+  gap: 7px;
+  padding: 6px 0 4px;
+  border-radius: 14px;
+  transition: background 0.15s ease;
+}
+.tile:hover {
+  background: rgba(31, 106, 77, 0.05);
 }
 .tile:active {
-  background: rgba(0, 0, 0, 0.03);
+  background: rgba(31, 106, 77, 0.09);
 }
 .tile-icon {
   position: relative;
@@ -365,6 +441,7 @@ onActivated(() => {
   border-radius: 14px;
   display: grid;
   place-items: center;
+  box-shadow: inset 0 0 0 1px rgba(16, 32, 24, 0.04);
 }
 .tile-badge {
   position: absolute;
@@ -383,15 +460,16 @@ onActivated(() => {
 .tile-text {
   font-size: 12px;
   color: var(--ink-2);
+  font-weight: 500;
 }
 .ghost {
   background: var(--card);
-  border-radius: var(--radius);
+  border-radius: var(--radius-lg);
   padding-bottom: 12px;
   overflow: hidden;
 }
 .ghost-cover {
-  aspect-ratio: 4 / 3;
+  aspect-ratio: 3 / 2;
   border-radius: 0;
 }
 .ghost-line {
@@ -402,9 +480,9 @@ onActivated(() => {
   width: 50%;
 }
 .ghost-group {
-  min-width: 240px;
+  min-width: 250px;
   height: 132px;
-  border-radius: var(--radius);
+  border-radius: var(--radius-lg);
 }
 .empty-card {
   padding: 0;
@@ -414,9 +492,9 @@ onActivated(() => {
 }
 .group-strip {
   display: flex;
-  gap: 10px;
+  gap: 12px;
   overflow-x: auto;
-  padding: 2px 2px 6px;
+  padding: 2px 2px 8px;
   scroll-snap-type: x mandatory;
   -webkit-overflow-scrolling: touch;
 }
@@ -424,10 +502,15 @@ onActivated(() => {
   flex: 0 0 250px;
   scroll-snap-align: start;
   background: var(--card);
-  border-radius: var(--radius);
+  border-radius: var(--radius-lg);
   box-shadow: var(--shadow);
-  padding: 12px 14px;
+  padding: 14px;
   cursor: pointer;
+  transition: transform 0.18s ease, box-shadow 0.18s ease;
+}
+.group-card:hover {
+  transform: translateY(-2px);
+  box-shadow: var(--shadow-lg);
 }
 .group-card .progress {
   margin: 10px 0 6px;
@@ -435,14 +518,14 @@ onActivated(() => {
 .progress {
   height: 8px;
   border-radius: 999px;
-  background: #f0f2f3;
+  background: #eef1ee;
   overflow: hidden;
 }
 .progress i {
   display: block;
   height: 100%;
   border-radius: 999px;
-  background: linear-gradient(90deg, #7fb69b, var(--brand));
+  background: linear-gradient(90deg, #7ec3a1, var(--brand));
   transition: width 0.3s ease;
 }
 .group-foot {
@@ -455,10 +538,14 @@ onActivated(() => {
   gap: 4px;
   font-size: 12px;
 }
-@media (max-width: 420px) {
+@media (max-width: 520px) {
   .tiles {
     grid-template-columns: repeat(3, minmax(0, 1fr));
     row-gap: 10px;
+    padding: 12px 6px;
+  }
+  .greet {
+    font-size: 22px;
   }
 }
 </style>
