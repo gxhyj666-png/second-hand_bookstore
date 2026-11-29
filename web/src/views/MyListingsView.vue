@@ -352,7 +352,7 @@ onMounted(() => fetchPage(true))
   color: #64748b;
 }
 .tag.sold {
-  background: #eef2ff;
+  background: var(--brand-weak);
   color: #4f46e5;
 }
 .muted {

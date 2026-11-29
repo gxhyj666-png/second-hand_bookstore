@@ -305,7 +305,7 @@ onMounted(load)
   margin-top: 12px;
   border-radius: var(--radius);
   padding: 16px;
-  background: linear-gradient(140deg, #245f45, #3d8a66);
+  background: linear-gradient(140deg, var(--brand), #3d8a66);
   color: #fff;
 }
 .invite-tag {
@@ -363,7 +363,7 @@ onMounted(load)
   display: block;
   height: 100%;
   border-radius: 999px;
-  background: linear-gradient(90deg, #4fa37e, #2f7d5a);
+  background: linear-gradient(90deg, var(--brand-2), var(--brand));
   transition: width 0.3s;
 }
 .progress-tip {

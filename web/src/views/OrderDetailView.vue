@@ -1107,7 +1107,7 @@ onBeforeUnmount(() => {
   background: var(--brand);
 }
 .tl-item.active .tl-dot {
-  background: #e2703a;
+  background: var(--accent);
   box-shadow: 0 0 0 4px rgba(226, 112, 58, 0.16);
 }
 .tl-body {
@@ -1152,7 +1152,7 @@ onBeforeUnmount(() => {
   display: flex;
   gap: 12px;
   align-items: flex-start;
-  background: linear-gradient(135deg, #2f7d5a, #4c9d78);
+  background: linear-gradient(135deg, var(--brand), var(--brand-2));
   color: #fff;
 }
 .status-hero.warn {
@@ -1162,7 +1162,7 @@ onBeforeUnmount(() => {
   background: linear-gradient(135deg, #6b7480, #8b939c);
 }
 .status-hero.done {
-  background: linear-gradient(135deg, #245f45, #3d8a66);
+  background: linear-gradient(135deg, var(--brand), #3d8a66);
 }
 .status-hero.danger {
   background: linear-gradient(135deg, #b54a3a, #d2644f);

@@ -140,7 +140,7 @@ const greeting = computed(() => {
 const badgeText = computed(() => (store.unread > 99 ? '99+' : String(store.unread)))
 
 const tiles = computed(() => [
-  { text: '找书', path: '/search', icon: 'search', bg: '#eaf4ef', color: '#2f7d5a' },
+  { text: '找书', path: '/search', icon: 'search', bg: 'var(--brand-weak)', color: 'var(--brand)' },
   { text: '发布', path: '/publish', icon: 'plus', bg: '#fff1ec', color: '#e6532f' },
   { text: '接龙', path: '/group-buys', icon: 'friends-o', bg: '#eef3ff', color: '#3b6fd4' },
   { text: '自提点', path: '/pickup', icon: 'location-o', bg: '#f3eefe', color: '#7a4fd0' },
@@ -149,8 +149,8 @@ const tiles = computed(() => [
     text: '消息',
     path: '/notices',
     icon: 'chat-o',
-    bg: '#eaf4ef',
-    color: '#2f7d5a',
+    bg: 'var(--brand-weak)',
+    color: 'var(--brand)',
     badge: store.isLogin && store.unread > 0
   }
 ])

@@ -417,7 +417,7 @@ onMounted(() => {
   background: linear-gradient(135deg, #e08a2e, #e6a23c);
 }
 .hero.ok {
-  background: linear-gradient(135deg, #245f45, #3d8a66);
+  background: linear-gradient(135deg, var(--brand), #3d8a66);
 }
 .hero.danger {
   background: linear-gradient(135deg, #b54a3a, #d2644f);

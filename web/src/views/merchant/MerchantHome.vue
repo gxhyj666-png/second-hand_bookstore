@@ -95,37 +95,159 @@ onMounted(load)
 </script>
 
 <style scoped>
-.mch-page { padding-bottom: 24px; background: #f5f6fa; min-height: 100vh; }
-.shop { display: flex; align-items: center; justify-content: space-between; gap: 12px; padding: 16px; background: linear-gradient(135deg, #4f7cff, #7aa2ff); color: #fff; }
-.shop h1 { margin: 0 0 4px; font-size: 18px; }
-.shop p { margin: 0; font-size: 12px; opacity: 0.85; }
-.grid { display: grid; grid-template-columns: repeat(3, 1fr); gap: 8px; padding: 12px; }
-.cell { background: #fff; border-radius: 12px; padding: 12px 8px; text-align: center; }
-.cell strong { display: block; font-size: 17px; color: #1f2d3d; }
-.cell span { font-size: 12px; color: #8a94a6; }
-.cell.warn strong { color: #ef6c2f; }
-.card { margin: 4px 12px 12px; background: #fff; border-radius: 12px; padding: 14px; }
-.card h2 { margin: 0 0 10px; font-size: 14px; color: #1f2d3d; }
-.bars { display: flex; align-items: flex-end; gap: 6px; height: 110px; }
-.bar { flex: 1; display: flex; flex-direction: column; justify-content: flex-end; align-items: center; height: 100%; }
-.bar-inner { width: 60%; background: linear-gradient(180deg, #7aa2ff, #4f7cff); border-radius: 6px 6px 0 0; transition: height 0.3s; }
-.bar span { margin-top: 6px; font-size: 10px; color: #98a2b3; }
-.tip { margin: 8px 0 0; font-size: 12px; color: #6b7485; }
-.links { margin: 0 12px; }
+.mch-page {
+  padding-bottom: 92px;
+  background: var(--bg);
+  min-height: 100vh;
+}
+
+/* 店铺头：与首页同一套墨绿渐变，不再是蓝色 */
+.shop {
+  position: relative;
+  overflow: hidden;
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 12px;
+  padding: 18px 16px 22px;
+  background:
+    radial-gradient(120% 90% at 92% -20%, rgba(255, 255, 255, 0.22) 0%, rgba(255, 255, 255, 0) 60%),
+    linear-gradient(150deg, #1e6448 0%, #2b7b5a 58%, #46a17a 100%);
+  color: #fff;
+}
+.shop::after {
+  content: '';
+  position: absolute;
+  width: 160px;
+  height: 160px;
+  right: -50px;
+  bottom: -90px;
+  border-radius: 50%;
+  border: 1px solid rgba(255, 255, 255, 0.16);
+}
+.shop h1 {
+  margin: 0 0 4px;
+  font-size: 19px;
+  font-weight: 800;
+  letter-spacing: 0.3px;
+}
+.shop p {
+  margin: 0;
+  font-size: 12px;
+  opacity: 0.82;
+}
+.shop :deep(.van-button--plain) {
+  background: rgba(255, 255, 255, 0.16);
+  border-color: rgba(255, 255, 255, 0.42);
+  color: #fff;
+}
+
+/* 六格指标：白卡带投影，待处理项用暖色数字 */
+.grid {
+  display: grid;
+  grid-template-columns: repeat(3, 1fr);
+  gap: 10px;
+  padding: 14px 12px 2px;
+}
+.cell {
+  background: var(--card);
+  border-radius: 16px;
+  padding: 14px 8px;
+  text-align: center;
+  box-shadow: var(--shadow);
+}
+.cell[role='button'],
+.cell.warn {
+  cursor: pointer;
+}
+.cell strong {
+  display: block;
+  font-size: 18px;
+  font-weight: 800;
+  color: var(--ink);
+  font-variant-numeric: tabular-nums;
+  letter-spacing: -0.3px;
+}
+.cell span {
+  font-size: 12px;
+  color: var(--muted);
+}
+.cell.warn strong {
+  color: var(--accent);
+}
+
 .expose {
   display: flex;
   align-items: center;
   justify-content: space-between;
-  margin: 10px 12px 0;
-  padding: 8px 10px;
-  border-radius: 10px;
-  background: #f4f8f6;
+  gap: 8px;
+  margin: 12px 12px 0;
+  padding: 10px 12px;
+  border-radius: 14px;
+  background: var(--brand-weak);
   font-size: 12px;
-  color: #4a5568;
+  color: var(--ink-2);
 }
 .expose .go {
   color: var(--brand);
   font-weight: 700;
   cursor: pointer;
+  white-space: nowrap;
+}
+
+.card {
+  margin: 12px;
+  background: var(--card);
+  border-radius: var(--radius-lg);
+  padding: 16px;
+  box-shadow: var(--shadow);
+}
+.card h2 {
+  margin: 0 0 12px;
+  font-size: 15px;
+  color: var(--ink);
+}
+.bars {
+  display: flex;
+  align-items: flex-end;
+  gap: 6px;
+  height: 110px;
+}
+.bar {
+  flex: 1;
+  display: flex;
+  flex-direction: column;
+  justify-content: flex-end;
+  align-items: center;
+  height: 100%;
+}
+.bar-inner {
+  width: 62%;
+  background: linear-gradient(180deg, #7ec3a1, var(--brand));
+  border-radius: 6px 6px 0 0;
+  transition: height 0.3s;
+}
+.bar span {
+  margin-top: 6px;
+  font-size: 10px;
+  color: var(--muted);
+}
+.tip {
+  margin: 10px 0 0;
+  font-size: 12px;
+  color: var(--ink-2);
+}
+
+.links {
+  margin: 0 12px 12px;
+  border-radius: var(--radius-lg);
+  overflow: hidden;
+}
+.links :deep(.van-cell__left-icon) {
+  color: var(--brand);
+}
+.links :deep(.van-cell) {
+  padding: 14px 16px;
+  font-size: 14px;
 }
 </style>

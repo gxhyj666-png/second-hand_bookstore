@@ -4,7 +4,7 @@
 
     <div class="container">
       <div class="intro">
-        <h1>把用过的教材<br />传给下一届同学</h1>
+        <h1>把用过的教材<br /><em>传给下一届同学</em></h1>
         <p>填写真实品相与取书地点，成交更快。</p>
       </div>
 
@@ -484,14 +484,23 @@ onMounted(() => {
   background: var(--bg);
 }
 .intro {
-  padding: 18px 4px 10px;
+  padding: 16px 4px 12px;
 }
 .intro h1 {
-  margin: 0 0 6px;
-  font-size: 24px;
-  line-height: 1.35;
+  position: relative;
+  margin: 0 0 8px;
+  font-size: 25px;
+  line-height: 1.34;
   font-weight: 800;
+  letter-spacing: -0.3px;
   color: var(--ink);
+}
+.intro h1 em {
+  font-style: normal;
+  background: linear-gradient(120deg, var(--brand), var(--brand-2));
+  -webkit-background-clip: text;
+  background-clip: text;
+  color: transparent;
 }
 .intro p {
   margin: 0;
@@ -502,7 +511,22 @@ onMounted(() => {
   font-size: 11px;
 }
 .isbn-card {
+  position: relative;
+  overflow: hidden;
   margin-bottom: 12px;
+  background:
+    radial-gradient(120% 100% at 100% 0%, var(--brand-weak) 0%, rgba(255, 255, 255, 0) 62%),
+    #fff;
+}
+.isbn-card::after {
+  content: "";
+  position: absolute;
+  right: -34px;
+  top: -40px;
+  width: 120px;
+  height: 120px;
+  border-radius: 50%;
+  border: 1px solid rgba(31, 106, 77, 0.12);
 }
 .isbn-card strong {
   font-size: 14px;
@@ -515,9 +539,15 @@ onMounted(() => {
 }
 .isbn-input {
   flex: 1;
-  background: var(--bg);
-  border-radius: 8px;
-  padding: 6px 10px;
+  background: #fff;
+  border: 1px solid var(--line);
+  border-radius: 12px;
+  padding: 7px 12px;
+  font-variant-numeric: tabular-nums;
+}
+.isbn-input :deep(input) {
+  font-size: 14px;
+  letter-spacing: 0.4px;
 }
 .scan-input {
   display: none;
@@ -528,8 +558,30 @@ onMounted(() => {
   line-height: 1.5;
 }
 .form-group {
-  margin: 10px 0 0;
+  margin: 12px 0 0;
   overflow: hidden;
+  box-shadow: var(--shadow);
+}
+.form-group :deep(.van-cell) {
+  padding-top: 13px;
+  padding-bottom: 13px;
+}
+.form-group :deep(.van-cell__title) {
+  font-weight: 600;
+  color: var(--ink);
+}
+.form-group :deep(.van-field__control) {
+  color: var(--ink);
+}
+.form-group :deep(.van-field__label) {
+  font-weight: 600;
+  color: var(--ink);
+}
+.form-group :deep(input[type="number"]) {
+  font-size: 20px;
+  font-weight: 800;
+  font-variant-numeric: tabular-nums;
+  color: var(--brand);
 }
 .form-group :deep(.van-cell__value) {
   color: var(--ink-2);
@@ -541,16 +593,24 @@ onMounted(() => {
 .price-hint {
   display: flex;
   align-items: baseline;
+  flex-wrap: wrap;
   gap: 6px;
-  padding: 10px 20px 0;
+  margin: 12px 0 0;
+  padding: 10px 14px;
+  border-radius: 14px;
+  background: var(--brand-weak);
   font-size: 12px;
-  color: var(--muted);
+  color: var(--brand);
 }
 .price-hint strong {
-  font-size: 15px;
+  font-size: 16px;
+  color: var(--brand);
 }
+.price-hint strong { font-size: 16px; color: var(--brand); }
+
 .photo-card {
   margin-top: 12px;
+  box-shadow: var(--shadow);
 }
 .photo-card strong {
   font-size: 14px;
@@ -563,6 +623,7 @@ onMounted(() => {
   display: grid;
   grid-template-columns: repeat(3, 1fr);
   gap: 10px;
+  margin-top: 10px;
 }
 .photo-item {
   min-width: 0;
@@ -577,7 +638,10 @@ onMounted(() => {
   color: var(--brand);
 }
 .submit-wrap {
-  padding: 18px 0 24px;
+  padding: 18px 2px calc(10px + env(safe-area-inset-bottom));
+}
+.submit-wrap :deep(.van-button) {
+  height: 46px;
 }
 .agree {
   margin: 10px 8px 0;

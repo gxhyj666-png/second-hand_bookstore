@@ -95,10 +95,10 @@ function clear() {
 }
 .box {
   width: 100%;
-  aspect-ratio: 4 / 3;
-  border: 1px dashed var(--line);
+  aspect-ratio: 1 / 1;
+  border: 1.5px dashed rgba(31, 106, 77, 0.28);
   border-radius: 10px;
-  background: var(--bg);
+  background: linear-gradient(180deg, #fbfdfb, #f4f8f4);
   color: var(--muted);
   display: flex;
   flex-direction: column;

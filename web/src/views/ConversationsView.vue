@@ -238,4 +238,12 @@ onMounted(() => fetchPage(true))
   line-height: 17px;
   text-align: center;
 }
-</style>
+/* 视觉统一：会话卡片浮起 */
+.conv-card {
+  box-shadow: var(--shadow);
+  transition: transform 0.16s ease, box-shadow 0.16s ease;
+}
+.conv-card:hover {
+  transform: translateY(-1px);
+  box-shadow: var(--shadow-lg);
+}</style>

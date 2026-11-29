@@ -242,4 +242,7 @@ onMounted(() => {
 .detail-foot {
   padding-top: 18px;
 }
-</style>
+/* 视觉统一：未读渐变强调 */
+.notice.unread {
+  background: linear-gradient(90deg, rgba(226, 84, 42, 0.05), #fff 42%);
+}</style>

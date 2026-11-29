@@ -89,18 +89,21 @@ onMounted(loadMore)
 </script>
 
 <style scoped>
-.mch-orders { min-height: 100vh; background: #f5f6fa; padding-bottom: 24px; }
-.row { margin: 10px 12px; padding: 12px; background: #fff; border-radius: 12px; }
+.mch-orders { min-height: 100vh; background: var(--bg); padding-bottom: 92px; }
+.row { margin: 10px 12px; padding: 12px; background: #fff; border-radius: 16px; }
 .head { display: flex; align-items: center; justify-content: space-between; margin-bottom: 8px; }
-.no { font-size: 12px; color: #8a94a6; }
-.st { font-size: 12px; color: #4f7cff; }
-.st.completed { color: #12a15c; }
-.st.refunded, .st.closed { color: #98a2b3; }
-.st.refunding, .st.refund_agreed, .st.arbitrating { color: #ef6c2f; }
-.title { margin: 0 0 6px; font-size: 14px; color: #1f2d3d; }
-.meta { margin: 0 0 4px; font-size: 12px; color: #8a94a6; display: flex; gap: 12px; }
-.amount { color: #ef6c2f; font-weight: 600; }
+.no { font-size: 12px; color: var(--muted); }
+.st { font-size: 12px; color: var(--brand); }
+.st.completed { color: var(--brand); }
+.st.refunded, .st.closed { color: var(--muted); }
+.st.refunding, .st.refund_agreed, .st.arbitrating { color: var(--accent); }
+.title { margin: 0 0 6px; font-size: 14px; color: var(--ink); }
+.meta { margin: 0 0 4px; font-size: 12px; color: var(--muted); display: flex; gap: 12px; }
+.amount { color: var(--accent); font-weight: 600; }
 .foot { display: flex; justify-content: flex-end; align-items: center; gap: 10px; margin-top: 6px; }
-.time { font-size: 12px; color: #b6bfd0; }
+.time { font-size: 12px; color: var(--muted); }
 .more { padding: 12px; text-align: center; }
+.row { box-shadow: var(--shadow); }
+.title { font-weight: 600; }
+.no { font-family: ui-monospace, SFMono-Regular, Menlo, monospace; }
 </style>

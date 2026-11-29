@@ -149,67 +149,105 @@ watch(() => route.params.id, load)
 <style scoped>
 .shop-page {
   background: var(--bg);
-  padding-bottom: 70px;
+  padding-bottom: 92px;
 }
+
+/* 店铺头改品牌渐变，统计格改成压在渐变上的浮卡 */
 .hero {
+  position: relative;
+  overflow: hidden;
   display: flex;
-  gap: 12px;
+  gap: 14px;
   align-items: center;
-  padding: 16px;
-  background: #fff;
+  padding: 18px 16px 46px;
+  background:
+    radial-gradient(120% 90% at 92% -20%, rgba(255, 255, 255, 0.22) 0%, rgba(255, 255, 255, 0) 60%),
+    linear-gradient(150deg, #1e6448 0%, #2b7b5a 58%, #46a17a 100%);
+  color: #fff;
+}
+.hero::after {
+  content: '';
+  position: absolute;
+  width: 170px;
+  height: 170px;
+  right: -60px;
+  top: -80px;
+  border-radius: 50%;
+  border: 1px solid rgba(255, 255, 255, 0.16);
 }
 .avatar {
-  width: 52px;
-  height: 52px;
-  border-radius: 16px;
-  background: linear-gradient(135deg, #7ec8a9, #4f9d86);
+  width: 54px;
+  height: 54px;
+  border-radius: 18px;
+  flex: none;
+  background: rgba(255, 255, 255, 0.2);
+  border: 1px solid rgba(255, 255, 255, 0.42);
   color: #fff;
   font-size: 24px;
   font-weight: 800;
   display: flex;
   align-items: center;
   justify-content: center;
+  backdrop-filter: blur(4px);
+}
+.hero-main {
+  min-width: 0;
 }
 .hero-main h1 {
-  margin: 0 0 4px;
-  font-size: 18px;
+  margin: 0 0 5px;
+  font-size: 19px;
+  font-weight: 800;
+  letter-spacing: 0.3px;
 }
 .hero-main p {
   margin: 0;
   font-size: 12px;
+  color: rgba(255, 255, 255, 0.82);
 }
 .badge {
   display: inline-block;
-  padding: 1px 6px;
+  padding: 1px 8px;
   border-radius: 999px;
-  background: #e8f6f0;
-  color: #2f8f6d;
+  background: rgba(255, 255, 255, 0.9);
+  color: var(--brand);
   font-size: 11px;
+  font-weight: 700;
 }
+
 .grid {
+  position: relative;
+  z-index: 1;
   display: grid;
   grid-template-columns: repeat(5, 1fr);
-  gap: 8px;
-  padding: 12px;
-  background: #fff;
-  margin-bottom: 8px;
+  gap: 4px;
+  margin: -30px 12px 12px;
+  padding: 12px 6px;
+  background: var(--card);
+  border-radius: var(--radius-lg);
+  box-shadow: var(--shadow-lg);
 }
 .cell {
   text-align: center;
-  padding: 6px 2px;
-  border-radius: 10px;
-  background: #f7f9fc;
+  padding: 4px 2px;
+  border-radius: 12px;
+}
+.cell + .cell {
+  border-left: 1px solid var(--line);
 }
 .cell strong {
   display: block;
-  font-size: 15px;
+  font-size: 16px;
+  font-weight: 800;
+  color: var(--ink);
+  font-variant-numeric: tabular-nums;
 }
 .cell span {
   font-size: 11px;
-  color: #8a93a0;
+  color: var(--muted);
 }
+
 .container {
-  padding: 12px;
+  padding: 0 12px 12px;
 }
 .card {
   margin-bottom: 10px;
@@ -218,7 +256,7 @@ watch(() => route.params.id, load)
   display: grid;
   grid-template-columns: repeat(3, 1fr);
   gap: 10px;
-  margin-top: 8px;
+  margin-top: 10px;
 }
 .book {
   display: flex;
@@ -226,20 +264,26 @@ watch(() => route.params.id, load)
   gap: 4px;
   background: #fff;
   border: 1px solid var(--line);
-  border-radius: 10px;
+  border-radius: 14px;
   padding: 6px;
   cursor: pointer;
+  transition: transform 0.15s ease, box-shadow 0.15s ease;
+}
+.book:hover {
+  transform: translateY(-2px);
+  box-shadow: var(--shadow);
 }
 .cover {
   height: 92px;
-  border-radius: 6px;
-  background: #f1f4f8;
+  border-radius: 10px;
+  background: linear-gradient(135deg, #e7f2ec, #f3f8f5);
   display: flex;
   align-items: center;
   justify-content: center;
   overflow: hidden;
-  color: #b7c0cc;
+  color: #4f9274;
   font-size: 26px;
+  font-weight: 700;
 }
 .cover img {
   width: 100%;
@@ -249,9 +293,10 @@ watch(() => route.params.id, load)
 .book strong {
   font-size: 12px;
   line-height: 1.35;
+  font-weight: 600;
 }
 .price {
-  color: #e2703a;
+  color: var(--accent);
   font-weight: 700;
   font-size: 13px;
 }
@@ -259,11 +304,23 @@ watch(() => route.params.id, load)
   font-size: 11px;
 }
 .review {
-  padding: 8px 0;
+  padding: 10px 0;
   border-top: 1px dashed var(--line);
+}
+.review:first-of-type {
+  border-top: 0;
+  padding-top: 2px;
 }
 .review p {
   margin: 4px 0 0;
   font-size: 12px;
+}
+.shop-empty {
+  box-shadow: none;
+  border: 1px dashed var(--line);
+}
+.card-title {
+  margin: 0;
+  font-size: 15px;
 }
 </style>

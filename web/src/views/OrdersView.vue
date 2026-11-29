@@ -331,7 +331,7 @@ onUnmounted(() => {
 .countdown {
   margin-right: auto;
   font-size: 12px;
-  color: #e2703a;
+  color: var(--accent);
 }
 .orders-head {
   background: linear-gradient(180deg, #fff 0%, #fbfcfb 100%);

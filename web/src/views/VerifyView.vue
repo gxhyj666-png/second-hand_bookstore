@@ -13,7 +13,7 @@
         </div>
       </section>
 
-      <van-steps :active="activeStep" active-color="#2f7d5a" inactive-color="#c8cdd2" class="steps">
+      <van-steps :active="activeStep" active-color="var(--brand)" inactive-color="#c8cdd2" class="steps">
         <van-step>实名认证</van-step>
         <van-step>学生认证</van-step>
         <van-step>人脸核身</van-step>
@@ -298,7 +298,7 @@ onMounted(refresh)
   align-items: center;
 }
 .hero.ok {
-  background: linear-gradient(135deg, #2f7d5a, #4c9d78);
+  background: linear-gradient(135deg, var(--brand), var(--brand-2));
 }
 .hero-icon {
   width: 44px;

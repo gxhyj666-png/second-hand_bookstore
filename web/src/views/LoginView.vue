@@ -288,21 +288,36 @@ onBeforeUnmount(stopCountdown)
   background: var(--bg);
 }
 .hero {
-  background: linear-gradient(150deg, #245f45 0%, #2f7d5a 55%, #4fa37e 100%);
+  position: relative;
+  overflow: hidden;
+  background:
+    radial-gradient(120% 90% at 92% -20%, rgba(255, 255, 255, 0.24) 0%, rgba(255, 255, 255, 0) 60%),
+    linear-gradient(150deg, #1e6448 0%, #2b7b5a 58%, #46a17a 100%);
   color: #fff;
-  padding: 56px 24px 68px;
+  padding: 56px 24px 72px;
   text-align: center;
 }
+.hero::after {
+  content: "";
+  position: absolute;
+  width: 200px;
+  height: 200px;
+  right: -70px;
+  top: -60px;
+  border-radius: 50%;
+  border: 1px solid rgba(255, 255, 255, 0.16);
+}
 .brand-mark {
-  width: 54px;
-  height: 54px;
+  width: 58px;
+  height: 58px;
   margin: 0 auto 14px;
-  border-radius: 16px;
-  background: rgba(255, 255, 255, 0.16);
-  border: 1px solid rgba(255, 255, 255, 0.35);
+  border-radius: 18px;
+  background: rgba(255, 255, 255, 0.94);
+  color: var(--brand);
+  box-shadow: 0 10px 24px -14px rgba(6, 34, 23, 0.9);
   display: grid;
   place-items: center;
-  font-size: 26px;
+  font-size: 27px;
   font-weight: 800;
 }
 .hero h1 {
@@ -317,11 +332,12 @@ onBeforeUnmount(stopCountdown)
   opacity: 0.85;
 }
 .sheet {
-  margin: -34px 16px 24px;
+  position: relative;
+  margin: -38px 16px 24px;
   background: #fff;
-  border-radius: 18px;
+  border-radius: 22px;
   padding: 22px 8px 24px;
-  box-shadow: 0 12px 30px rgba(31, 74, 56, 0.12);
+  box-shadow: var(--shadow-lg);
 }
 .sheet h2 {
   margin: 0 8px 4px;
@@ -348,9 +364,9 @@ onBeforeUnmount(stopCountdown)
   cursor: pointer;
 }
 .identity-switch button.active {
-  background: #fff;
-  color: var(--brand);
-  box-shadow: 0 1px 4px rgba(31, 74, 56, 0.14);
+  background: linear-gradient(135deg, var(--brand-2), var(--brand));
+  color: #fff;
+  box-shadow: 0 6px 14px -8px rgba(31, 106, 77, 0.9);
 }
 .sub {
   margin: 0 8px 10px;

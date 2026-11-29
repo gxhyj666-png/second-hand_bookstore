@@ -410,18 +410,26 @@ onMounted(() => fetchPage(true))
   background: #fff;
   color: var(--ink-2);
   border-radius: 999px;
-  padding: 6px 14px;
+  padding: 7px 15px;
   font-size: 13px;
   cursor: pointer;
+  transition: background 0.16s ease, color 0.16s ease, box-shadow 0.16s ease;
 }
 .chip.active {
-  border-color: var(--brand);
-  background: var(--brand);
+  border-color: transparent;
+  background: linear-gradient(135deg, var(--brand-2), var(--brand));
   color: #fff;
+  box-shadow: 0 8px 16px -10px rgba(31, 106, 77, 0.9);
 }
 .group {
-  margin-bottom: 10px;
+  margin-bottom: 12px;
   cursor: pointer;
+  box-shadow: var(--shadow);
+  transition: transform 0.16s ease, box-shadow 0.16s ease;
+}
+.group:hover {
+  transform: translateY(-2px);
+  box-shadow: var(--shadow-lg);
 }
 .title {
   font-size: 15px;
@@ -439,14 +447,14 @@ onMounted(() => fetchPage(true))
   flex: 1;
   height: 8px;
   border-radius: 999px;
-  background: #eef1f0;
+  background: var(--brand-weak);
   overflow: hidden;
 }
 .bar span {
   display: block;
   height: 100%;
   border-radius: 999px;
-  background: linear-gradient(90deg, #4fa37e, #2f7d5a);
+  background: linear-gradient(90deg, var(--brand-2), var(--brand));
 }
 .count {
   font-size: 11px;

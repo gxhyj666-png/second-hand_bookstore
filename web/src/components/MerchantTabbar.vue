@@ -51,8 +51,10 @@ function isActive(t) {
   bottom: 0;
   z-index: 20;
   display: flex;
-  background: #fff;
-  border-top: 1px solid var(--line);
+  background: rgba(255, 255, 255, 0.94);
+  backdrop-filter: saturate(160%) blur(14px);
+  border-top: 1px solid rgba(22, 32, 28, 0.06);
+  box-shadow: 0 -6px 20px -16px rgba(16, 32, 24, 0.42);
   padding-bottom: env(safe-area-inset-bottom);
 }
 .tab {
@@ -60,14 +62,21 @@ function isActive(t) {
   display: flex;
   flex-direction: column;
   align-items: center;
-  gap: 2px;
-  padding: 7px 0 6px;
+  gap: 3px;
+  padding: 8px 0 7px;
   font-size: 11px;
-  color: #9aa4b2;
+  color: #9aa29c;
   text-decoration: none;
+  transition: color 0.15s ease;
+}
+.tab :deep(.van-icon) {
+  font-size: 21px;
 }
 .tab.active {
   color: var(--brand);
   font-weight: 700;
+}
+.tab.active :deep(.van-icon) {
+  transform: translateY(-1px);
 }
 </style>

@@ -120,7 +120,7 @@ onMounted(async () => {
   margin-top: 12px;
   border-radius: var(--radius);
   padding: 18px 16px;
-  background: linear-gradient(140deg, #245f45, #3d8a66);
+  background: linear-gradient(140deg, var(--brand), #3d8a66);
   color: #fff;
 }
 .score-card .label {

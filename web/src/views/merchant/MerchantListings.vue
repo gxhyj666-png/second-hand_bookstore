@@ -203,23 +203,29 @@ onMounted(reload)
 </script>
 
 <style scoped>
-.mch-list { min-height: 100vh; background: #f5f6fa; padding-bottom: 24px; }
-.nav-op { font-size: 14px; color: #4f7cff; }
-.batch-bar { display: flex; align-items: center; justify-content: space-between; padding: 10px 14px; background: #eef2ff; font-size: 13px; color: #40527a; }
+.mch-list { min-height: 100vh; background: var(--bg); padding-bottom: 92px; }
+.nav-op { font-size: 14px; color: var(--brand); }
+.batch-bar { display: flex; align-items: center; justify-content: space-between; padding: 10px 14px; background: var(--brand-weak); font-size: 13px; color: var(--ink-2); }
 .batch-bar div { display: flex; gap: 8px; }
-.row { display: flex; gap: 10px; align-items: center; margin: 10px 12px; padding: 10px; background: #fff; border-radius: 12px; }
+.row { display: flex; gap: 10px; align-items: center; margin: 10px 12px; padding: 10px; background: #fff; border-radius: 16px; }
 .pick { flex: none; }
 .cover { width: 56px; height: 76px; border-radius: 8px; object-fit: cover; background: #eef1f6; flex: none; }
-.cover-empty { display: flex; align-items: center; justify-content: center; color: #b6bfd0; font-size: 13px; }
+.cover-empty { display: flex; align-items: center; justify-content: center; color: var(--muted); font-size: 13px; }
 .main { flex: 1; min-width: 0; }
-.title { margin: 0 0 6px; font-size: 14px; color: #1f2d3d; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
-.meta { margin: 0 0 4px; font-size: 12px; color: #8a94a6; display: flex; gap: 10px; }
-.price { color: #ef6c2f; font-weight: 600; }
-.st.on_sale { color: #12a15c; }
-.st.offline { color: #98a2b3; }
-.st.sold { color: #4f7cff; }
+.title { margin: 0 0 6px; font-size: 14px; color: var(--ink); overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+.meta { margin: 0 0 4px; font-size: 12px; color: var(--muted); display: flex; gap: 10px; }
+.price { color: var(--accent); font-weight: 600; }
+.st.on_sale { color: var(--brand); }
+.st.offline { color: var(--muted); }
+.st.sold { color: var(--brand); }
 .ops { display: flex; flex-direction: column; gap: 6px; flex: none; }
 .more { padding: 12px; text-align: center; }
 .price-dialog { padding: 12px 16px 4px; }
-.price-dialog .hint { margin: 8px 0 0; font-size: 12px; color: #8a94a6; line-height: 1.5; }
+.price-dialog .hint { margin: 8px 0 0; font-size: 12px; color: var(--muted); line-height: 1.5; }
+/* 列表卡片投影与封面圆角对齐首页卡片 */
+.row { box-shadow: var(--shadow); }
+.cover { border-radius: 10px; }
+.title { font-weight: 600; }
+.nav-op { font-weight: 600; }
+.batch-bar { border-radius: 0; }
 </style>

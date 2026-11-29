@@ -451,7 +451,7 @@ onMounted(load)
   margin-top: 10px;
   border-radius: var(--radius-lg);
   overflow: hidden;
-  background: linear-gradient(135deg, #eaf4ef, #f6f8f7);
+  background: linear-gradient(135deg, var(--brand-weak), #f6f8f7);
   aspect-ratio: 4 / 3;
   max-height: 360px;
   box-shadow: var(--shadow);
@@ -472,7 +472,7 @@ onMounted(load)
   justify-content: center;
   gap: 6px;
   color: #7fb69b;
-  background: linear-gradient(135deg, #eaf4ef, #f6f8f7);
+  background: linear-gradient(135deg, var(--brand-weak), #f6f8f7);
 }
 .gallery-fallback span {
   font-size: 58px;
