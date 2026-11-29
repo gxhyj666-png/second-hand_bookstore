@@ -68,6 +68,7 @@ curl -s http://127.0.0.1:8088/v1/health
 
 > **Spug 侧还有一步**：控制台「开发者设置 → IP 白名单」要包含服务器出口 IP，否则 `/sms` 返回 `IP 不在白名单`。
 > 本机（Windows）可用 `tools/update-server.ps1` 一键更新：它会把 `deploy/server.env` 上传到 `/opt/second-hand_bookstore/.env` 再重建。
+> 线上地址 `114.55.1.139` 已绑定弹性公网 IP（EIP），停止/启动后**不再变化**，白名单加一次即可长期有效。
 >
 > 验证真实短信已生效：`POST /v1/auth/sms-code` 返回 `{"provider":"spug","devCode":null,"sent":true}`，
 > 后台日志出现 `Spug 短信已提交：to=138****0002 request_id=...`。
