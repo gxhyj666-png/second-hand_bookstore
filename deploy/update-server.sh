@@ -1,0 +1,100 @@
+#!/usr/bin/env bash
+# 服务器端更新脚本：由 tools/update-server.ps1 上传并执行，也可以在服务器上手工跑。
+#   bash /opt/update-server.sh             # 保留现有数据，做增量迁移
+#   bash /opt/update-server.sh --fresh     # 删库重建（演示数据回到种子状态）
+# 最后一行固定输出 RESULT=true|false CODE=... MSG=...
+set -uo pipefail
+
+REPO_DIR="${REPO_DIR:-/opt/second-hand_bookstore}"
+BUNDLE="${BUNDLE:-/opt/update.bundle}"
+FRESH="no"
+[ "${1:-}" = "--fresh" ] && FRESH="yes"
+
+fail() {
+  echo "RESULT=false CODE=$1 MSG=$2"
+  exit 1
+}
+ok() { echo "RESULT=true CODE=OK MSG=$1"; exit 0; }
+
+echo "[1/8] 检查 docker"
+systemctl is-active --quiet docker || systemctl start docker >/dev/null 2>&1
+systemctl is-active --quiet docker || fail E_DOCKER "docker 没起来"
+docker compose version >/dev/null 2>&1 || fail E_COMPOSE "docker compose 插件不可用"
+
+echo "[2/8] 准备代码目录"
+[ -f "$BUNDLE" ] || fail E_BUNDLE "服务器上找不到 $BUNDLE"
+if [ ! -d "$REPO_DIR/.git" ]; then
+  mkdir -p "$(dirname "$REPO_DIR")"
+  git clone "$BUNDLE" "$REPO_DIR" >/dev/null 2>&1 || fail E_CLONE "从 bundle 克隆失败"
+fi
+
+echo "[3/8] 更新代码"
+cd "$REPO_DIR" || fail E_CD "进不去 $REPO_DIR"
+git fetch "$BUNDLE" 'refs/heads/*:refs/remotes/bundle/*' --force >/dev/null 2>&1 || fail E_GIT_FETCH "git fetch 失败"
+git reset --hard bundle/main >/dev/null 2>&1 || fail E_GIT_RESET "git reset 失败"
+COMMIT=$(git log --oneline -1 | cut -c1-7)
+
+echo "[4/8] 数据库"
+if [ "$FRESH" = "yes" ]; then
+  docker compose down -v >/dev/null 2>&1 || fail E_DB_DROP "清空数据卷失败"
+fi
+docker compose up -d mysql >/dev/null 2>&1 || fail E_DB_UP "mysql 启动失败"
+for i in $(seq 1 40); do
+  docker exec tl-mysql mysqladmin ping -uroot -proot --silent >/dev/null 2>&1 && break
+  sleep 3
+done
+docker exec tl-mysql mysqladmin ping -uroot -proot --silent >/dev/null 2>&1 || fail E_DB_PING "mysql 没有就绪"
+
+if [ "$FRESH" != "yes" ]; then
+  docker exec -i tl-mysql mysql -uroot -proot textbook_loop >/dev/null 2>&1 <<'SQL' || fail E_DB_MIGRATE "数据库迁移失败"
+CREATE TABLE IF NOT EXISTS sys_user_role (
+  id BIGINT AUTO_INCREMENT PRIMARY KEY,
+  user_id BIGINT NOT NULL,
+  role VARCHAR(16) NOT NULL,
+  source VARCHAR(32) DEFAULT 'UPGRADE',
+  granted_at DATETIME DEFAULT CURRENT_TIMESTAMP,
+  UNIQUE KEY uk_user_role (user_id, role),
+  KEY idx_role (role)
+) ENGINE=InnoDB DEFAULT CHARSET=utf8mb4;
+SQL
+  for pair in "biz_listing" "biz_orders"; do
+    docker exec -i tl-mysql mysql -uroot -proot textbook_loop >/dev/null 2>&1 <<SQL || fail E_DB_INDEX "给 $pair 建索引失败"
+SET @e := (SELECT COUNT(*) FROM information_schema.statistics
+           WHERE table_schema='textbook_loop' AND table_name='$pair' AND index_name='idx_merchant_status');
+SET @s := IF(@e=0, 'CREATE INDEX idx_merchant_status ON $pair (merchant_id, status)', 'SELECT 1');
+PREPARE st FROM @s; EXECUTE st; DEALLOCATE PREPARE st;
+SQL
+  done
+  docker exec -i tl-mysql mysql -uroot -proot textbook_loop >/dev/null 2>&1 <<'SQL' || fail E_DB_MIGRATE "角色数据迁移失败"
+UPDATE sys_user SET role='MERCHANT' WHERE merchant_id > 0 AND role IN ('STUDENT','LEADER');
+UPDATE sys_upgrade_code SET status='REVOKED', remark='商户进阶码已停用'
+  WHERE target_role='MERCHANT' AND status='UNUSED';
+SQL
+fi
+
+echo "[5/8] 构建并启动容器（含前端，约 5-10 分钟）"
+docker compose up -d --build >/dev/null 2>&1 || fail E_BUILD "docker compose up --build 失败"
+
+echo "[6/8] 等后端健康"
+HEALTH="no"
+for i in $(seq 1 120); do
+  if curl -fs http://127.0.0.1:8088/v1/health >/dev/null 2>&1; then HEALTH="yes"; break; fi
+  sleep 5
+done
+[ "$HEALTH" = "yes" ] || fail E_HEALTH "后端 600 秒内没起来（docker logs tl-server 看原因）"
+
+echo "[7/8] 校验表数量"
+TABLES=$(docker exec tl-mysql mysql -uroot -proot textbook_loop -N -e 'show tables' 2>/dev/null | wc -l | tr -d ' ')
+[ "$TABLES" = "38" ] || fail E_TABLES "表数量是 $TABLES，期望 38"
+
+echo "[8/8] 校验前端与登录"
+WEB=$(curl -s -o /dev/null -w '%{http_code}' http://127.0.0.1/)
+ADMIN=$(curl -s -o /dev/null -w '%{http_code}' http://127.0.0.1:8080/)
+[ "$WEB" = "200" ] || fail E_WEB "用户端返回 $WEB"
+[ "$ADMIN" = "200" ] || fail E_ADMIN "后台返回 $ADMIN"
+LOGIN=$(curl -s -X POST http://127.0.0.1:8088/v1/auth/login \
+  -H 'Content-Type: application/json' \
+  -d '{"account":"13800000003","password":"123456","loginType":"MERCHANT"}')
+echo "$LOGIN" | grep -q '"role":"MERCHANT"' || fail E_LOGIN "商户登录返回异常"
+
+ok "commit=$COMMIT tables=$TABLES"
