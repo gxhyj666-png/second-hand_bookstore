@@ -34,6 +34,10 @@
           <span>{{ condition ? conditionLabel(condition) : '全部品相' }}</span>
           <van-icon name="arrow-down" size="11" />
         </button>
+        <button class="chip" :class="{ active: hasPrice }" type="button" @click="openPrice">
+          <span>{{ priceLabel }}</span>
+          <van-icon name="arrow-down" size="11" />
+        </button>
         <button v-if="hasFilter" class="chip reset" type="button" @click="clearFilters">重置</button>
       </div>
 
@@ -112,6 +116,34 @@
         @cancel="conditionPopup = false"
       />
     </van-popup>
+
+    <van-popup v-model:show="pricePopup" position="bottom" round>
+      <div class="price-panel">
+        <p class="price-title">价格区间</p>
+        <div class="price-presets">
+          <button
+            v-for="p in PRICE_PRESETS"
+            :key="p.label"
+            class="preset"
+            :class="{ active: minPrice === p.min && maxPrice === p.max }"
+            type="button"
+            @click="pickPreset(p)"
+          >
+            {{ p.label }}
+          </button>
+        </div>
+        <div class="price-inputs">
+          <van-field v-model="minPrice" type="number" label="最低" placeholder="不限" input-align="right" />
+          <span class="dash">—</span>
+          <van-field v-model="maxPrice" type="number" label="最高" placeholder="不限" input-align="right" />
+        </div>
+        <p v-if="priceError" class="price-error">{{ priceError }}</p>
+        <div class="price-actions">
+          <van-button block round plain type="primary" @click="resetPrice">不限价格</van-button>
+          <van-button block round type="primary" @click="applyPrice">确定</van-button>
+        </div>
+      </div>
+    </van-popup>
   </div>
 </template>
 
@@ -142,9 +174,21 @@ const condition = ref('')
 const sort = ref('relevance')
 const mineMode = ref(false)
 
+// 价格区间：字符串保存（输入框绑定），提交前转数字；空串代表不限
+const minPrice = ref('')
+const maxPrice = ref('')
+const priceError = ref('')
+const PRICE_PRESETS = [
+  { label: '10 元以下', min: '', max: '10' },
+  { label: '10–20 元', min: '10', max: '20' },
+  { label: '20–40 元', min: '20', max: '40' },
+  { label: '40 元以上', min: '40', max: '' }
+]
+
 const courses = ref([])
 const coursePopup = ref(false)
 const conditionPopup = ref(false)
+const pricePopup = ref(false)
 
 const list = ref([])
 const page = ref(1)
@@ -165,7 +209,15 @@ const currentCourseName = computed(() => {
   return hit ? hit.name : ''
 })
 
-const hasFilter = computed(() => Boolean(courseId.value || condition.value || keyword.value.trim()))
+const hasFilter = computed(() => Boolean(courseId.value || condition.value || hasPrice.value || keyword.value.trim()))
+
+const hasPrice = computed(() => minPrice.value !== '' || maxPrice.value !== '')
+const priceLabel = computed(() => {
+  if (!hasPrice.value) return '全部价格'
+  if (minPrice.value !== '' && maxPrice.value !== '') return `¥${minPrice.value}–${maxPrice.value}`
+  if (minPrice.value !== '') return `¥${minPrice.value} 以上`
+  return `¥${maxPrice.value} 以下`
+})
 
 const emptyText = computed(() => {
   if (failed.value) return '暂时没能连上服务器，稍后再试试'
@@ -229,6 +281,45 @@ function onConditionConfirm({ selectedOptions }) {
   reset()
 }
 
+function openPrice() {
+  priceError.value = ''
+  pricePopup.value = true
+}
+
+function pickPreset(p) {
+  minPrice.value = p.min
+  maxPrice.value = p.max
+  priceError.value = ''
+}
+
+function applyPrice() {
+  const min = minPrice.value === '' ? null : Number(minPrice.value)
+  const max = maxPrice.value === '' ? null : Number(maxPrice.value)
+  if (min !== null && (!Number.isFinite(min) || min < 0)) {
+    priceError.value = '最低价请填 0 或正数'
+    return
+  }
+  if (max !== null && (!Number.isFinite(max) || max < 0)) {
+    priceError.value = '最高价请填 0 或正数'
+    return
+  }
+  if (min !== null && max !== null && min > max) {
+    priceError.value = '最低价不能大于最高价'
+    return
+  }
+  priceError.value = ''
+  pricePopup.value = false
+  reset()
+}
+
+function resetPrice() {
+  minPrice.value = ''
+  maxPrice.value = ''
+  priceError.value = ''
+  pricePopup.value = false
+  reset()
+}
+
 function pickSort(value) {
   if (sort.value === value) return
   sort.value = value
@@ -238,6 +329,8 @@ function pickSort(value) {
 function clearFilters() {
   courseId.value = null
   condition.value = ''
+  minPrice.value = ''
+  maxPrice.value = ''
   keyword.value = ''
   textbookId.value = null
   reset()
@@ -273,6 +366,8 @@ async function loadPage() {
       if (courseId.value) params.courseId = courseId.value
       if (textbookId.value) params.textbookId = textbookId.value
       if (condition.value) params.condition = condition.value
+      if (minPrice.value !== '') params.minPrice = Number(minPrice.value)
+      if (maxPrice.value !== '') params.maxPrice = Number(maxPrice.value)
       res = await listingApi.search(params)
     }
     if (my !== gen) return
@@ -467,5 +562,59 @@ onMounted(() => {
   display: flex;
   justify-content: center;
   gap: 8px;
+}
+.price-panel {
+  padding: 18px 16px calc(18px + env(safe-area-inset-bottom));
+}
+.price-title {
+  margin: 0 0 12px;
+  font-size: 15px;
+  font-weight: 600;
+}
+.price-presets {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 8px;
+  margin-bottom: 14px;
+}
+.preset {
+  border: 1px solid var(--line, #e6e8ec);
+  background: #f6f7f9;
+  color: var(--text, #1f2329);
+  font-size: 13px;
+  padding: 7px 14px;
+  border-radius: 999px;
+  cursor: pointer;
+}
+.preset.active {
+  border-color: var(--brand);
+  background: var(--brand-weak);
+  color: var(--brand);
+  font-weight: 600;
+}
+.price-inputs {
+  display: flex;
+  align-items: center;
+  gap: 6px;
+  background: #f6f7f9;
+  border-radius: 10px;
+  padding: 2px 4px;
+}
+.price-inputs :deep(.van-field) {
+  background: transparent;
+  padding: 8px 6px;
+}
+.dash {
+  color: var(--muted);
+}
+.price-error {
+  margin: 8px 2px 0;
+  color: #ee0a24;
+  font-size: 12px;
+}
+.price-actions {
+  display: flex;
+  gap: 10px;
+  margin-top: 16px;
 }
 </style>

@@ -56,9 +56,11 @@ public class ListingController {
                                                       @RequestParam(required = false) String sort,
                                                       @RequestParam(defaultValue = "1") long page,
                                                       @RequestParam(defaultValue = "20") long size,
-                                                      @RequestParam(required = false) Long sellerId) {
+                                                      @RequestParam(required = false) Long sellerId,
+                                                      @RequestParam(required = false) BigDecimal minPrice,
+                                                      @RequestParam(required = false) BigDecimal maxPrice) {
         return ApiResponse.ok(listingService.search(UserContext.currentUserIdOrNull(), textbookId, courseId,
-                keyword, condition, sort, page, size, sellerId));
+                keyword, condition, sort, sellerId, minPrice, maxPrice, page, size));
     }
 
     @GetMapping("/listings/mine")

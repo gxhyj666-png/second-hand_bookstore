@@ -96,12 +96,24 @@ public class ListingService {
 
     public PageResult<BizListing> search(Long currentUserId, Long textbookId, Long courseId, String keyword,
                                          String condition, String sort, long page, long size, Long sellerId) {
+        return search(currentUserId, textbookId, courseId, keyword, condition, sort, sellerId, null, null, page, size);
+    }
+
+    /**
+     * 带价格区间的检索。校园二手教材成交价集中在 5–50 元，买家常按「10 元以下 / 20–30 元」粗筛；
+     * 必须在 SQL 里 ge/le 过滤，不能捞回整页再在内存里筛（否则分页和 total 都会算错）。
+     */
+    public PageResult<BizListing> search(Long currentUserId, Long textbookId, Long courseId, String keyword,
+                                         String condition, String sort, Long sellerId,
+                                         BigDecimal minPrice, BigDecimal maxPrice, long page, long size) {
         LambdaQueryWrapper<BizListing> q = new LambdaQueryWrapper<BizListing>()
                 .eq(BizListing::getStatus, "ON_SALE")
                 .eq(textbookId != null, BizListing::getTextbookId, textbookId)
                 .eq(courseId != null, BizListing::getCourseId, courseId)
                 .eq(condition != null && !condition.isBlank(), BizListing::getConditionLevel, condition)
                 .eq(sellerId != null, BizListing::getSellerId, sellerId)
+                .ge(minPrice != null, BizListing::getPrice, minPrice)
+                .le(maxPrice != null, BizListing::getPrice, maxPrice)
                 .like(keyword != null && !keyword.isBlank(), BizListing::getTitle, keyword)
                 .ne(currentUserId != null, BizListing::getSellerId, currentUserId);
         applySort(q, sort);
