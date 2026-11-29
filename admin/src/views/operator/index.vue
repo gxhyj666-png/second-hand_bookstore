@@ -15,7 +15,7 @@
         <span class="muted">下线订单核销完成后按成交额 1% 计提提成（app.promoter-rate 可调）</span>
       </div>
 
-      <el-table :data="rows" v-loading="loading" row-key="userId" border>
+      <el-table v-if="rows.length" :data="rows" v-loading="loading" row-key="userId" border>
         <el-table-column label="用户" min-width="160">
           <template #default="{ row }">
             <div class="user-cell">

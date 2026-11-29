@@ -1,12 +1,24 @@
 :root {
-  --brand: #3d5afe;
-  --brand-dark: #1b2436;
-  --page-bg: #f4f6fb;
-  --text-main: #1f2d3d;
-  --text-sub: #6b7a90;
-  --border-soft: #e8edf5;
+  --brand: #1f6a4d;
+  --brand-dark: #10231b;
+  --page-bg: #f4f6f3;
+  --text-main: #16201c;
+  --text-sub: #5c6a63;
+  --border-soft: #e6eae6;
 }
 
+/* ---------- Element Plus 主题对齐用户端墨绿 ---------- */
+html:root {
+  --el-color-primary: #1f6a4d;
+  --el-color-primary-light-3: #2f8b64;
+  --el-color-primary-light-5: #62ab8a;
+  --el-color-primary-light-7: #a8cfbb;
+  --el-color-primary-light-8: #cfe6db;
+  --el-color-primary-light-9: #e9f4ee;
+  --el-color-primary-dark-2: #185640;
+  --el-border-radius-base: 10px;
+  --el-font-family: 'PingFang SC', 'Microsoft YaHei', 'Helvetica Neue', Arial, sans-serif;
+}
 * {
   box-sizing: border-box;
 }
@@ -38,7 +50,7 @@ a {
 .layout-aside {
   display: flex;
   flex-direction: column;
-  background: #1b2436;
+  background: #10231b;
   transition: width 0.2s ease;
   overflow: hidden;
 }
@@ -57,7 +69,7 @@ a {
   width: 32px;
   height: 32px;
   border-radius: 9px;
-  background: linear-gradient(135deg, #5b7cff, #3d5afe);
+  background: linear-gradient(135deg, #2f8b64, #1f6a4d);
   color: #fff;
   font-weight: 700;
   display: flex;
@@ -101,7 +113,7 @@ a {
 }
 
 .layout-menu .el-menu-item.is-active {
-  background: linear-gradient(90deg, #3d5afe, #5b7cff);
+  background: linear-gradient(90deg, #1f6a4d, #2f8b64);
 }
 
 .layout-menu .el-menu-item:hover {
@@ -153,7 +165,7 @@ a {
 }
 
 .user-avatar {
-  background: #3d5afe;
+  background: #1f6a4d;
   font-size: 13px;
 }
 
@@ -339,7 +351,7 @@ a {
 }
 
 .cond-item strong {
-  color: #1f2d3d;
+  color: #16201c;
   font-size: 15px;
 }
 
@@ -349,7 +361,7 @@ a {
   display: flex;
   align-items: center;
   justify-content: center;
-  background: radial-gradient(circle at 20% 20%, #31406b 0%, #1b2436 55%, #131a28 100%);
+  background: radial-gradient(circle at 20% 20%, #31406b 0%, #10231b 55%, #131a28 100%);
   padding: 24px;
 }
 
@@ -371,7 +383,7 @@ a {
   height: 52px;
   border-radius: 14px;
   margin: 0 auto 12px;
-  background: linear-gradient(135deg, #5b7cff, #3d5afe);
+  background: linear-gradient(135deg, #2f8b64, #1f6a4d);
   color: #fff;
   font-size: 26px;
   font-weight: 700;
@@ -396,7 +408,7 @@ a {
   margin-top: 16px;
   padding: 10px 12px;
   border-radius: 8px;
-  background: #f4f6fb;
+  background: #f4f6f3;
   font-size: 12px;
   color: var(--text-sub);
   line-height: 1.7;

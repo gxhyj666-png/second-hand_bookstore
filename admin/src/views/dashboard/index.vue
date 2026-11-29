@@ -77,7 +77,7 @@ const data = reactive({
 
 const CONDITION_TEXT = { NEW: '全新', LIKE_NEW: '几乎全新', GOOD: '良好', FAIR: '一般', POOR: '较差' }
 const FUNNEL_TEXT = { VIEW_LISTING: '浏览', DETAIL: '详情', PUBLISH: '发布', CREATE_ORDER: '下单', PAY: '支付', VERIFY: '核销' }
-const FUNNEL_COLORS = ['#3d5afe', '#5b7cff', '#7b93ff', '#0ea5a4', '#38b6b4', '#f0a04b']
+const FUNNEL_COLORS = ['#1f6a4d', '#2f8b64', '#62ab8a', '#0ea5a4', '#38b6b4', '#f0a04b']
 
 let trendChart = null
 let funnelChart = null
@@ -88,8 +88,8 @@ const statCards = computed(() => [
     value: Number(data.gmv || 0).toFixed(2),
     prefix: '¥',
     icon: 'Money',
-    color: '#3d5afe',
-    bg: '#eef2ff'
+    color: '#1f6a4d',
+    bg: '#e9f4ee'
   },
   { label: '订单总数', value: data.orderCount || 0, icon: 'Tickets', color: '#e08a3c', bg: '#fdf3e7' },
   { label: '在售商品', value: data.onSaleCount || 0, icon: 'Goods', color: '#0ea5a4', bg: '#e6f7f6' },
@@ -104,30 +104,30 @@ function renderTrend() {
   const order = data.series.map((item) => Number(item.orders || 0))
   trendChart.setOption({
     tooltip: { trigger: 'axis' },
-    legend: { right: 4, top: 0, itemWidth: 14, textStyle: { color: '#6b7a90' } },
+    legend: { right: 4, top: 0, itemWidth: 14, textStyle: { color: '#5c6a63' } },
     grid: { left: 6, right: 6, bottom: 0, top: 44, containLabel: true },
     xAxis: {
       type: 'category',
       boundaryGap: false,
       data: dates,
       axisTick: { show: false },
-      axisLine: { lineStyle: { color: '#dfe6f0' } },
-      axisLabel: { color: '#6b7a90' }
+      axisLine: { lineStyle: { color: '#e6eae6' } },
+      axisLabel: { color: '#5c6a63' }
     },
     yAxis: [
       {
         type: 'value',
         name: 'GMV（元）',
-        nameTextStyle: { color: '#9aa6b8', padding: [0, 0, 0, 10] },
-        splitLine: { lineStyle: { color: '#eef2f8' } },
-        axisLabel: { color: '#6b7a90' }
+        nameTextStyle: { color: '#8b938d', padding: [0, 0, 0, 10] },
+        splitLine: { lineStyle: { color: '#f0f3f0' } },
+        axisLabel: { color: '#5c6a63' }
       },
       {
         type: 'value',
         name: '订单数',
-        nameTextStyle: { color: '#9aa6b8', padding: [0, 10, 0, 0] },
+        nameTextStyle: { color: '#8b938d', padding: [0, 10, 0, 0] },
         splitLine: { show: false },
-        axisLabel: { color: '#6b7a90' }
+        axisLabel: { color: '#5c6a63' }
       }
     ],
     series: [
@@ -137,12 +137,12 @@ function renderTrend() {
         smooth: true,
         symbolSize: 6,
         data: gmv,
-        itemStyle: { color: '#3d5afe' },
+        itemStyle: { color: '#1f6a4d' },
         lineStyle: { width: 3 },
         areaStyle: {
           color: new echarts.graphic.LinearGradient(0, 0, 0, 1, [
-            { offset: 0, color: 'rgba(61, 90, 254, 0.30)' },
-            { offset: 1, color: 'rgba(61, 90, 254, 0.02)' }
+            { offset: 0, color: 'rgba(31, 106, 77, 0.28)' },
+            { offset: 1, color: 'rgba(31, 106, 77, 0.02)' }
           ])
         }
       },

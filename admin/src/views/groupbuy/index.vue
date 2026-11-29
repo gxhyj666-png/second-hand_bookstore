@@ -130,7 +130,7 @@ onMounted(load)
 
 .progress-text {
   font-size: 12px;
-  color: #6b7a90;
+  color: #5c6a63;
   white-space: nowrap;
   font-variant-numeric: tabular-nums;
 }

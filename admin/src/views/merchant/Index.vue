@@ -20,7 +20,7 @@
         <span class="muted">共 {{ total }} 家商户 · 该接口返回全量数组，不分页</span>
       </div>
 
-      <el-table :data="rows" v-loading="loading" row-key="id" border>
+      <el-table v-if="rows.length" :data="rows" v-loading="loading" row-key="id" border>
         <el-table-column label="资质图" width="104" align="center">
           <template #default="{ row }">
             <el-image
@@ -229,10 +229,10 @@ onMounted(load)
   display: flex;
   align-items: center;
   justify-content: center;
-  background: #eef2ff;
-  color: #3d5afe;
+  background: #e9f4ee;
+  color: #1f6a4d;
   font-size: 12px;
-  border: 1px dashed #c7d2fe;
+  border: 1px dashed #bfe0d0;
 }
 
 .reject-reason {

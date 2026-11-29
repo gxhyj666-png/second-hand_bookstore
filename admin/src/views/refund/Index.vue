@@ -33,7 +33,7 @@
         <span class="muted">查询接口：GET /v1/orders/{orderNo}</span>
       </div>
 
-      <el-table :data="rows" v-loading="loading" row-key="id" border>
+      <el-table v-if="rows.length" :data="rows" v-loading="loading" row-key="id" border>
         <el-table-column prop="orderNo" label="订单号" width="185" />
         <el-table-column label="金额" width="110" align="right">
           <template #default="{ row }">
@@ -442,7 +442,7 @@ onMounted(load)
   justify-content: space-between;
   padding: 14px 16px;
   border-radius: 8px;
-  background: #f7f9fd;
+  background: #f7faf8;
   margin-bottom: 18px;
 }
 
@@ -473,7 +473,7 @@ onMounted(load)
   margin-top: 18px;
   padding: 12px 14px;
   border-radius: 8px;
-  background: #f4f6fb;
+  background: #f4f6f3;
   color: var(--text-sub);
   font-size: 12px;
   line-height: 1.7;

@@ -27,28 +27,28 @@
         :row-class-name="rowClassName"
         @row-click="openDetail"
       >
-        <el-table-column prop="orderNo" label="订单号" width="185" />
-        <el-table-column prop="title" label="教材" min-width="200" show-overflow-tooltip />
-        <el-table-column label="买家" width="110">
+        <el-table-column prop="orderNo" label="订单号" width="238" />
+        <el-table-column prop="title" label="教材" min-width="170" show-overflow-tooltip />
+        <el-table-column label="买家" width="96">
           <template #default="{ row }">{{ row.buyer || `#${row.buyerId}` }}</template>
         </el-table-column>
-        <el-table-column label="卖家" width="110">
+        <el-table-column label="卖家" width="96">
           <template #default="{ row }">{{ row.seller || `#${row.sellerId}` }}</template>
         </el-table-column>
-        <el-table-column label="金额" width="105" align="right">
+        <el-table-column label="金额" width="98" align="right">
           <template #default="{ row }">
             <span class="money">¥{{ Number(row.amount || 0).toFixed(2) }}</span>
           </template>
         </el-table-column>
-        <el-table-column label="状态" width="120" align="center">
+        <el-table-column label="状态" width="112" align="center">
           <template #default="{ row }">
             <el-tag size="small" :type="statusType(row.status)">{{ statusText(row.status) }}</el-tag>
           </template>
         </el-table-column>
-        <el-table-column label="面交点" width="170" show-overflow-tooltip>
+        <el-table-column label="面交点" width="150" show-overflow-tooltip>
           <template #default="{ row }">{{ row.meetPlace || row.point || '—' }}</template>
         </el-table-column>
-        <el-table-column label="下单时间" width="170">
+        <el-table-column label="下单时间" width="158">
           <template #default="{ row }">{{ fmt(row.createdAt) }}</template>
         </el-table-column>
       </el-table>
@@ -160,7 +160,8 @@ const currentOrder = ref(null)
 
 function fmt(value) {
   if (!value) return '—'
-  return String(value).replace('T', ' ')
+  // 后端返回 ISO 时间（含毫秒），展示到分钟即可
+  return String(value).replace('T', ' ').slice(0, 16)
 }
 
 function statusText(value) {
@@ -227,7 +228,7 @@ onMounted(load)
   justify-content: space-between;
   padding: 14px 16px;
   border-radius: 8px;
-  background: #f7f9fd;
+  background: #f7faf8;
   margin-bottom: 18px;
 }
 

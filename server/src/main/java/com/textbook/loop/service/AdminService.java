@@ -228,10 +228,50 @@ public class AdminService {
         log(adminId, "LISTING_REJECT", "LISTING:" + listingId, l.getRejectReason());
     }
 
-    public PageResult<BizOrders> orders(String status, long page, long size) {
-        return PageResult.of(ordersMapper.selectPage(Page.of(page, size), new LambdaQueryWrapper<BizOrders>()
+    public PageResult<Map<String, Object>> orders(String status, long page, long size) {
+        Page<BizOrders> result = ordersMapper.selectPage(Page.of(page, size), new LambdaQueryWrapper<BizOrders>()
                 .eq(status != null && !status.isBlank(), BizOrders::getStatus, status)
-                .orderByDesc(BizOrders::getId)));
+                .orderByDesc(BizOrders::getId));
+        List<BizOrders> rows = result.getRecords();
+        if (rows.isEmpty()) {
+            return new PageResult<>(List.of(), result.getTotal(), result.getCurrent(), result.getSize());
+        }
+        Set<Long> listingIds = new HashSet<>();
+        Set<Long> userIds = new HashSet<>();
+        for (BizOrders order : rows) {
+            listingIds.add(order.getListingId());
+            userIds.add(order.getBuyerId());
+            userIds.add(order.getSellerId());
+        }
+        Map<Long, String> titles = new HashMap<>();
+        for (BizListing listing : listingMapper.selectBatchIds(listingIds)) {
+            titles.put(listing.getId(), listing.getTitle());
+        }
+        Map<Long, String> names = new HashMap<>();
+        for (SysUser user : userMapper.selectBatchIds(userIds)) {
+            names.put(user.getId(), user.getNickname());
+        }
+        List<Map<String, Object>> views = new ArrayList<>();
+        for (BizOrders order : rows) {
+            Map<String, Object> view = new LinkedHashMap<>();
+            view.put("id", order.getId());
+            view.put("orderNo", order.getOrderNo());
+            view.put("title", titles.getOrDefault(order.getListingId(), "教材 #" + order.getListingId()));
+            view.put("listingId", order.getListingId());
+            view.put("buyerId", order.getBuyerId());
+            view.put("buyer", names.getOrDefault(order.getBuyerId(), "#" + order.getBuyerId()));
+            view.put("sellerId", order.getSellerId());
+            view.put("seller", names.getOrDefault(order.getSellerId(), "#" + order.getSellerId()));
+            view.put("amount", order.getAmount());
+            view.put("commission", order.getCommission());
+            view.put("status", order.getStatus());
+            view.put("meetPlace", order.getMeetPlace());
+            view.put("payChannel", order.getPayChannel());
+            view.put("createdAt", order.getCreatedAt());
+            view.put("refundReason", order.getRefundReason());
+            views.add(view);
+        }
+        return new PageResult<>(views, result.getTotal(), result.getCurrent(), result.getSize());
     }
 
     /** 后台按订单号查详情：不受买卖双方归属限制（仲裁页需要）。 */

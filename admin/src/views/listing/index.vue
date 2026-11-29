@@ -252,8 +252,8 @@ onMounted(load)
   display: flex;
   align-items: center;
   justify-content: center;
-  background: #eef2ff;
-  color: #3d5afe;
+  background: #e9f4ee;
+  color: #1f6a4d;
   font-size: 16px;
   border-radius: 4px;
 }

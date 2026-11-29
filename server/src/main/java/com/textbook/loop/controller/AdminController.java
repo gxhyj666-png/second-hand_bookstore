@@ -125,7 +125,7 @@ public class AdminController {
     }
 
     @GetMapping("/orders")
-    public ApiResponse<PageResult<BizOrders>> orders(@RequestParam(required = false) String status,
+    public ApiResponse<PageResult<Map<String, Object>>> orders(@RequestParam(required = false) String status,
                                                      @RequestParam(defaultValue = "1") long page,
                                                      @RequestParam(defaultValue = "20") long size) {
         UserContext.requireAdmin();

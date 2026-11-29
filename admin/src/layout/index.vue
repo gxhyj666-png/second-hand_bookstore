@@ -14,7 +14,7 @@
         :collapse-transition="false"
         router
         class="layout-menu"
-        background-color="#1b2436"
+        background-color="#10231b"
         text-color="#b9c3d6"
         active-text-color="#ffffff"
       >
