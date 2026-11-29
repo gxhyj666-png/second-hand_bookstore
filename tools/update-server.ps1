@@ -1,10 +1,12 @@
-﻿# 一键更新云服务器（8.149.233.30）
-# 用法：先手动启动 ECS 实例，然后运行
+﻿# 一键更新云服务器（同窗书）
+# 用法：先手动启动 ECS 实例，然后在仓库根运行
 #   powershell -NoProfile -ExecutionPolicy Bypass -File tools\update-server.ps1
 #   powershell -NoProfile -ExecutionPolicy Bypass -File tools\update-server.ps1 -Fresh   # 删库重建
+#   powershell -NoProfile -ExecutionPolicy Bypass -File tools\update-server.ps1 -Server 1.2.3.4
 # 输出只有一行 true 或 false；false 时附一行错误说明（直接发给 AI 即可）。
+# 注意：节省停机模式下公网 IP 可能变化，脚本会依次尝试下面几个地址，都连不上时用 -Server 手工指定。
 param(
-    [string]$Server = '8.149.233.30',
+    [string[]]$Server = @('114.55.1.139', '8.149.233.30'),
     [string]$User = 'root',
     [string]$KeyFile = "$env:USERPROFILE\.ssh\id_ed25519",
     [switch]$Fresh,
@@ -35,20 +37,23 @@ $gitExit = $LASTEXITCODE
 Pop-Location
 if ($gitExit -ne 0 -or -not (Test-Path $bundleLocal)) { Fail "git bundle 生成失败（本地仓库不干净或 git 不可用）" }
 
-# 2. 等 22 端口
-$deadline = (Get-Date).AddSeconds($WaitSeconds)
+# 2. 等 22 端口（多个候选地址依次尝试，取第一个通的）
 $portOpen = $false
-while ((Get-Date) -lt $deadline) {
-    $c = New-Object System.Net.Sockets.TcpClient
-    try {
-        $null = $c.ConnectAsync($Server, 22).Wait(3000)
-        if ($c.Connected) { $portOpen = $true }
-    } catch { }
-    finally { $c.Close() }
-    if ($portOpen) { break }
-    Start-Sleep -Seconds 5
+foreach ($candidate in $Server) {
+    $deadline = (Get-Date).AddSeconds($WaitSeconds)
+    while ((Get-Date) -lt $deadline) {
+        $c = New-Object System.Net.Sockets.TcpClient
+        try {
+            $null = $c.ConnectAsync($candidate, 22).Wait(3000)
+            if ($c.Connected) { $portOpen = $true }
+        } catch { }
+        finally { $c.Close() }
+        if ($portOpen) { break }
+        Start-Sleep -Seconds 5
+    }
+    if ($portOpen) { $Server = $candidate; break }
 }
-if (-not $portOpen) { Fail "服务器 22 端口连不上：请确认实例已「运行中」，并检查安全组入方向 22/80/8080/8088 是否放行" }
+if (-not $portOpen) { Fail "服务器 22 端口连不上（试过 $($Server -join ', ')）：请确认实例已「运行中」；若公网 IP 变了，用 -Server 新IP 重跑" }
 
 $sshOpts = @('-i', $KeyFile, '-o', 'BatchMode=yes', '-o', 'StrictHostKeyChecking=no', '-o', 'ConnectTimeout=15')
 
