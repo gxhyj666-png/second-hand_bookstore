@@ -34,9 +34,12 @@ import java.math.BigDecimal;
 import java.time.LocalDate;
 import java.time.LocalDateTime;
 import java.util.ArrayList;
+import java.util.HashMap;
+import java.util.HashSet;
 import java.util.LinkedHashMap;
 import java.util.List;
 import java.util.Map;
+import java.util.Set;
 
 /**
  * 运营后台：看板、用户、教材、商品审核、订单、接龙。
@@ -274,9 +277,20 @@ public class AdminService {
         List<SysCourseTextbook> binds = courseTextbookMapper.selectList(
                 new LambdaQueryWrapper<SysCourseTextbook>()
                         .eq(SysCourseTextbook::getTextbookId, textbookId));
+        // 一门教材可能被十几门课共用，批量取课程名，避免逐行 selectById
+        Set<Long> courseIds = new HashSet<>();
+        for (SysCourseTextbook bind : binds) {
+            courseIds.add(bind.getCourseId());
+        }
+        Map<Long, SysCourse> courseMap = new HashMap<>();
+        if (!courseIds.isEmpty()) {
+            for (SysCourse c : courseMapper.selectBatchIds(courseIds)) {
+                courseMap.put(c.getId(), c);
+            }
+        }
         List<Map<String, Object>> rows = new ArrayList<>();
         for (SysCourseTextbook bind : binds) {
-            SysCourse course = courseMapper.selectById(bind.getCourseId());
+            SysCourse course = courseMap.get(bind.getCourseId());
             Map<String, Object> row = new LinkedHashMap<>();
             row.put("courseId", bind.getCourseId());
             row.put("name", course == null ? "已删除课程" : course.getName());

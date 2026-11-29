@@ -139,15 +139,39 @@ public class ExtraTradeService {
                 new LambdaQueryWrapper<BizConversation>()
                         .and(w -> w.eq(BizConversation::getBuyerId, userId).or().eq(BizConversation::getSellerId, userId))
                         .orderByDesc(BizConversation::getLastAt));
+        List<BizConversation> records = p.getRecords();
+
+        // 一次批量取回书名/封面与对方昵称：原来在循环里逐个 selectById，20 条会话就是 40 次查询
+        Set<Long> listingIds = new HashSet<>();
+        Set<Long> otherIds = new HashSet<>();
+        for (BizConversation conv : records) {
+            if (conv.getListingId() != null) {
+                listingIds.add(conv.getListingId());
+            }
+            otherIds.add(conv.getBuyerId().equals(userId) ? conv.getSellerId() : conv.getBuyerId());
+        }
+        Map<Long, BizListing> listingMap = new HashMap<>();
+        if (!listingIds.isEmpty()) {
+            for (BizListing l : listingMapper.selectBatchIds(listingIds)) {
+                listingMap.put(l.getId(), l);
+            }
+        }
+        Map<Long, SysUser> userMap = new HashMap<>();
+        if (!otherIds.isEmpty()) {
+            for (SysUser u : userMapper.selectBatchIds(otherIds)) {
+                userMap.put(u.getId(), u);
+            }
+        }
+
         List<Map<String, Object>> rows = new ArrayList<>();
-        for (BizConversation conv : p.getRecords()) {
+        for (BizConversation conv : records) {
             Map<String, Object> row = new LinkedHashMap<>();
             row.put("conversation", conv);
-            BizListing listing = listingMapper.selectById(conv.getListingId());
+            BizListing listing = listingMap.get(conv.getListingId());
             row.put("listingTitle", listing == null ? "" : listing.getTitle());
             row.put("listingCover", listing == null ? "" : listing.getCoverUrl());
             Long other = conv.getBuyerId().equals(userId) ? conv.getSellerId() : conv.getBuyerId();
-            SysUser otherUser = userMapper.selectById(other);
+            SysUser otherUser = userMap.get(other);
             row.put("otherName", otherUser == null ? "" : otherUser.getNickname());
             row.put("unread", conv.getBuyerId().equals(userId) ? conv.getBuyerUnread() : conv.getSellerUnread());
             rows.add(row);

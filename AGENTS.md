@@ -103,6 +103,7 @@ python tools/md2docx.py
 8. **前后端分离**：后端不做服务端渲染；Vite 开发期 `/api` 代理到 8088，生产 nginx 去前缀反代。
 9. **分页与跨域在框架层兜底**：`common/PageSizeFilter` 把任何 `size>50` 夹到 50（审计发现 31 个分页接口全无上限）；CORS 只认 `app.cors-allowed-origins` 白名单。两者都是"默认安全"，别在业务代码里再放开。
 10. **退款幂等靠条件更新**：`UPDATE biz_orders SET status='REFUNDING' WHERE id=? AND status='COMPLETED'`，影响行数 0 即视为重复申请（`40900`）——只靠先查状态挡不住并发。
+11. **列表接口不做 N+1、不做内存聚合**：列表里要显示的关联字段（书名、对方昵称、课程名）一律 `selectBatchIds` 一次取回再 Map 组装；店铺曝光/收藏/平均分这类汇总一律交 `selectObjs("COALESCE(SUM(...),0)")` / `AVG(...)` 在 SQL 里算。理由：分页 20 条时逐个 `selectById` 就是 40 次查询，本地 H2 挡得住、线上 MySQL 一看慢日志就露馅。新增列表接口按此写法。
 
 ## 8. 踩坑清单（都是实际踩过的，别再踩）
 

@@ -1,6 +1,7 @@
 package com.textbook.loop.service;
 
 import com.baomidou.mybatisplus.core.conditions.query.LambdaQueryWrapper;
+import com.baomidou.mybatisplus.core.conditions.query.QueryWrapper;
 import com.baomidou.mybatisplus.extension.plugins.pagination.Page;
 import com.textbook.loop.common.BizException;
 import com.textbook.loop.common.PageResult;
@@ -189,9 +190,16 @@ public class MerchantService {
             throw BizException.badRequest("请选择要下架的商品");
         }
         int changed = 0;
+        // 批量取回（原来逐个 selectById：一次选 20 本就是 20 次查询）
+        Map<Long, BizListing> owned = new HashMap<>();
+        for (BizListing l : listingMapper.selectBatchIds(listingIds)) {
+            if (userId.equals(l.getSellerId())) {
+                owned.put(l.getId(), l);
+            }
+        }
         for (Long id : listingIds) {
-            BizListing l = listingMapper.selectById(id);
-            if (l == null || !userId.equals(l.getSellerId())) {
+            BizListing l = owned.get(id);
+            if (l == null) {
                 continue;
             }
             if (!"ON_SALE".equals(l.getStatus())) {
@@ -268,9 +276,15 @@ public class MerchantService {
         }
         String how = mode == null ? "SET" : mode.toUpperCase();
         int changed = 0;
+        Map<Long, BizListing> owned = new HashMap<>();
+        for (BizListing l : listingMapper.selectBatchIds(listingIds)) {
+            if (m.getId().equals(l.getMerchantId())) {
+                owned.put(l.getId(), l);
+            }
+        }
         for (Long id : listingIds) {
-            BizListing l = listingMapper.selectById(id);
-            if (l == null || !m.getId().equals(l.getMerchantId()) || "SOLD".equals(l.getStatus())) {
+            BizListing l = owned.get(id);
+            if (l == null || "SOLD".equals(l.getStatus())) {
                 continue;
             }
             BigDecimal next = switch (how) {
@@ -442,41 +456,30 @@ public class MerchantService {
         return c;
     }
 
-    /** 店铺全部商品的浏览量或收藏量之和 */
+    /** 店铺全部商品的浏览量或收藏量之和（交给数据库 SUM，别把整列拉回内存再加） */
     private long sumMetric(Long merchantId, boolean views) {
-        List<BizListing> all = listingMapper.selectList(new LambdaQueryWrapper<BizListing>()
-                .select(views ? BizListing::getViewCount : BizListing::getFavoriteCount)
-                .eq(BizListing::getMerchantId, merchantId));
-        long sum = 0;
-        for (BizListing l : all) {
-            Integer v = views ? l.getViewCount() : l.getFavoriteCount();
-            if (v != null) {
-                sum += v;
-            }
+        List<Object> objs = listingMapper.selectObjs(new QueryWrapper<BizListing>()
+                .select("COALESCE(SUM(" + (views ? "view_count" : "favorite_count") + "), 0)")
+                .eq("merchant_id", merchantId));
+        if (objs.isEmpty() || !(objs.get(0) instanceof Number n)) {
+            return 0L;
         }
-        return sum;
+        return n.longValue();
     }
 
     private String avgRating(Long targetId, long reviewCount) {
         if (reviewCount == 0) {
             return "0.0";
         }
-        List<BizReview> list = reviewMapper.selectList(new LambdaQueryWrapper<BizReview>()
-                .select(BizReview::getRating)
-                .eq(BizReview::getTargetId, targetId)
-                .eq(BizReview::getStatus, "VISIBLE"));
-        long sum = 0;
-        long n = 0;
-        for (BizReview r : list) {
-            if (r.getRating() != null) {
-                sum += r.getRating();
-                n++;
-            }
-        }
-        if (n == 0) {
+        // 同理：平均值在 SQL 里算，避免为了一个数字把全部评分拉回来
+        List<Object> objs = reviewMapper.selectObjs(new QueryWrapper<BizReview>()
+                .select("COALESCE(AVG(rating), 0)")
+                .eq("target_id", targetId)
+                .eq("status", "VISIBLE"));
+        if (objs.isEmpty() || !(objs.get(0) instanceof Number n)) {
             return "0.0";
         }
-        return BigDecimal.valueOf(sum * 10 / n).divide(BigDecimal.TEN, 1, RoundingMode.HALF_UP).toPlainString();
+        return BigDecimal.valueOf(n.doubleValue()).setScale(1, RoundingMode.HALF_UP).toPlainString();
     }
 
     /** 结算流水：已完成订单的结算记录（成交金额与平台佣金）。 */
