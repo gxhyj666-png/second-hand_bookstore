@@ -49,7 +49,7 @@
             <span class="muted small">{{ conditionText(l.conditionLevel) }}</span>
           </div>
         </div>
-        <van-empty v-else description="这家店暂时没有在售教材" />
+        <div v-else class="card shop-empty"><EmptyState text="这家店暂时没有在售教材，过几天再来看看" icon="🏪" /></div>
         <van-button
           v-if="(data.listingTotal ?? 0) > (data.listings?.length ?? 0)"
           block

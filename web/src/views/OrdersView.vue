@@ -39,6 +39,7 @@
           :immediate-check="false"
           @load="loadMore"
         >
+          <ListSkeleton v-if="loading && !loadedOnce && !orders.length" :rows="3" />
           <div v-for="o in orders" :key="o.orderNo" class="card order-card" @click="goDetail(o)">
             <div class="order-top between">
               <span class="order-no">订单 {{ shortNo(o.orderNo) }}</span>
@@ -96,6 +97,7 @@ import { showConfirmDialog, showToast } from 'vant'
 import { listingApi, orderApi } from '@/api'
 import { money, orderStatusText, shortDate } from '@/utils/format'
 import EmptyState from '@/components/EmptyState.vue'
+import ListSkeleton from '@/components/ListSkeleton.vue'
 
 const router = useRouter()
 

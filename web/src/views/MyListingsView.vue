@@ -14,8 +14,12 @@
         </button>
       </div>
 
-      <van-loading v-if="loading && !list.length" class="center" />
-      <van-empty v-else-if="!list.length" description="这里还没有书，去发布一本吧" />
+      <ListSkeleton v-if="loading && !list.length" :rows="3" />
+      <div v-else-if="!list.length" class="card">
+        <EmptyState text="这个分类下还没有书，去发布一本吧" icon="📚">
+          <van-button size="small" round type="primary" @click="router.push('/publish')">去发布</van-button>
+        </EmptyState>
+      </div>
 
       <div v-else class="items">
         <article v-for="item in list" :key="item.id" class="item" @click="router.push(`/listing/${item.id}`)">
@@ -92,6 +96,8 @@ import { onMounted, reactive, ref } from 'vue'
 import { useRouter } from 'vue-router'
 import { showConfirmDialog, showToast } from 'vant'
 import { listingApi } from '@/api'
+import EmptyState from '@/components/EmptyState.vue'
+import ListSkeleton from '@/components/ListSkeleton.vue'
 
 const router = useRouter()
 

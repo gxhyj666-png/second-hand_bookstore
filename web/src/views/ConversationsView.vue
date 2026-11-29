@@ -19,6 +19,7 @@
           :immediate-check="false"
           @load="loadMore"
         >
+          <ListSkeleton v-if="loading && !loadedOnce && !rows.length" variant="row" compact :rows="4" />
           <button
             v-for="c in rows"
             :key="c.id"
@@ -64,6 +65,7 @@ import { conversationApi } from '@/api'
 import { relTime } from '@/utils/format'
 import { useUserStore } from '@/store/user'
 import EmptyState from '@/components/EmptyState.vue'
+import ListSkeleton from '@/components/ListSkeleton.vue'
 
 const router = useRouter()
 const store = useUserStore()

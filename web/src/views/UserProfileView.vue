@@ -2,8 +2,8 @@
   <div class="page">
     <van-nav-bar title="同学主页" left-arrow fixed placeholder safe-area-inset-top @click-left="router.back()" />
 
-    <van-loading v-if="loading && !profile" class="center" />
-    <van-empty v-else-if="!profile" description="这位同学不存在或已注销" />
+    <ListSkeleton v-if="loading && !profile" :rows="2" />
+    <div v-else-if="!profile" class="card"><EmptyState text="这位同学不存在或已注销" icon="👤" /></div>
 
     <div v-else class="container">
       <header class="hero">
@@ -51,7 +51,7 @@
           <h2>正在出售</h2>
           <span class="muted">共 {{ profile.stats?.onSale || 0 }} 件</span>
         </div>
-        <van-empty v-if="!profile.listings?.length" description="暂时没有在售的教材" image-size="72" />
+        <EmptyState v-if="!profile.listings?.length" text="暂时没有在售的教材" icon="📚" />
         <div v-else class="grid">
           <button v-for="item in profile.listings" :key="item.id" type="button" class="book" @click="router.push(`/listing/${item.id}`)">
             <div class="thumb">
@@ -69,7 +69,7 @@
           <h2>收到的评价</h2>
           <span class="muted">共 {{ profile.stats?.reviews || 0 }} 条</span>
         </div>
-        <van-empty v-if="!profile.reviews?.length" description="还没有收到评价" image-size="72" />
+        <EmptyState v-if="!profile.reviews?.length" text="还没有收到评价" icon="⭐" />
         <div v-else class="reviews">
           <article v-for="r in profile.reviews" :key="r.id" class="review">
             <header>
@@ -88,6 +88,8 @@
 import { onMounted, ref, watch } from 'vue'
 import { useRoute, useRouter } from 'vue-router'
 import { userApi } from '@/api'
+import EmptyState from '@/components/EmptyState.vue'
+import ListSkeleton from '@/components/ListSkeleton.vue'
 
 const route = useRoute()
 const router = useRouter()

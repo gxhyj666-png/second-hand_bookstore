@@ -14,8 +14,12 @@
         <strong>{{ total }} 条</strong>
       </div>
 
-      <van-loading v-if="loading && !list.length" class="center" />
-      <van-empty v-else-if="!list.length" :description="active === 'received' ? '还没有收到评价' : '还没有发出评价'" />
+      <ListSkeleton v-if="loading && !list.length" variant="row" :rows="3" />
+      <div v-else-if="!list.length" class="card">
+        <EmptyState :text="active === 'received' ? '还没有收到评价，完成一次交易后买家/卖家可以给你评价' : '还没有发出评价，交易完成后记得给同学一个反馈'" icon="⭐">
+          <van-button size="small" round plain type="primary" @click="router.push('/orders')">去看看订单</van-button>
+        </EmptyState>
+      </div>
 
       <div v-else class="cards">
         <article v-for="item in list" :key="item.id" class="card">
@@ -51,6 +55,8 @@
 import { onMounted, ref } from 'vue'
 import { useRouter } from 'vue-router'
 import { meApi } from '@/api'
+import EmptyState from '@/components/EmptyState.vue'
+import ListSkeleton from '@/components/ListSkeleton.vue'
 
 const router = useRouter()
 

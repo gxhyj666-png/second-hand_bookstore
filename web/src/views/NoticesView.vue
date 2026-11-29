@@ -17,6 +17,7 @@
           :immediate-check="false"
           @load="loadMore"
         >
+          <ListSkeleton v-if="loading && !loadedOnce && !notices.length" variant="row" compact :rows="4" />
           <div
             v-for="n in notices"
             :key="n.id"
@@ -66,6 +67,7 @@ import { noticeApi } from '@/api'
 import { useUserStore } from '@/store/user'
 import { relTime, shortDate } from '@/utils/format'
 import EmptyState from '@/components/EmptyState.vue'
+import ListSkeleton from '@/components/ListSkeleton.vue'
 
 const router = useRouter()
 const store = useUserStore()

@@ -412,7 +412,14 @@ async function liveScan() {
       if (cdp.errors.length) problems.push(`控制台异常：${cdp.errors[0].slice(0, 160)}`);
       if (redirectedToLogin && session) problems.push('已登录却被踢回登录页');
 
-      if (problems.length === 0) {
+      // 权限页（运营中心 / 管理页）用普通账号打开时后端会拒绝，这属于预期，不算异常
+      const permissionDenied =
+        info.nodes > 1 && /需要(运营|管理员)权限|无权限|40300/.test(cdp.errors.join(' '));
+
+      if (permissionDenied) {
+        skipped++;
+        console.log(`  - ${route}  无权限（当前账号跳过）`);
+      } else if (problems.length === 0) {
         if (redirectedToLogin) {
           skipped++;
           console.log(`  - ${route}  需登录（游客态跳过）`);

@@ -3,6 +3,13 @@
     <van-nav-bar title="运营中心" left-arrow fixed placeholder safe-area-inset-top @click-left="router.back()" />
 
     <div class="container">
+      <div v-if="!isOperator" class="card">
+        <EmptyState text="运营中心需要运营身份。用平台下发的进阶码在「我的 → 进阶运营」升级后，这里会显示推广码、下线与提成。" icon="🛡️">
+          <van-button size="small" round type="primary" class="guard-btn" @click="router.push('/upgrade')">去进阶运营</van-button>
+          <van-button size="small" round plain type="primary" class="guard-btn" @click="router.push('/mine')">返回我的</van-button>
+        </EmptyState>
+      </div>
+      <template v-else>
       <section class="card promo-card">
         <div class="between">
           <span class="muted">我的推广码</span>
@@ -101,18 +108,23 @@
           </div>
         </van-tab>
       </van-tabs>
+      </template>
     </div>
   </div>
 </template>
 
 <script setup>
-import { onMounted, ref } from 'vue'
+import { computed, onMounted, ref } from 'vue'
 import { useRouter } from 'vue-router'
 import { showConfirmDialog, showToast } from 'vant'
 import { operatorApi } from '@/api'
 import { money } from '@/utils/format'
+import { useUserStore } from '@/store/user'
+import EmptyState from '@/components/EmptyState.vue'
 
 const router = useRouter()
+const store = useUserStore()
+const isOperator = computed(() => store.hasRole('OPERATOR'))
 const tab = ref(0)
 const overview = ref({})
 const invitees = ref([])
@@ -193,6 +205,8 @@ async function reviewOffline(v, passed) {
 }
 
 onMounted(() => {
+  // 非运营身份不发请求，避免把 40300 抛成控制台异常（升级入口就在页面上）
+  if (!isOperator.value) return
   loadOverview()
   loadInvitees()
 })
