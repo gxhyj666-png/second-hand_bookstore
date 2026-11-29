@@ -184,7 +184,8 @@ CREATE TABLE biz_listing (
     KEY idx_seller (seller_id, status),
     KEY idx_textbook_status (textbook_id, status),
     KEY idx_course_status (course_id, status),
-    KEY idx_status_time (status, published_at)
+    KEY idx_status_time (status, published_at),
+    KEY idx_merchant_status (merchant_id, status)
 ) ENGINE=InnoDB DEFAULT CHARSET=utf8mb4 COMMENT='二手书商品';
 
 -- -----------------------------------------------------------------------------
@@ -255,7 +256,8 @@ CREATE TABLE biz_orders (
     KEY idx_buyer (buyer_id, status),
     KEY idx_seller (seller_id, status),
     KEY idx_listing (listing_id),
-    KEY idx_status_expire (status, expire_at)
+    KEY idx_status_expire (status, expire_at),
+    KEY idx_merchant_status (merchant_id, status)
 ) ENGINE=InnoDB DEFAULT CHARSET=utf8mb4 COMMENT='订单';
 
 -- -----------------------------------------------------------------------------

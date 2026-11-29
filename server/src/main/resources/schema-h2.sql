@@ -708,3 +708,64 @@ CREATE TABLE IF NOT EXISTS sys_user_role (
     PRIMARY KEY (id),
     CONSTRAINT sys_user_role_uk_user_role UNIQUE (user_id, role)
 );
+
+
+-- -----------------------------------------------------------------------------
+-- 普通索引（MySQL 里写在 CREATE TABLE 的 KEY 行，H2 需要单独 CREATE INDEX）
+-- -----------------------------------------------------------------------------
+CREATE INDEX IF NOT EXISTS sys_school_idx_city ON sys_school (city);
+CREATE INDEX IF NOT EXISTS sys_user_idx_phone ON sys_user (phone);
+CREATE INDEX IF NOT EXISTS sys_user_idx_student ON sys_user (school_id, student_no);
+CREATE INDEX IF NOT EXISTS sys_user_idx_role ON sys_user (role);
+CREATE INDEX IF NOT EXISTS user_auth_idx_user ON user_auth (user_id);
+CREATE INDEX IF NOT EXISTS sys_course_idx_school_major ON sys_course (school_id, major);
+CREATE INDEX IF NOT EXISTS sys_course_idx_name ON sys_course (name);
+CREATE INDEX IF NOT EXISTS sys_textbook_idx_title ON sys_textbook (title);
+CREATE INDEX IF NOT EXISTS sys_textbook_idx_publisher ON sys_textbook (publisher);
+CREATE INDEX IF NOT EXISTS sys_course_textbook_idx_textbook ON sys_course_textbook (textbook_id);
+CREATE INDEX IF NOT EXISTS biz_listing_idx_seller ON biz_listing (seller_id, status);
+CREATE INDEX IF NOT EXISTS biz_listing_idx_textbook_status ON biz_listing (textbook_id, status);
+CREATE INDEX IF NOT EXISTS biz_listing_idx_course_status ON biz_listing (course_id, status);
+CREATE INDEX IF NOT EXISTS biz_listing_idx_status_time ON biz_listing (status, published_at);
+CREATE INDEX IF NOT EXISTS biz_listing_idx_merchant_status ON biz_listing (merchant_id, status);
+CREATE INDEX IF NOT EXISTS biz_listing_image_idx_listing ON biz_listing_image (listing_id, sort_no);
+CREATE INDEX IF NOT EXISTS biz_listing_image_idx_md5 ON biz_listing_image (md5);
+CREATE INDEX IF NOT EXISTS biz_favorite_idx_listing ON biz_favorite (listing_id);
+CREATE INDEX IF NOT EXISTS biz_orders_idx_buyer ON biz_orders (buyer_id, status);
+CREATE INDEX IF NOT EXISTS biz_orders_idx_seller ON biz_orders (seller_id, status);
+CREATE INDEX IF NOT EXISTS biz_orders_idx_listing ON biz_orders (listing_id);
+CREATE INDEX IF NOT EXISTS biz_orders_idx_status_expire ON biz_orders (status, expire_at);
+CREATE INDEX IF NOT EXISTS biz_orders_idx_merchant_status ON biz_orders (merchant_id, status);
+CREATE INDEX IF NOT EXISTS biz_pickup_point_idx_school ON biz_pickup_point (school_id, status);
+CREATE INDEX IF NOT EXISTS biz_pickup_verify_idx_point_time ON biz_pickup_verify (point_id, verified_at);
+CREATE INDEX IF NOT EXISTS biz_settlement_idx_seller_status ON biz_settlement (seller_id, status);
+CREATE INDEX IF NOT EXISTS biz_review_idx_target ON biz_review (target_id, status);
+CREATE INDEX IF NOT EXISTS biz_credit_log_idx_user_time ON biz_credit_log (user_id, created_at);
+CREATE INDEX IF NOT EXISTS biz_ticket_idx_order ON biz_ticket (order_id);
+CREATE INDEX IF NOT EXISTS biz_ticket_idx_status ON biz_ticket (status, created_at);
+CREATE INDEX IF NOT EXISTS biz_ticket_message_idx_ticket ON biz_ticket_message (ticket_id, created_at);
+CREATE INDEX IF NOT EXISTS biz_group_buy_idx_leader ON biz_group_buy (leader_id, status);
+CREATE INDEX IF NOT EXISTS biz_group_buy_idx_status ON biz_group_buy (status, deadline);
+CREATE INDEX IF NOT EXISTS biz_group_buy_item_idx_group ON biz_group_buy_item (group_buy_id);
+CREATE INDEX IF NOT EXISTS msg_notice_idx_user_read ON msg_notice (user_id, read_flag, created_at);
+CREATE INDEX IF NOT EXISTS biz_track_event_idx_event_time ON biz_track_event (event, created_at);
+CREATE INDEX IF NOT EXISTS biz_track_event_idx_user ON biz_track_event (user_id, created_at);
+CREATE INDEX IF NOT EXISTS sys_admin_log_idx_admin_time ON sys_admin_log (admin_id, created_at);
+CREATE INDEX IF NOT EXISTS sys_sms_code_idx_phone_purpose ON sys_sms_code (phone, purpose, created_at);
+CREATE INDEX IF NOT EXISTS sys_verify_record_idx_user_type ON sys_verify_record (user_id, verify_type);
+CREATE INDEX IF NOT EXISTS sys_merchant_idx_user ON sys_merchant (user_id);
+CREATE INDEX IF NOT EXISTS sys_merchant_idx_status ON sys_merchant (status);
+CREATE INDEX IF NOT EXISTS biz_listing_photo_idx_listing ON biz_listing_photo (listing_id, photo_type);
+CREATE INDEX IF NOT EXISTS biz_meet_idx_order ON biz_meet (order_id, meet_type, status);
+CREATE INDEX IF NOT EXISTS biz_refund_idx_order ON biz_refund (order_id);
+CREATE INDEX IF NOT EXISTS biz_refund_idx_status ON biz_refund (status);
+CREATE INDEX IF NOT EXISTS biz_no_show_idx_order ON biz_no_show (order_id);
+CREATE INDEX IF NOT EXISTS biz_conversation_idx_buyer ON biz_conversation (buyer_id, last_at);
+CREATE INDEX IF NOT EXISTS biz_conversation_idx_seller ON biz_conversation (seller_id, last_at);
+CREATE INDEX IF NOT EXISTS biz_message_idx_conv ON biz_message (conversation_id, created_at);
+CREATE INDEX IF NOT EXISTS sys_upgrade_code_idx_role_status ON sys_upgrade_code (target_role, status);
+CREATE INDEX IF NOT EXISTS biz_promotion_idx_promoter ON biz_promotion (promoter_id, bound_at);
+CREATE INDEX IF NOT EXISTS biz_commission_idx_promoter ON biz_commission (promoter_id, status);
+CREATE INDEX IF NOT EXISTS biz_offline_verify_idx_user ON biz_offline_verify (user_id);
+CREATE INDEX IF NOT EXISTS biz_offline_verify_idx_status ON biz_offline_verify (status);
+CREATE INDEX IF NOT EXISTS sys_user_role_idx_role ON sys_user_role (role);

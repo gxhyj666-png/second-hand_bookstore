@@ -105,6 +105,8 @@ python tools/md2docx.py
 10. **退款幂等靠条件更新**：`UPDATE biz_orders SET status='REFUNDING' WHERE id=? AND status='COMPLETED'`，影响行数 0 即视为重复申请（`40900`）——只靠先查状态挡不住并发。
 11. **列表接口不做 N+1、不做内存聚合**：列表里要显示的关联字段（书名、对方昵称、课程名）一律 `selectBatchIds` 一次取回再 Map 组装；店铺曝光/收藏/平均分这类汇总一律交 `selectObjs("COALESCE(SUM(...),0)")` / `AVG(...)` 在 SQL 里算。理由：分页 20 条时逐个 `selectById` 就是 40 次查询，本地 H2 挡得住、线上 MySQL 一看慢日志就露馅。新增列表接口按此写法。
 
+12. **开发库 H2 也要有普通索引**：`db/schema.sql` 的表级 `KEY` 行会被 `tools/gen-h2-schema.js` 转成建表之后的 `CREATE INDEX IF NOT EXISTS <表名>_<索引名> ON ...`（H2 索引名是 schema 级唯一，必须带表名前缀）。早期生成器把这些行直接删掉，导致本地 H2 一条普通索引都没有，"本地不慢、线上一慢一天"；新增/调整索引后必须 `node tools/gen-h2-schema.js` 重生成 `schema-h2.sql`。商户端高频查询是 `merchant_id + status`，`biz_listing` / `biz_orders` 各有一条 `idx_merchant_status`。
+
 ## 8. 踩坑清单（都是实际踩过的，别再踩）
 
 | 现象 | 原因 / 修法 |
