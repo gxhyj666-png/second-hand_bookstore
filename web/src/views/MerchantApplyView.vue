@@ -35,7 +35,7 @@
           <span>累计发布</span>
         </div>
         <div class="stat">
-          <strong>{{ merchant.contact || '--' }}</strong>
+          <strong class="stat-contact">{{ merchant.contact || '--' }}</strong>
           <span>联系方式</span>
         </div>
       </section>
@@ -580,5 +580,10 @@ onMounted(() => {
   text-align: center;
   font-size: 11px;
   line-height: 1.6;
+}
+.stat-contact {
+  font-size: 15px !important;
+  letter-spacing: 0.2px;
+  font-variant-numeric: tabular-nums;
 }
 </style>

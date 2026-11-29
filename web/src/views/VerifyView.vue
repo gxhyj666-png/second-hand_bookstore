@@ -288,17 +288,32 @@ onMounted(refresh)
   background: var(--bg);
 }
 .hero {
+  position: relative;
+  overflow: hidden;
   margin-top: 12px;
-  padding: 16px;
-  border-radius: var(--radius);
+  padding: 18px;
+  border-radius: var(--radius-lg);
   background: linear-gradient(135deg, #e08a2e, #e6a23c);
   color: #fff;
   display: flex;
   gap: 12px;
   align-items: center;
+  box-shadow: var(--shadow-lg);
+}
+.hero::after {
+  content: "";
+  position: absolute;
+  width: 150px;
+  height: 150px;
+  right: -60px;
+  top: -70px;
+  border-radius: 50%;
+  border: 1px solid rgba(255, 255, 255, 0.22);
 }
 .hero.ok {
-  background: linear-gradient(135deg, var(--brand), var(--brand-2));
+  background:
+    radial-gradient(120% 90% at 92% -20%, rgba(255, 255, 255, 0.22) 0%, rgba(255, 255, 255, 0) 62%),
+    linear-gradient(150deg, #1e6448 0%, #2b7b5a 58%, #46a17a 100%);
 }
 .hero-icon {
   width: 44px;
@@ -323,11 +338,17 @@ onMounted(refresh)
 .steps {
   margin-top: 12px;
   background: #fff;
-  border-radius: var(--radius);
-  padding: 10px 4px;
+  border-radius: var(--radius-lg);
+  padding: 16px 10px 6px;
+  box-shadow: var(--shadow);
+}
+.steps :deep(.van-step__title) {
+  font-size: 12px;
 }
 .step-card {
   margin-top: 12px;
+  box-shadow: var(--shadow);
+  border-radius: var(--radius-lg);
 }
 .step-head {
   margin-bottom: 8px;

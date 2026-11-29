@@ -22,7 +22,7 @@
       >
         <div v-for="(log, idx) in logs" :key="log.id || idx" class="card log">
           <div class="between">
-            <strong class="reason">{{ log.reason || '信用分变动' }}</strong>
+            <strong class="reason">{{ reasonText(log.reason) }}</strong>
             <span class="change" :class="changeTone(log.changeVal)">{{ changeText(log.changeVal) }}</span>
           </div>
           <div class="between foot">
@@ -59,6 +59,26 @@ const loadedOnce = ref(false)
 const loadError = ref('')
 
 const recordsOf = (res) => (Array.isArray(res) ? res : res?.records || [])
+
+const REASON_TEXT = {
+  DEAL_DONE: '完成一笔交易',
+  REVIEW_GOOD: '收到好评',
+  REVIEW_BAD: '收到差评',
+  CANCEL_BY_BUYER: '买家取消订单',
+  CANCEL_BY_SELLER: '卖家取消订单',
+  NO_SHOW: '爽约未到场',
+  REFUND_AGREED: '同意买家退款',
+  SELLER_FAULT: '仲裁判定卖家责任',
+  ARBITRATION_WIN: '仲裁胜诉',
+  REGISTER: '完成注册',
+  ID_VERIFIED: '完成实名认证',
+  STUDENT_VERIFIED: '完成学生认证',
+}
+
+function reasonText(reason) {
+  if (!reason) return '信用分变动'
+  return REASON_TEXT[reason] || reason
+}
 
 function changeText(val) {
   const n = Number(val) || 0
@@ -117,11 +137,26 @@ onMounted(async () => {
   background: var(--bg);
 }
 .score-card {
+  position: relative;
+  overflow: hidden;
   margin-top: 12px;
-  border-radius: var(--radius);
-  padding: 18px 16px;
-  background: linear-gradient(140deg, var(--brand), #3d8a66);
+  border-radius: var(--radius-lg);
+  padding: 20px 18px;
+  background:
+    radial-gradient(120% 90% at 92% -20%, rgba(255, 255, 255, 0.22) 0%, rgba(255, 255, 255, 0) 62%),
+    linear-gradient(150deg, #1e6448 0%, #2b7b5a 58%, #46a17a 100%);
   color: #fff;
+  box-shadow: var(--shadow-lg);
+}
+.score-card::after {
+  content: "";
+  position: absolute;
+  width: 150px;
+  height: 150px;
+  right: -56px;
+  top: -66px;
+  border-radius: 50%;
+  border: 1px solid rgba(255, 255, 255, 0.2);
 }
 .score-card .label {
   margin: 0;
@@ -146,7 +181,8 @@ onMounted(async () => {
   font-size: 15px;
 }
 .log {
-  margin-bottom: 8px;
+  margin-bottom: 10px;
+  box-shadow: var(--shadow);
 }
 .reason {
   font-size: 13px;
