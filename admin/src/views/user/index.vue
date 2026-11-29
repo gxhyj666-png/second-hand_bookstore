@@ -93,6 +93,8 @@ import { freezeUser, getUsers } from '@/api/modules'
 
 const roleMap = {
   ADMIN: { text: '管理员', type: 'danger' },
+  OPERATOR: { text: '运营', type: 'warning' },
+  MERCHANT: { text: '商户', type: 'success' },
   LEADER: { text: '团长', type: 'warning' },
   CLERK: { text: '店员', type: 'success' },
   STUDENT: { text: '学生', type: 'info' }

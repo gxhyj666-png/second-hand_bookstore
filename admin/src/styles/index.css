@@ -183,8 +183,31 @@ a {
 
 /* ---------- 通用页面块 ---------- */
 .page-card {
-  border-radius: 10px;
+  border-radius: 16px;
   border: 1px solid var(--border-soft);
+  box-shadow: 0 10px 26px -20px rgba(16, 35, 27, 0.5);
+  overflow: hidden;
+}
+
+/* 表头与行：与用户端一致的浅绿分隔 */
+.el-table th.el-table__cell {
+  background: #f7faf8 !important;
+  color: var(--text-sub) !important;
+  font-weight: 600;
+  font-size: 13px;
+}
+
+.el-table td.el-table__cell {
+  font-size: 13.5px;
+}
+
+.el-table--enable-row-hover .el-table__body tr:hover > td.el-table__cell {
+  background: #f3f8f4 !important;
+}
+
+.el-tag {
+  border-radius: 999px;
+  font-weight: 500;
 }
 
 .page-title {
