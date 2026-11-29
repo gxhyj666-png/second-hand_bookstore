@@ -52,3 +52,6 @@ uploads/
 # 其他工具的本地状态（不入库）
 /.workbuddy/
 /tools/taskbook/
+
+# 本机私有技能（含本机绝对路径，不入库）
+/.agents/
