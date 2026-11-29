@@ -75,7 +75,7 @@ python tools/md2docx.py
 - 端口：后端 **8088**、用户端 **5174**、后台 **5173**、MySQL 3306、web/admin 容器 80/8080
 - H2 数据文件：**仓库根 `data/`**（不是 `server/data/`）——`application-dev.yml` 里是相对路径 `./data`，**相对进程工作目录**，所以后端必须从仓库根启动
 - 演示账号：管理员 `13800000001 / admin123`；买家 `13800000002`、卖家 `13800000003`、其他 `13800000004/5`（密码 `123456`，短信登录为主，mock 下验证码随响应返回）
-- 短信：Spug 推送助手官方模板；模板编码只放 `server/src/main/resources/application-spug-local.yml`（**已 gitignore**）或环境变量 `APP_SPUG_TEMPLATE_CODE`
+- 短信：Spug 推送助手官方模板；模板编码只放 `server/src/main/resources/application-spug-local.yml`（**已 gitignore**）或环境变量 `APP_SPUG_TEMPLATE_CODE`。**线上**用仓库根 `.env`（`APP_SMS_PROVIDER=spug` + `APP_SPUG_TEMPLATE_CODE=...`，由 `tools/update-server.ps1` 把本机 `deploy/server.env` 传上去），Spug 控制台「IP 白名单」必须含服务器出口 IP（2026-11-29 已加 `114.55.1.139`）
 
 ## 6. 接口约定
 

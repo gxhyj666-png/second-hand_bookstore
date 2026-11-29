@@ -50,6 +50,28 @@ curl http://127.0.0.1:8088/v1/health
 | 管理后台 | `http://<IP>:8080/` | admin / admin123 |
 | 接口 | `http://<IP>:8088/v1/health` | — |
 
+## 3.5 运行期开关：`.env`
+
+`docker compose` 会自动读仓库根目录的 `.env`（**不进仓库**）。模板见 `deploy/env.example`：
+
+```bash
+APP_SMS_PROVIDER=spug                       # 默认 mock；spug = 真实发短信
+APP_SPUG_TEMPLATE_CODE=L_TLxxxxxxxxxxxx     # Spug 控制台「短信验证码 → 模板详情」里的调用 URL 末尾
+```
+
+改完只需重建 server 容器（不用重新 build 前端）：
+
+```bash
+docker compose up -d --force-recreate server
+curl -s http://127.0.0.1:8088/v1/health
+```
+
+> **Spug 侧还有一步**：控制台「开发者设置 → IP 白名单」要包含服务器出口 IP，否则 `/sms` 返回 `IP 不在白名单`。
+> 本机（Windows）可用 `tools/update-server.ps1` 一键更新：它会把 `deploy/server.env` 上传到 `/opt/second-hand_bookstore/.env` 再重建。
+>
+> 验证真实短信已生效：`POST /v1/auth/sms-code` 返回 `{"provider":"spug","devCode":null,"sent":true}`，
+> 后台日志出现 `Spug 短信已提交：to=138****0002 request_id=...`。
+
 ## 4. 小内存机器（2C4G）已做的调优
 
 已写进 `docker-compose.yml`，不需要额外操作：
