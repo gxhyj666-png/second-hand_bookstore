@@ -41,7 +41,7 @@
         <div v-if="data.listings?.length" class="books">
           <div v-for="l in data.listings" :key="l.id" class="book" @click="router.push(`/listing/${l.id}`)">
             <div class="cover">
-              <img v-if="l.coverUrl" :src="l.coverUrl" :alt="l.title" @error="onImgError" />
+              <img v-if="usableCover(l.coverUrl)" :src="usableCover(l.coverUrl)" alt="" @error="onImgError" />
               <span v-else>{{ l.title.slice(0, 1) }}</span>
             </div>
             <strong class="clamp-2">{{ l.title }}</strong>
@@ -85,7 +85,7 @@
 import { computed, onMounted, reactive, ref, watch } from 'vue'
 import { useRoute, useRouter } from 'vue-router'
 import { shopApi } from '@/api'
-import { conditionText, money, shortDate } from '@/utils/format'
+import { conditionText, money, shortDate, usableCover } from '@/utils/format'
 import { useUserStore } from '@/store/user'
 import EmptyState from '@/components/EmptyState.vue'
 import MerchantTabbar from '@/components/MerchantTabbar.vue'

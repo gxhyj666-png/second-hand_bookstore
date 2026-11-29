@@ -95,3 +95,15 @@ export function newRequestId() {
 }
 
 export const maskPhone = (p) => (p ? String(p).replace(/^(\d{3})\d{4}(\d{4})$/, '$1****$2') : '')
+
+/**
+ * 封面地址是否可用。
+ * 演示数据里有 `demo/a.jpg` 这种占位路径，浏览器会按当前站点解析成 404，
+ * 于是 <img> 只剩一段 alt 文字，还会压住左上角的品相角标。这类值统一判为
+ * "没有封面"，交给首字占位兜底。真实封面要么是 http(s) 绝对地址，要么以 / 开头。
+ */
+export function usableCover(url) {
+  if (!url) return ''
+  const s = String(url).trim()
+  return /^https?:\/\//i.test(s) || s.startsWith('/') ? s : ''
+}

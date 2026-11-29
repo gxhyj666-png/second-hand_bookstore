@@ -1,7 +1,7 @@
 <template>
   <article class="listing-card" @click="go">
     <div class="cover">
-      <img v-if="item.coverUrl" :src="item.coverUrl" :alt="item.title" loading="lazy" />
+      <img v-if="cover && !broken" :src="cover" alt="" loading="lazy" @error="broken = true" />
       <span v-else class="cover-fallback">{{ initial }}</span>
       <span v-if="item.condition" class="cond">{{ conditionText(item.condition) }}</span>
     </div>
@@ -22,9 +22,9 @@
 </template>
 
 <script setup>
-import { computed } from 'vue'
+import { computed, ref, watch } from 'vue'
 import { useRouter } from 'vue-router'
-import { money, conditionText, listingStatusText } from '@/utils/format'
+import { money, conditionText, listingStatusText, usableCover } from '@/utils/format'
 
 const props = defineProps({
   item: { type: Object, required: true }
@@ -32,6 +32,9 @@ const props = defineProps({
 
 const router = useRouter()
 const initial = computed(() => (props.item.title || '书').slice(0, 1))
+const cover = computed(() => usableCover(props.item.coverUrl))
+const broken = ref(false)
+watch(cover, () => { broken.value = false })
 
 function go() {
   if (props.item.id) router.push(`/listing/${props.item.id}`)

@@ -24,7 +24,13 @@
 
     <div v-for="item in list" :key="item.id" class="row">
       <van-checkbox v-if="selecting" v-model="item._checked" class="pick" @change="syncSelected" />
-      <img v-if="item.coverUrl" :src="item.coverUrl" alt="" class="cover" />
+      <img
+        v-if="usableCover(item.coverUrl) && !brokenCovers.has(item.id)"
+        :src="usableCover(item.coverUrl)"
+        alt=""
+        class="cover"
+        @error="markCoverBroken(item)"
+      />
       <div v-else class="cover cover-empty">书</div>
       <div class="main" @click="selecting ? null : router.push(`/listing/${item.id}`)">
         <p class="title">{{ item.title }}</p>
@@ -82,14 +88,19 @@
 </template>
 
 <script setup>
-import { onMounted, ref } from 'vue'
+import { onMounted, reactive, ref } from 'vue'
 import { useRouter } from 'vue-router'
 import { showToast } from 'vant'
 import { merchantApi } from '@/api'
-import { money, conditionText, listingStatusText } from '@/utils/format'
+import { money, conditionText, listingStatusText, usableCover } from '@/utils/format'
 import MerchantTabbar from '@/components/MerchantTabbar.vue'
 
 const router = useRouter()
+/** 图片 404 的 id 集合，命中后退回首字占位 */
+const brokenCovers = reactive(new Set())
+function markCoverBroken(item) {
+  if (item?.id) brokenCovers.add(item.id)
+}
 const tabs = [
   { text: '全部', value: 'ALL' },
   { text: '在售', value: 'ON_SALE' },

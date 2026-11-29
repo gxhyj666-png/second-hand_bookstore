@@ -55,7 +55,12 @@
         <div v-else class="grid">
           <button v-for="item in profile.listings" :key="item.id" type="button" class="book" @click="router.push(`/listing/${item.id}`)">
             <div class="thumb">
-              <img v-if="item.coverUrl" :src="item.coverUrl" :alt="item.title" />
+              <img
+                v-if="usableCover(item.coverUrl) && !brokenCovers.has(item.id)"
+                :src="usableCover(item.coverUrl)"
+                alt=""
+                @error="markCoverBroken(item)"
+              />
               <span v-else class="ph">{{ (item.title || '书').slice(0, 1) }}</span>
             </div>
             <p class="btitle">{{ item.title }}</p>
@@ -85,11 +90,18 @@
 </template>
 
 <script setup>
-import { onMounted, ref, watch } from 'vue'
+import { onMounted, reactive, ref, watch } from 'vue'
 import { useRoute, useRouter } from 'vue-router'
 import { userApi } from '@/api'
 import EmptyState from '@/components/EmptyState.vue'
 import ListSkeleton from '@/components/ListSkeleton.vue'
+import { usableCover } from '@/utils/format'
+
+/** 图片 404 的 id 集合，命中后退回首字占位 */
+const brokenCovers = reactive(new Set())
+function markCoverBroken(item) {
+  if (item?.id) brokenCovers.add(item.id)
+}
 
 const route = useRoute()
 const router = useRouter()

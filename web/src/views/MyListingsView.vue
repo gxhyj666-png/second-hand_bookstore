@@ -24,7 +24,12 @@
       <div v-else class="items">
         <article v-for="item in list" :key="item.id" class="item" @click="router.push(`/listing/${item.id}`)">
           <div class="thumb">
-            <img v-if="item.coverUrl" :src="item.coverUrl" :alt="item.title" />
+            <img
+              v-if="usableCover(item.coverUrl) && !brokenCovers.has(item.id)"
+              :src="usableCover(item.coverUrl)"
+              alt=""
+              @error="markCoverBroken(item)"
+            />
             <span v-else class="ph">{{ (item.title || '书').slice(0, 1) }}</span>
           </div>
           <div class="info">
@@ -98,8 +103,15 @@ import { showConfirmDialog, showToast } from 'vant'
 import { listingApi } from '@/api'
 import EmptyState from '@/components/EmptyState.vue'
 import ListSkeleton from '@/components/ListSkeleton.vue'
+import { usableCover } from '@/utils/format'
 
 const router = useRouter()
+
+/** 图片 404 时记下 id，退回首字占位，避免破图痕迹 */
+const brokenCovers = reactive(new Set())
+function markCoverBroken(item) {
+  if (item?.id) brokenCovers.add(item.id)
+}
 
 const TABS = [
   { label: '全部', value: 'ALL' },
