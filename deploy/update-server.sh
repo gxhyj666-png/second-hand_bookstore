@@ -107,8 +107,9 @@ if [ -n "$HTTPS_DOMAIN_VALUE" ]; then
   HTTPS_CODE=$(curl -s -o /dev/null -w '%{http_code}' "https://$HTTPS_DOMAIN_VALUE/" || true)
   [ "$HTTPS_CODE" = "200" ] || fail E_HTTPS "https://$HTTPS_DOMAIN_VALUE/ 返回 $HTTPS_CODE"
   # 同源 CORS 自检：带 Origin 的 GET 不能被 SameOriginCorsFilter 拦成 403
+  # 必须走 https 域名（80 已 301 到 https），用 127.0.0.1 会被跳转成 301
   CORS_CODE=$(curl -s -o /dev/null -w '%{http_code}' -H "Origin: https://$HTTPS_DOMAIN_VALUE" \
-    "http://127.0.0.1/api/v1/listings?page=1&size=1" || true)
+    "https://$HTTPS_DOMAIN_VALUE/api/v1/listings?page=1&size=1" || true)
   [ "$CORS_CODE" = "200" ] || fail E_CORS "带 Origin 的同源请求被拦（$CORS_CODE）"
 else
   HTTPS_CODE="off"
