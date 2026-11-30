@@ -64,8 +64,16 @@ services:
     restart: unless-stopped
     depends_on:
       - server
+    environment:
+      # 有证书时容器自动切到 HTTPS（证书由 deploy/enable-https.sh 用 Let's Encrypt 签发）
+      HTTPS_DOMAIN: ${HTTPS_DOMAIN:-}
     ports:
       - "80:80"
+      - "443:443"
+    volumes:
+      # 证书与 acme 校验目录放宿主机 /opt，重建容器不丢
+      - /opt/letsencrypt:/etc/letsencrypt:ro
+      - /opt/acme:/var/www/acme
     mem_limit: 64m
 
   # 管理后台：8080 端口

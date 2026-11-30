@@ -26,8 +26,19 @@
           <van-button size="small" round type="primary" :loading="isbnLoading" @click="lookupIsbn">
             查询
           </van-button>
-          <!-- label 包住 file input：原生点击，不依赖 JS，手机浏览器一定能拉起相机 -->
-          <label class="scan-btn" :class="{ busy: scanLoading }">
+          <!-- HTTPS 下用页内实时取景；HTTP 下浏览器禁止 getUserMedia，退回系统相机拍照 -->
+          <van-button
+            v-if="cameraOk"
+            size="small"
+            round
+            type="primary"
+            plain
+            class="scan-btn"
+            @click="showScanner = true"
+          >
+            扫码
+          </van-button>
+          <label v-else class="scan-btn" :class="{ busy: scanLoading }">
             <van-loading v-if="scanLoading" size="14" color="#1f6a4d" />
             <span v-else>扫码</span>
             <input
@@ -40,15 +51,34 @@
               @change="onScanFile"
             />
           </label>
+          <!-- 页内扫码时也要能退回拍照：这个输入框必须真实存在（不能用 display:none） -->
+          <input
+            v-if="cameraOk"
+            ref="scanInput"
+            type="file"
+            accept="image/*"
+            capture="environment"
+            class="sr-file"
+            :disabled="scanLoading"
+            @change="onScanFile"
+          />
         </div>
         <p class="muted small isbn-tip">
-          点「扫码」打开相机拍书背条形码，自动识别书名；也可以手动输入 ISBN。
+          <template v-if="cameraOk">点「扫码」在页面内打开摄像头，对准书背条形码即可自动识别；也可以手动输入 ISBN。</template>
+          <template v-else>点「扫码」打开相机拍书背条形码，自动识别书名；也可以手动输入 ISBN。</template>
         </p>
         <p v-if="!cameraOk" class="muted small isbn-tip">
           当前用 <strong>HTTP</strong> 打开，浏览器禁止网页直接调用摄像头，所以这里调用系统相机拍照识别；
           换成 HTTPS 后可使用页内实时取景。
         </p>
       </section>
+
+      <IsbnScanner
+        :show="showScanner"
+        @close="showScanner = false"
+        @recognized="onScanned"
+        @fallback="pickPhoto"
+      />
 
       <van-cell-group inset class="form-group">
         <van-cell title="教材" :value="book ? book.title : '请选择'" is-link @click="openBookPopup" />
@@ -233,6 +263,7 @@ import { catalogApi, isbnApi, listingApi } from '@/api'
 import { CONDITION_OPTIONS, conditionText, money } from '@/utils/format'
 import DemoUploader from '@/components/DemoUploader.vue'
 import EmptyState from '@/components/EmptyState.vue'
+import IsbnScanner from '@/components/IsbnScanner.vue'
 
 const router = useRouter()
 
@@ -244,8 +275,22 @@ const isbn = ref('')
 const isbnLoading = ref(false)
 const scanLoading = ref(false)
 const scanInput = ref(null)
+const showScanner = ref(false)
 /** 是否具备页内调摄像头的能力（HTTPS/localhost 才有 mediaDevices） */
 const cameraOk = Boolean(window.isSecureContext && navigator.mediaDevices?.getUserMedia)
+
+/** 页内扫码命中：填 ISBN + 带出书籍信息 */
+function onScanned(res) {
+  showScanner.value = false
+  isbn.value = res.isbn || ''
+  applyBook(res)
+}
+
+/** 页内扫码失败 / 没有摄像头权限时，退回系统相机拍照 */
+function pickPhoto() {
+  showScanner.value = false
+  scanInput.value?.click()
+}
 
 const form = reactive({
   price: '',

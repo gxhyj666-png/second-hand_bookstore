@@ -1,4 +1,4 @@
-﻿# 一键更新云服务器（同窗书）
+# 一键更新云服务器（同窗书）
 # 用法：先手动启动 ECS 实例，然后在仓库根运行
 #   powershell -NoProfile -ExecutionPolicy Bypass -File tools\update-server.ps1
 #   powershell -NoProfile -ExecutionPolicy Bypass -File tools\update-server.ps1 -Fresh   # 删库重建
@@ -64,6 +64,15 @@ if ($LASTEXITCODE -ne 0) { Fail "bundle 上传失败（scp 返回 $LASTEXITCODE�
 $scriptLocal = Join-Path $repo 'deploy\update-server.sh'
 & scp @sshOpts $scriptLocal "${User}@${Server}:/opt/update-server.sh" 2>&1 | Out-Null
 if ($LASTEXITCODE -ne 0) { Fail "更新脚本上传失败（scp 返回 $LASTEXITCODE）" }
+
+# 顺手把 HTTPS 相关脚本也传上去，之后可直接 ssh 执行（不影响本次部署）
+foreach ($extra in @('deploy\enable-https.sh', 'deploy\renew-cert.sh')) {
+    $p = Join-Path $repo $extra
+    if (Test-Path $p) {
+        & scp @sshOpts $p "${User}@${Server}:/opt/$(Split-Path $p -Leaf)" 2>&1 | Out-Null
+        if ($LASTEXITCODE -ne 0) { Fail "$extra 上传失败（scp 返回 $LASTEXITCODE）" }
+    }
+}
 
 # 3.5 有本地凭证文件就一起传（放到 /opt/server.env，由远端脚本落到仓库 .env）
 $envLocal = Join-Path $repo 'deploy\server.env'
