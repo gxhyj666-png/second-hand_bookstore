@@ -148,7 +148,18 @@ function clear() {
 .op.clear {
   color: var(--muted);
 }
+/* 不能用 display:none：iOS Safari / 部分安卓 WebView 会吞掉 input.click()，
+   表现为上传按钮点了没反应。用全站 .sr-file（base.css）让它是"看不见但可点"。 */
 .file {
-  display: none;
+  position: absolute;
+  width: 1px;
+  height: 1px;
+  padding: 0;
+  margin: -1px;
+  overflow: hidden;
+  clip: rect(0 0 0 0);
+  white-space: nowrap;
+  border: 0;
+  opacity: 0;
 }
 </style>

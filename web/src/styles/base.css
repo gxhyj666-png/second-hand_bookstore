@@ -214,6 +214,21 @@ img {
   white-space: nowrap;
 }
 
+/* 隐藏的文件输入必须"看不见但可点"：用 display:none 时 iOS Safari 与部分
+   安卓 WebView 会静默吞掉 .click()，表现就是"按钮点了没反应"。 */
+.sr-file {
+  position: absolute;
+  width: 1px;
+  height: 1px;
+  padding: 0;
+  margin: -1px;
+  overflow: hidden;
+  clip: rect(0 0 0 0);
+  white-space: nowrap;
+  border: 0;
+  opacity: 0;
+}
+
 .skeleton {
   background: linear-gradient(90deg, #eceeec 25%, #f5f7f5 37%, #eceeec 63%);
   background-size: 400% 100%;

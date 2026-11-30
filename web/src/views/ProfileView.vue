@@ -406,8 +406,18 @@ onMounted(async () => {
   display: grid;
   place-items: center;
 }
+/* 同 DemoUploader：不能 display:none，否则手机上头像按钮点不动 */
 .file-input {
-  display: none;
+  position: absolute;
+  width: 1px;
+  height: 1px;
+  padding: 0;
+  margin: -1px;
+  overflow: hidden;
+  clip: rect(0 0 0 0);
+  white-space: nowrap;
+  border: 0;
+  opacity: 0;
 }
 .avatar-wrap p {
   margin: 0;

@@ -26,20 +26,27 @@
           <van-button size="small" round type="primary" :loading="isbnLoading" @click="lookupIsbn">
             查询
           </van-button>
-          <van-button size="small" round plain type="primary" :loading="scanLoading" @click="pickBarcode">
-            扫码
-          </van-button>
-          <input
-            ref="scanInput"
-            type="file"
-            accept="image/*"
-            capture="environment"
-            class="scan-input"
-            @change="onScanFile"
-          />
+          <!-- label 包住 file input：原生点击，不依赖 JS，手机浏览器一定能拉起相机 -->
+          <label class="scan-btn" :class="{ busy: scanLoading }">
+            <van-loading v-if="scanLoading" size="14" color="#1f6a4d" />
+            <span v-else>扫码</span>
+            <input
+              ref="scanInput"
+              type="file"
+              accept="image/*"
+              capture="environment"
+              class="scan-input"
+              :disabled="scanLoading"
+              @change="onScanFile"
+            />
+          </label>
         </div>
         <p class="muted small isbn-tip">
-          点「扫码」拍书背条形码自动带出书名（本地识别，离线可用）；也可以手动输入 ISBN。
+          点「扫码」打开相机拍书背条形码，自动识别书名；也可以手动输入 ISBN。
+        </p>
+        <p v-if="!cameraOk" class="muted small isbn-tip">
+          当前用 <strong>HTTP</strong> 打开，浏览器禁止网页直接调用摄像头，所以这里调用系统相机拍照识别；
+          换成 HTTPS 后可使用页内实时取景。
         </p>
       </section>
 
@@ -237,6 +244,8 @@ const isbn = ref('')
 const isbnLoading = ref(false)
 const scanLoading = ref(false)
 const scanInput = ref(null)
+/** 是否具备页内调摄像头的能力（HTTPS/localhost 才有 mediaDevices） */
+const cameraOk = Boolean(window.isSecureContext && navigator.mediaDevices?.getUserMedia)
 
 const form = reactive({
   price: '',
@@ -339,11 +348,7 @@ function applyBook(res) {
   if (id) loadPriceIndex(id)
 }
 
-/** 拍照/选图识别书背条码 */
-function pickBarcode() {
-  scanInput.value?.click()
-}
-
+/** 拍照/选图识别书背条码（原生 label → input，无需 JS 触发） */
 async function onScanFile(event) {
   const file = event.target.files?.[0]
   event.target.value = ''
@@ -549,8 +554,37 @@ onMounted(() => {
   font-size: 14px;
   letter-spacing: 0.4px;
 }
+/* 「扫码」：label 原生包住 file input，输入框透明铺满按钮，
+   手机浏览器点上去就是系统的"拍照/相册"选择器，不经过任何 JS。 */
+.scan-btn {
+  position: relative;
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  min-width: 62px;
+  height: 32px;
+  padding: 0 14px;
+  border-radius: 999px;
+  border: 1px solid rgba(31, 106, 77, 0.45);
+  background: #fff;
+  color: var(--brand);
+  font-size: 12px;
+  font-weight: 600;
+  overflow: hidden;
+  cursor: pointer;
+  -webkit-tap-highlight-color: transparent;
+}
+.scan-btn.busy {
+  opacity: 0.6;
+  pointer-events: none;
+}
 .scan-input {
-  display: none;
+  position: absolute;
+  inset: 0;
+  width: 100%;
+  height: 100%;
+  opacity: 0;
+  cursor: pointer;
 }
 
 .isbn-tip {
