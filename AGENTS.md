@@ -120,6 +120,9 @@ python tools/md2docx.py
 | 前端白屏、`main.js` 首行是 `import ... from 'vue'` | Vite 没转换源码；**停服 → 删 `{web,admin}/node_modules/.vite` → 重启**（运行中删缓存会把旧进程搞坏） |
 | `git commit -m` 含 `{}`/引号报 `Invalid path` | 用 `-F 消息文件`；且消息文件用 `[IO.File]::WriteAllText(..., UTF8Encoding($false))` 避免 BOM 前导零宽字符 |
 | `python tools/md2docx.py` 生成的 Word 表格错位 | 只支持本项目约定的 markdown 子集，改 md 后重跑即可 |
+| 手机上点「扫码 / 上传照片 / 换头像」毫无反应 | 隐藏的文件输入用 `display:none` 时，iOS Safari 与部分安卓 WebView 会静默吞掉 `.click()`。用 `.sr-file`（`position:absolute; 1px; clip; opacity:0`），或直接把 `<input>` 放进 `<label>` 里 |
+| PC 能点、手机点不到 | 装饰层（`.card::after` 圆环、`.van-pull-refresh__head`）绝对定位压住按钮且没设 `pointer-events:none` |
+| 无头 Edge 打开 HTTP 地址全是 `chrome-error://chromewebdata` | 新版 Edge 默认 HTTPS 升级；启动参数加 `--disable-features=HttpsUpgrades,HttpsFirstModeV2,HttpsFirstBalancedModeAutoEnable` |
 
 ## 9. 当前状态（详见 docs/09）
 
@@ -155,6 +158,7 @@ python tools/md2docx.py
   - 提交前端改动前必须跑 `node tools/check-clicks.mjs`，**必须以"0 个问题"通过**；它静态扫描 `web/src`、`admin/src` 下所有 `.vue`，报告三类问题：A 按钮/链接没有任何点击绑定、B `@click` 调用了未定义的函数、C `router.push` 指向不存在的路由（当前基线：57 个 `.vue` / 216 个可点元素 / 0 问题）。
   - 改了页面结构或路由后，还要跑一次实机检查（后端 8088 + 前端 dev server 在跑）：`node tools/check-clicks.mjs --live`（默认查 web 5174）与 `node tools/check-clicks.mjs --live --app=admin --url=http://localhost:5173`。它会用无头 Edge 逐条打开路由表里的路径，报告**白屏 / 控制台异常 / 已登录却被踢回登录页**；当前基线：web 28 条、admin 13 条全部正常；权限页（如用学生账号打开 `/operator`）会被识别为"无权限（当前账号跳过）"，不算异常。
   - 关键流程（登录、下单、支付、核销、退款、商户上下架、运营兑换）的按钮，除静态检查外还要用无头 Edge 真的点一遍并读 DOM 结果：点完必须读一个可核对的结果（`.van-toast` 文案 / `location.hash` / 列表条数 / 状态标签），不能只看"页面能打开"。登录和页面地址可用 `--account` / `--password` / `--url` 指定。2026-11-28 实测通过：订单页「售后」筛选（5→4 张卡）、我的发布「下架」确认弹窗 + Toast「已下架」、商户工作台指标格跳 `/merchant/orders`、查看店铺主页跳 `/shop/1`、商户底部导航 5 个 tab 跳结算页，全程 0 控制台异常。
+  - 大改版或多页同时改动时，用 `node tools/check-clicks.mjs --clicks` 逐按钮真点（`Input.dispatchMouseEvent` 走真实坐标，能抓到「被装饰层/固定栏压住」这类只有手机上暴露的问题）：`--url= --api= --account= --password= --logintype= --limit= --routes=`，破坏性文案自动跳过，文件选择器算响应，loading 蒙层会等消失，被守卫踢回登录页的路由标记跳过。**2026-11-30 基线**：线上 web 118 次点击 / 0 个没反应、商户账号 69 / 0、后台 27 / 0；本地演示数据 139 / 0。`--clicks` 不通过时必须逐条复验再判定，误报常见于「只改 active class」「打开系统文件选择器」这两类。
 - **提交**：一个主题一次提交，中文说明写清"做了什么/为什么"；`git add` 具体路径，别 `git add -A` 扫进 `.vite`、`dist`、`data`。
 - **凭证**：Spug 模板编码、JWT 密钥、数据库密码一律不进仓库（`**/application-*-local.yml` 已忽略）。
 - **不确定就问**：涉及产品口径（要不要小程序、要不要接支付）先问，不擅自扩展范围。
