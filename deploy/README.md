@@ -46,9 +46,11 @@ curl http://127.0.0.1:8088/v1/health
 
 | 入口 | 地址 | 账号 |
 | --- | --- | --- |
-| 用户端 | `http://<IP>/` | 自己注册，admin/admin123 也可直接登 |
-| 管理后台 | `http://<IP>:8080/` | admin / admin123 |
-| 接口 | `http://<IP>:8088/v1/health` | — |
+| 用户端 | `https://<IP 连字符>.sslip.io/`（本机现为 `https://114-55-1-139.sslip.io/`） | 自己注册，admin/admin123 也可直接登 |
+| 管理后台 | `https://<IP 连字符>.sslip.io:8080/` | admin / admin123 |
+| 接口 | `https://<IP 连字符>.sslip.io/v1/health` | — |
+
+> HTTP（`http://<IP>/`）现在会 301 跳到 HTTPS；需要临时访问明文时用 `http://<IP>:8088` 直连后端接口。
 
 ## 3.5 运行期开关：`.env`
 
@@ -72,6 +74,33 @@ curl -s http://127.0.0.1:8088/v1/health
 >
 > 验证真实短信已生效：`POST /v1/auth/sms-code` 返回 `{"provider":"spug","devCode":null,"sent":true}`，
 > 后台日志出现 `Spug 短信已提交：to=138****0002 request_id=...`。
+
+## 3.6 HTTPS（不用买域名）
+
+用户端要支持「页内实时扫码」就必须是安全上下文——`getUserMedia` 在 `http://` 下被浏览器直接禁用。做法是拿一个**免费的通配 DNS** 去申请 Let's Encrypt 证书：
+
+```bash
+# IP 里的点换成连字符即可，sslip.io 会把它解析回 IP
+# 114.55.1.139  ->  114-55-1-139.sslip.io
+dig +short 114-55-1-139.sslip.io          # 应返回 114.55.1.139
+```
+
+一次性操作（已在本机完成）：
+
+1. `.env` 加 `HTTPS_DOMAIN=114-55-1-139.sslip.io`（`tools/update-server.ps1` 会把本机 `deploy/server.env` 传上去）。
+2. 阿里云安全组入方向放行 **TCP 443**（`0.0.0.0/0`），否则浏览器拿不到任何响应。
+3. 服务器上执行 `bash /opt/enable-https.sh`：先 `docker compose up -d --build web`（HTTP 模板留出 acme 目录）→ `certbot certonly --webroot` 签发 → 重建 web 容器（此时证书已存在，`web/docker-entrypoint.sh` 自动换成 `nginx-https.conf`）。
+4. 验证：`curl -I https://114-55-1-139.sslip.io/` 返回 200，`curl -I http://114.55.1.139/` 返回 301。
+
+证书有效期 90 天，续期：
+
+```bash
+bash /opt/renew-cert.sh        # certbot renew + nginx -s reload
+# crontab 建议：
+17 3 * * * bash /opt/renew-cert.sh >> /var/log/tl-renew.log 2>&1
+```
+
+实现细节：`web/nginx-https.conf` 是模板（`__DOMAIN__` 由容器启动脚本用 `sed` 替换），`web/Dockerfile` 同时打包 `http.conf` 与 `https.conf` 两份模板，`/opt/letsencrypt` 与 `/opt/acme` 以只读/绑定卷挂进容器。
 
 ## 4. 小内存机器（2C4G）已做的调优
 
@@ -101,7 +130,7 @@ curl -s http://127.0.0.1:8088/v1/health
 `docker system prune -af --volumes`（会删掉未使用的卷，注意备份）＋ 不要反复 `--build`；建议本地构建后用 `docker save` 传镜像。
 
 **SSL / 域名**
-80 端口直接对外需要 ICP 备案；用域名 + HTTPS 时在前面加 Nginx 或阿里云 SLB，证书用免费 DV。
+本机没有域名也可以：用 `sslip.io` 的通配解析（`114-55-1-139.sslip.io` → `114.55.1.139`）申请 Let's Encrypt 证书，见 3.6 节。真要用自己的域名：先备案或解析到香港/海外节点，再改 `HTTPS_DOMAIN` 重跑 `bash /opt/enable-https.sh`。
 
 **关机省钱**
 控制台「停止」实例即可（不释放），下次「启动」后 `docker compose start` 恢复；磁盘与数据保留，按小时计费停摆。
