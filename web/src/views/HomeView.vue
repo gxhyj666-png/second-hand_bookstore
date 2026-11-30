@@ -406,6 +406,11 @@ onActivated(() => {
   overflow: visible;
 }
 
+/* 下拉提示条只是提示，不能拦截点击：它绝对定位在内容顶端，会盖住 hero 里的搜索框 */
+.home :deep(.van-pull-refresh__head) {
+  pointer-events: none;
+}
+
 /* 入口磁贴：做成浮起在白底上的卡片，压住 hero 底边 */
 .tiles {
   position: relative;

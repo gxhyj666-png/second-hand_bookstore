@@ -272,6 +272,9 @@ class Cdp {
         this.errors.push(msg.params.entry.text);
       } else if (msg.method === 'Runtime.consoleAPICalled' && msg.params.type === 'error') {
         this.errors.push(msg.params.args.map((a) => a.value ?? a.description ?? '').join(' '));
+      } else if (msg.method === 'Page.fileChooserOpened') {
+        // 打开系统文件选择器（上传照片 / 调用相机）本身就是「有响应」，DOM 通常不变
+        this.fileChooserOpened = (this.fileChooserOpened || 0) + 1;
       }
     });
   }
@@ -304,6 +307,9 @@ async function launchBrowser(port) {
     `--remote-debugging-port=${port}`,
     `--user-data-dir=${userDir}`,
     '--disable-gpu',
+    // 新版 Edge/Chrome 默认开启 HTTPS 升级，访问纯 HTTP 的 IP（如线上 114.55.1.139）会被
+    // 强制跳 https 后报错成 chrome-error://chromewebdata，导致整轮检查全部"白屏"。
+    '--disable-features=HttpsUpgrades,HttpsFirstModeV2,HttpsFirstBalancedModeAutoEnable',
     '--no-first-run',
     '--no-default-browser-check',
     'about:blank',
@@ -348,6 +354,10 @@ async function liveScan() {
     await cdp.call('Runtime.enable');
     await cdp.call('Log.enable');
     await cdp.call('Page.enable');
+    // 拦截文件选择器：上传照片 / 调起相机不会改 DOM，但要能统计到「确实有响应」
+    try {
+      await cdp.call('Page.setInterceptFileChooserDialog', { enabled: true });
+    } catch { /* 老版本 Edge 没有这个命令 */ }
 
     // 登录拿 token（拿不到就只做游客可见页面的检查）
     let session = null;
@@ -355,7 +365,7 @@ async function liveScan() {
       const res = await fetch(`${api}/v1/auth/login`, {
         method: 'POST',
         headers: { 'Content-Type': 'application/json' },
-        body: JSON.stringify({ account, password }),
+        body: JSON.stringify({ account, password, loginType: ARG('logintype') || undefined }),
       });
       const json = await res.json();
       if (json.code === 0) session = json.data;
@@ -459,9 +469,12 @@ const DANGER_WORDS = ['退出', '删除', '下架', '支付', '购买', '提交'
 
 const exprSnapshot = `(() => {
   const OV = '.van-overlay, .van-popup, .van-dialog, .van-toast, .el-overlay, .el-dialog, .el-drawer, .el-message';
+  const active = document.activeElement;
   return {
     hash: location.hash,
     overlay: document.querySelectorAll(OV).length,
+    active: document.querySelectorAll('.active, .van-tab--active, .van-sidebar-item--select, .van-checkbox--checked, .van-switch--on').length,
+    focus: active && active !== document.body ? (active.tagName + ':' + String(active.className || '').slice(0, 24)) : '',
     text: (document.body.innerText || '').replace(/\\s+/g, ' ').trim(),
   };
 })()`;
@@ -487,13 +500,26 @@ async function evalJs(cdp, expression) {
   return r.result ? r.result.value : undefined;
 }
 
+/** 等页面真的渲出内容：SPA 首屏 / 懒加载 chunk 在线上可能要 2-3 秒，固定 sleep 会误判「页面空白」 */
+async function waitForContent(cdp, maxMs = 9000) {
+  const started = Date.now();
+  let last = null;
+  while (Date.now() - started < maxMs) {
+    last = await evalJs(cdp, exprSnapshot);
+    if (last && last.text && last.text.length > 2) return last;
+    await sleep(300);
+  }
+  return last;
+}
+
 async function clickScan() {
   const app = APPS.find((a) => a.name === LIVE_APP);
   const base = (ARG('url') || app.base).replace(/\/$/, '');
   const api = (ARG('api') || (app.name === 'admin' ? 'http://127.0.0.1:8088' : `${base}/api`)).replace(/\/$/, '');
   const routes = [...collectRoutes(app.router)]
     .filter((p) => !p.includes('*') && !p.includes('(') && !p.includes(':'))
-    .map((p) => (p.startsWith('/') ? p : `/${p}`));
+    .map((p) => (p.startsWith('/') ? p : `/${p}`))
+    .filter((p) => !ARG('routes') || ARG('routes').split(',').some((k) => p === k || p.startsWith(k)));
   const account = ARG('account') || (app.name === 'admin' ? '13800000001' : '13800000002');
   const password = ARG('password') || (app.name === 'admin' ? 'admin123' : '123456');
   const perRoute = Number(ARG('limit') || 10);
@@ -509,13 +535,17 @@ async function clickScan() {
     await cdp.call('Runtime.enable');
     await cdp.call('Log.enable');
     await cdp.call('Page.enable');
+    // 拦截文件选择器：上传照片 / 调起相机不会改 DOM，但要能统计到「确实有响应」
+    try {
+      await cdp.call('Page.setInterceptFileChooserDialog', { enabled: true });
+    } catch { /* 老版本 Edge 没有这个命令 */ }
 
     let session = null;
     try {
       const res = await fetch(`${api}/v1/auth/login`, {
         method: 'POST',
         headers: { 'Content-Type': 'application/json' },
-        body: JSON.stringify({ account, password }),
+        body: JSON.stringify({ account, password, loginType: ARG('logintype') || undefined }),
       });
       const json = await res.json();
       if (json.code === 0) session = json.data;
@@ -535,19 +565,27 @@ async function clickScan() {
     let index = 0;
     for (const route of routes) {
       await cdp.call('Page.navigate', { url: `${base}/?click=${++index}#${route}` });
-      await sleep(1300);
-      const page = await evalJs(cdp, exprSnapshot);
+      await sleep(600);
+      const page = await waitForContent(cdp);
       if (!page || !page.text) {
         dead.push({ route, text: '(页面空白)', covered: false });
-        console.log(`  ✗ ${route}  页面空白，放弃点击`);
+        const dbg = await evalJs(cdp, `({ href: location.href, nodes: document.querySelectorAll('#app *').length, html: document.body.innerHTML.length })`);
+        console.log(`  ✗ ${route}  页面空白，放弃点击`, dbg || '');
         continue;
       }
       let cands = (await evalJs(cdp, exprCandidates)) || [];
+      // 被守卫踢回登录页（商户/运营专属页）：在登录页上点按钮没意义，整页跳过
+      const landed = await evalJs(cdp, `location.hash`);
+      if (route !== '/login' && typeof landed === 'string' && landed.startsWith('#/login')) {
+        console.log(`  · ${route}  需要更高身份，已跳登录页（跳过）`);
+        continue;
+      }
       let done = 0;
       for (const c of cands) {
         if (done >= perRoute) break;
         if (DANGER_WORDS.some((w) => c.text.includes(w))) continue;
         const before = await evalJs(cdp, exprSnapshot);
+        const chooserBefore = cdp.fileChooserOpened || 0;
         const geo = await evalJs(cdp, `(() => {
           const el = document.querySelector('[data-probe="${c.i}"]');
           if (!el) return { gone: true };
@@ -564,7 +602,15 @@ async function clickScan() {
         done++;
         await sleep(950);
         const after = await evalJs(cdp, exprSnapshot);
-        const changed = Boolean(after) && (after.hash !== before.hash || after.overlay > before.overlay || after.text !== before.text);
+        const chooser = (cdp.fileChooserOpened || 0) > chooserBefore;
+        const changed = Boolean(after) && (
+          after.hash !== before.hash
+          || after.overlay > before.overlay
+          || after.text !== before.text
+          || after.active !== before.active
+          || (after.focus !== before.focus && Boolean(after.focus))
+          || chooser
+        );
         if (!changed) {
           dead.push({ route, text: c.text, cls: c.cls, covered: !!geo.covered, hitCls: geo.hitCls });
           console.log(`  ✗ ${route}  「${c.text}」点了没反应${geo.covered ? `（被 .${geo.hitCls || '?'} 挡住）` : ''}`);
@@ -574,7 +620,8 @@ async function clickScan() {
         await cdp.call('Input.dispatchKeyEvent', { type: 'keyDown', key: 'Escape', code: 'Escape', windowsVirtualKeyCode: 27 });
         await cdp.call('Input.dispatchKeyEvent', { type: 'keyUp', key: 'Escape', code: 'Escape', windowsVirtualKeyCode: 27 });
         await cdp.call('Page.navigate', { url: `${base}/?click=${++index}#${route}` });
-        await sleep(1200);
+        await sleep(500);
+        await waitForContent(cdp);
         cands = (await evalJs(cdp, exprCandidates)) || [];
       }
       console.log(`  · ${route}  点了 ${done} 个`);

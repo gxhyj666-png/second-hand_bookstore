@@ -245,6 +245,11 @@ img {
   }
 }
 
+/* 下拉刷新提示条绝对定位在内容顶端，会盖住下面第一排内容（首页搜索框、筛选 chip），只作提示不接收点击 */
+.van-pull-refresh__head {
+  pointer-events: none;
+}
+
 .van-tabbar {
   border-top: 1px solid rgba(22, 32, 28, 0.06);
   background: rgba(255, 255, 255, 0.94) !important;
