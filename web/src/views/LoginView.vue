@@ -306,6 +306,7 @@ onBeforeUnmount(stopCountdown)
   top: -60px;
   border-radius: 50%;
   border: 1px solid rgba(255, 255, 255, 0.16);
+  pointer-events: none;
 }
 .brand-mark {
   width: 58px;

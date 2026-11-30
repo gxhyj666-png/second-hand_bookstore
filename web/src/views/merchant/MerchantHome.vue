@@ -124,6 +124,7 @@ onMounted(load)
   bottom: -90px;
   border-radius: 50%;
   border: 1px solid rgba(255, 255, 255, 0.16);
+  pointer-events: none;
 }
 .shop h1 {
   margin: 0 0 4px;

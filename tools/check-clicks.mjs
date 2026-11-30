@@ -38,6 +38,7 @@ const args = process.argv.slice(2);
 const ONLY = args.find((a) => a === 'web' || a === 'admin');
 const AS_JSON = args.includes('--json');
 const LIVE = args.includes('--live');
+const CLICKS = args.includes('--clicks');
 const ARG = (name) => (args.find((a) => a.startsWith(`--${name}=`)) || '').split('=').slice(1).join('=');
 
 const appArg = ['web', 'admin'].includes(ARG('app')) ? ARG('app') : null;
@@ -445,6 +446,155 @@ async function liveScan() {
   return failures;
 }
 
+/* ============================ 逐按钮真点（--clicks） ============================ */
+
+/**
+ * 比 --live 更狠：逐页把可点元素用「真实鼠标坐标」点一遍（走 Input.dispatchMouseEvent，
+ * 不做 JS 级 el.click()），因此能抓到「按钮被装饰层/固定栏压住点不到」这类只有手机上才暴露的问题。
+ * 判定标准：点完 950ms 内必须出现可核对的变化（hash / 弹层 / Toast / 文本变化），否则算「点了没反应」。
+ * 破坏性按钮（提交、支付、删除、下架…）按文案黑名单跳过，避免把数据点坏。
+ */
+const PROBE_SEL = 'button, a[href], [role="button"], .van-button, .van-cell--clickable, .van-tabs__nav .van-tab, .chip, .sort, .quick';
+const DANGER_WORDS = ['退出', '删除', '下架', '支付', '购买', '提交', '发布', '确认', '核销', '退款', '兑换', '清空', '移除', '解绑', '重置', '取消订单', '立即支付', '申请', '通过', '拒绝', '标记'];
+
+const exprSnapshot = `(() => {
+  const OV = '.van-overlay, .van-popup, .van-dialog, .van-toast, .el-overlay, .el-dialog, .el-drawer, .el-message';
+  return {
+    hash: location.hash,
+    overlay: document.querySelectorAll(OV).length,
+    text: (document.body.innerText || '').replace(/\\s+/g, ' ').trim(),
+  };
+})()`;
+
+const exprCandidates = `(() => {
+  const out = [];
+  document.querySelectorAll('[data-probe]').forEach((el) => el.removeAttribute('data-probe'));
+  for (const el of document.querySelectorAll('${PROBE_SEL}')) {
+    const r = el.getBoundingClientRect();
+    if (r.width < 14 || r.height < 14) continue;
+    if (el.disabled || el.closest('[disabled]')) continue;
+    const text = (el.innerText || el.getAttribute('aria-label') || '').replace(/\\s+/g, ' ').trim();
+    if (!text) continue;
+    el.setAttribute('data-probe', String(out.length));
+    out.push({ i: out.length, text: text.slice(0, 24), cls: String(el.className || '').slice(0, 36), tag: el.tagName });
+    if (out.length >= 40) break;
+  }
+  return out;
+})()`;
+
+async function evalJs(cdp, expression) {
+  const r = await cdp.call('Runtime.evaluate', { expression, returnByValue: true, awaitPromise: false });
+  return r.result ? r.result.value : undefined;
+}
+
+async function clickScan() {
+  const app = APPS.find((a) => a.name === LIVE_APP);
+  const base = (ARG('url') || app.base).replace(/\/$/, '');
+  const api = (ARG('api') || (app.name === 'admin' ? 'http://127.0.0.1:8088' : `${base}/api`)).replace(/\/$/, '');
+  const routes = [...collectRoutes(app.router)]
+    .filter((p) => !p.includes('*') && !p.includes('(') && !p.includes(':'))
+    .map((p) => (p.startsWith('/') ? p : `/${p}`));
+  const account = ARG('account') || (app.name === 'admin' ? '13800000001' : '13800000002');
+  const password = ARG('password') || (app.name === 'admin' ? 'admin123' : '123456');
+  const perRoute = Number(ARG('limit') || 10);
+
+  console.log(`\n[逐按钮] 目标 ${base}（${app.name}），路由 ${routes.length} 条，每页最多 ${perRoute} 个`);
+  const { proc, wsUrl, userDir } = await launchBrowser(9343);
+  const cdp = new Cdp(wsUrl);
+  const dead = [];
+  let clicks = 0;
+
+  try {
+    await cdp.ready;
+    await cdp.call('Runtime.enable');
+    await cdp.call('Log.enable');
+    await cdp.call('Page.enable');
+
+    let session = null;
+    try {
+      const res = await fetch(`${api}/v1/auth/login`, {
+        method: 'POST',
+        headers: { 'Content-Type': 'application/json' },
+        body: JSON.stringify({ account, password }),
+      });
+      const json = await res.json();
+      if (json.code === 0) session = json.data;
+      else console.log(`[逐按钮] 登录被拒：${json.message}（改为游客态）`);
+    } catch (e) {
+      console.log(`[逐按钮] 登录请求失败：${e.message}（改为游客态）`);
+    }
+
+    await cdp.call('Page.navigate', { url: `${base}/` });
+    await sleep(1500);
+    if (session) {
+      await evalJs(cdp, `localStorage.setItem(${JSON.stringify(app.tokenKey)}, ${JSON.stringify(session.token)});
+        localStorage.setItem(${JSON.stringify(app.userKey)}, ${JSON.stringify(JSON.stringify(session.user))});
+        localStorage.setItem('tl_roles', ${JSON.stringify((session.roles || []).join(','))}); void 0;`);
+    }
+
+    let index = 0;
+    for (const route of routes) {
+      await cdp.call('Page.navigate', { url: `${base}/?click=${++index}#${route}` });
+      await sleep(1300);
+      const page = await evalJs(cdp, exprSnapshot);
+      if (!page || !page.text) {
+        dead.push({ route, text: '(页面空白)', covered: false });
+        console.log(`  ✗ ${route}  页面空白，放弃点击`);
+        continue;
+      }
+      let cands = (await evalJs(cdp, exprCandidates)) || [];
+      let done = 0;
+      for (const c of cands) {
+        if (done >= perRoute) break;
+        if (DANGER_WORDS.some((w) => c.text.includes(w))) continue;
+        const before = await evalJs(cdp, exprSnapshot);
+        const geo = await evalJs(cdp, `(() => {
+          const el = document.querySelector('[data-probe="${c.i}"]');
+          if (!el) return { gone: true };
+          el.scrollIntoView({ block: 'center' });
+          const b = el.getBoundingClientRect();
+          const x = b.left + b.width / 2, y = b.top + b.height / 2;
+          const hit = document.elementFromPoint(x, y);
+          return { x: Math.round(x), y: Math.round(y), covered: !(el === hit || el.contains(hit)), hitCls: String((hit && hit.className) || '').slice(0, 40) };
+        })()`);
+        if (!geo || geo.gone) continue;
+        await cdp.call('Input.dispatchMouseEvent', { type: 'mousePressed', x: geo.x, y: geo.y, button: 'left', clickCount: 1 });
+        await cdp.call('Input.dispatchMouseEvent', { type: 'mouseReleased', x: geo.x, y: geo.y, button: 'left', clickCount: 1 });
+        clicks++;
+        done++;
+        await sleep(950);
+        const after = await evalJs(cdp, exprSnapshot);
+        const changed = Boolean(after) && (after.hash !== before.hash || after.overlay > before.overlay || after.text !== before.text);
+        if (!changed) {
+          dead.push({ route, text: c.text, cls: c.cls, covered: !!geo.covered, hitCls: geo.hitCls });
+          console.log(`  ✗ ${route}  「${c.text}」点了没反应${geo.covered ? `（被 .${geo.hitCls || '?'} 挡住）` : ''}`);
+          continue;
+        }
+        // 状态已被点开：先 Esc 关弹层，再整页重载，避免后续点击受上一次状态影响
+        await cdp.call('Input.dispatchKeyEvent', { type: 'keyDown', key: 'Escape', code: 'Escape', windowsVirtualKeyCode: 27 });
+        await cdp.call('Input.dispatchKeyEvent', { type: 'keyUp', key: 'Escape', code: 'Escape', windowsVirtualKeyCode: 27 });
+        await cdp.call('Page.navigate', { url: `${base}/?click=${++index}#${route}` });
+        await sleep(1200);
+        cands = (await evalJs(cdp, exprCandidates)) || [];
+      }
+      console.log(`  · ${route}  点了 ${done} 个`);
+    }
+  } finally {
+    cdp.close();
+    proc.kill();
+    setTimeout(() => {
+      try { fs.rmSync(userDir, { recursive: true, force: true }); } catch { /* ignore */ }
+    }, 500);
+  }
+
+  console.log(`\n[逐按钮] 共点击 ${clicks} 次，${dead.length} 个点了没反应`);
+  if (dead.length) {
+    for (const d of dead) console.log(`  - ${d.route}  「${d.text}」${d.covered ? `被 .${d.hitCls} 压住` : ''}`);
+    if (AS_JSON) console.log(JSON.stringify({ clicks, dead }, null, 2));
+  }
+  return dead.length;
+}
+
 /* ============================ 输出与退出码 ============================ */
 
 const staticExit = issues.length === 0 ? 0 : 1;
@@ -464,4 +614,14 @@ if (LIVE) {
   }
 }
 
-process.exit(staticExit === 0 && liveFailures === 0 ? 0 : 1);
+let clickFailures = 0;
+if (CLICKS) {
+  try {
+    clickFailures = await clickScan();
+  } catch (e) {
+    console.error(`[逐按钮] 检查没跑起来：${e.message}`);
+    clickFailures = 1;
+  }
+}
+
+process.exit(staticExit === 0 && liveFailures === 0 && clickFailures === 0 ? 0 : 1);

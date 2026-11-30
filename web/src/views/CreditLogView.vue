@@ -157,6 +157,7 @@ onMounted(async () => {
   top: -66px;
   border-radius: 50%;
   border: 1px solid rgba(255, 255, 255, 0.2);
+  pointer-events: none;
 }
 .score-card .label {
   margin: 0;

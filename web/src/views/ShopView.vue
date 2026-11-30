@@ -174,6 +174,7 @@ watch(() => route.params.id, load)
   top: -80px;
   border-radius: 50%;
   border: 1px solid rgba(255, 255, 255, 0.16);
+  pointer-events: none;
 }
 .avatar {
   width: 54px;

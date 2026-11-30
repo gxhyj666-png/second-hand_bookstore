@@ -532,6 +532,8 @@ onMounted(() => {
   height: 120px;
   border-radius: 50%;
   border: 1px solid rgba(31, 106, 77, 0.12);
+  /* 装饰圆环压在 ISBN 行右上角，不设这个会吃掉「扫码」按钮的点击 */
+  pointer-events: none;
 }
 .isbn-card strong {
   font-size: 14px;

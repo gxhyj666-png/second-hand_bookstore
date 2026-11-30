@@ -309,6 +309,7 @@ onMounted(refresh)
   top: -70px;
   border-radius: 50%;
   border: 1px solid rgba(255, 255, 255, 0.22);
+  pointer-events: none;
 }
 .hero.ok {
   background:
