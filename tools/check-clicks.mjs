@@ -465,7 +465,7 @@ async function liveScan() {
  * 破坏性按钮（提交、支付、删除、下架…）按文案黑名单跳过，避免把数据点坏。
  */
 const PROBE_SEL = 'button, a[href], [role="button"], .van-button, .van-cell--clickable, .van-tabs__nav .van-tab, .chip, .sort, .quick';
-const DANGER_WORDS = ['退出', '删除', '下架', '支付', '购买', '提交', '发布', '确认', '核销', '退款', '兑换', '清空', '移除', '解绑', '重置', '取消订单', '立即支付', '申请', '通过', '拒绝', '标记'];
+const DANGER_WORDS = ['退出', '删除', '下架', '支付', '购买', '提交', '发布', '确认', '核销', '退款', '兑换', '清空', '移除', '解绑', '重置', '取消订单', '立即支付', '申请', '通过', '拒绝', '标记', '作废', '禁用', '封禁', '启用'];
 
 const exprSnapshot = `(() => {
   const OV = '.van-overlay, .van-popup, .van-dialog, .van-toast, .el-overlay, .el-dialog, .el-drawer, .el-message';
@@ -563,10 +563,26 @@ async function clickScan() {
     }
 
     let index = 0;
+    const plantSession = async () => {
+      if (!session) return;
+      await evalJs(cdp, `localStorage.setItem(${JSON.stringify(app.tokenKey)}, ${JSON.stringify(session.token)});
+        localStorage.setItem(${JSON.stringify(app.userKey)}, ${JSON.stringify(JSON.stringify(session.user))});
+        localStorage.setItem('tl_roles', ${JSON.stringify((session.roles || []).join(','))}); void 0;`);
+    };
     for (const route of routes) {
       await cdp.call('Page.navigate', { url: `${base}/?click=${++index}#${route}` });
       await sleep(600);
-      const page = await waitForContent(cdp);
+      let page = await waitForContent(cdp);
+      // 上一页可能点了「退出登录 / 去商户登录」之类的按钮把 token 清了：每页重新种回登录态再测
+      if (session) {
+        const hasToken = await evalJs(cdp, `Boolean(localStorage.getItem(${JSON.stringify(app.tokenKey)}))`);
+        if (!hasToken) {
+          await plantSession();
+          await cdp.call('Page.reload', {});
+          await sleep(700);
+          page = await waitForContent(cdp);
+        }
+      }
       if (!page || !page.text) {
         dead.push({ route, text: '(页面空白)', covered: false });
         const dbg = await evalJs(cdp, `({ href: location.href, nodes: document.querySelectorAll('#app *').length, html: document.body.innerHTML.length })`);
@@ -586,6 +602,13 @@ async function clickScan() {
         if (DANGER_WORDS.some((w) => c.text.includes(w))) continue;
         const before = await evalJs(cdp, exprSnapshot);
         const chooserBefore = cdp.fileChooserOpened || 0;
+        // 上一次点击常会触发接口请求，表格/列表的 loading 蒙层此时正盖着页面：
+        // 等蒙层消失再点，否则会把「加载中被挡」误报成「点了没反应」
+        for (let w = 0; w < 8; w++) {
+          const busy = await evalJs(cdp, `Boolean(document.querySelector('.el-loading-mask, .el-loading-spinner, .van-loading--vertical'))`);
+          if (!busy) break;
+          await sleep(500);
+        }
         const geo = await evalJs(cdp, `(() => {
           const el = document.querySelector('[data-probe="${c.i}"]');
           if (!el) return { gone: true };
@@ -616,6 +639,7 @@ async function clickScan() {
           console.log(`  ✗ ${route}  「${c.text}」点了没反应${geo.covered ? `（被 .${geo.hitCls || '?'} 挡住）` : ''}`);
           continue;
         }
+        if (ARG('clicks-verbose')) console.log(`  ✓ ${route}  「${c.text}」`);
         // 状态已被点开：先 Esc 关弹层，再整页重载，避免后续点击受上一次状态影响
         await cdp.call('Input.dispatchKeyEvent', { type: 'keyDown', key: 'Escape', code: 'Escape', windowsVirtualKeyCode: 27 });
         await cdp.call('Input.dispatchKeyEvent', { type: 'keyUp', key: 'Escape', code: 'Escape', windowsVirtualKeyCode: 27 });
