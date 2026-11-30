@@ -2,6 +2,8 @@ package com.textbook.loop.service;
 
 import com.baomidou.mybatisplus.core.conditions.query.LambdaQueryWrapper;
 import com.textbook.loop.common.BizException;
+import com.textbook.loop.common.SchoolCatalog;
+import com.textbook.loop.config.AppProps;
 import com.textbook.loop.domain.SysUser;
 import com.textbook.loop.domain.UserAuth;
 import com.textbook.loop.dto.TokenView;
@@ -26,16 +28,19 @@ public class AuthService {
     private final SmsService smsService;
     private final NoticeService noticeService;
     private final UserRoleService roleService;
+    private final AppProps props;
     private final BCryptPasswordEncoder encoder = new BCryptPasswordEncoder();
 
     public AuthService(SysUserMapper userMapper, UserAuthMapper authMapper, JwtUtil jwtUtil,
-                       SmsService smsService, NoticeService noticeService, UserRoleService roleService) {
+                       SmsService smsService, NoticeService noticeService, UserRoleService roleService,
+                       AppProps props) {
         this.userMapper = userMapper;
         this.authMapper = authMapper;
         this.jwtUtil = jwtUtil;
         this.smsService = smsService;
         this.noticeService = noticeService;
         this.roleService = roleService;
+        this.props = props;
     }
 
     @Transactional
@@ -257,9 +262,18 @@ public class AuthService {
         SysUser user = me(userId);
         if (nickname != null) user.setNickname(nickname);
         if (avatar != null) user.setAvatar(avatar);
-        if (college != null) user.setCollege(college);
-        if (major != null) user.setMajor(major);
-        if (grade != null) user.setGrade(grade);
+        if (college != null) user.setCollege(college.trim());
+        if (major != null) user.setMajor(major.trim());
+        if (grade != null) {
+            String value = SchoolCatalog.normalizeGrade(grade);
+            int span = SchoolCatalog.yearSpan(props.getSchoolLevel());
+            if (!SchoolCatalog.validGrade(value, span, SchoolCatalog.currentYear())) {
+                throw BizException.badRequest("年级不在可选范围内：本校为"
+                        + SchoolCatalog.levelLabel(props.getSchoolLevel()) + "，可选 "
+                        + SchoolCatalog.gradeHint(span, SchoolCatalog.currentYear()));
+            }
+            user.setGrade(value);
+        }
         if (dorm != null) user.setDorm(dorm);
         userMapper.updateById(user);
         return user;

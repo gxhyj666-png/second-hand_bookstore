@@ -36,22 +36,23 @@ public class DataInitializer implements CommandLineRunner {
         Long count = jdbc.queryForObject("select count(*) from sys_user", Long.class);
         if (count != null && count > 0) {
             migrateRoleModel();
+            migrateSchoolCatalog();
             return;
         }
         long schoolId = 1L;
         jdbc.update("insert into sys_school (name, city, province, student_num) values (?,?,?,?)",
-                "南江理工大学", "南京", "江苏", 24000);
+                "桂林航天工业学院", "桂林", "广西", 16000);
 
-        long adminId = user("管理员", "13800000001", "ADMIN", "教务处", "计算机学院", "软件工程", "2023",
+        long adminId = user("管理员", "13800000001", "ADMIN", "教务处", "计算机科学与工程学院", "软件工程", "2023",
                 "行政楼 203", 100, "VERIFIED", "admin123");
-        long buyerId = user("张同学", "13800000002", "STUDENT", "2023123456", "计算机学院", "软件工程", "2023",
+        long buyerId = user("张同学", "13800000002", "STUDENT", "2023123456", "计算机科学与工程学院", "软件工程", "2023",
                 "梅园 3 栋 402", 100, "VERIFIED", "123456");
-        long sellerId = user("李同学", "13800000003", "MERCHANT", "2023123987", "数学学院", "统计学", "2022",
+        long sellerId = user("李同学", "13800000003", "MERCHANT", "2023123987", "理学院", "数据科学与大数据技术", "2024",
                 "竹园 6 栋 211", 100, "VERIFIED", "123456");
         long clerkId = user("王书店", "13800000004", "CLERK", "", "后勤集团", "", "", "图书馆西门", 100, "VERIFIED", "123456");
-        long leaderId = user("陈班长", "13800000005", "LEADER", "2023123111", "计算机学院", "软件工程", "2023",
+        long leaderId = user("陈班长", "13800000005", "LEADER", "2023123111", "计算机科学与工程学院", "软件工程", "2023",
                 "梅园 3 栋 301", 100, "VERIFIED", "123456");
-        long operatorId = user("赵运营", "13800000006", "OPERATOR", "", "计算机学院", "", "", "校外", 100, "VERIFIED", "123456");
+        long operatorId = user("赵运营", "13800000006", "OPERATOR", "", "计算机科学与工程学院", "", "", "校外", 100, "VERIFIED", "123456");
         jdbc.update("update sys_user set promo_code=? where id=?", "YUN001", operatorId);
         jdbc.update("insert into biz_promotion (promoter_id, invitee_id, promo_code, source) values (?,?,?,?)",
                 operatorId, buyerId, "YUN001", "CODE");
@@ -63,12 +64,12 @@ public class DataInitializer implements CommandLineRunner {
                         + "values (?,?,?,?,?,?)",
                 "OPER8888", "OPERATOR", "UNUSED", "SEED", adminId, "演示运营进阶码（备用）");
 
-        long mathCourse = course("MATH101", "高等数学 A（上）", "数学学院", "计算机学院", "2026-2027-1", "赵平", new BigDecimal("5.0"));
-        long linearCourse = course("MATH102", "线性代数", "数学学院", "计算机学院", "2026-2027-1", "周敏", new BigDecimal("3.0"));
-        long englishCourse = course("ENG101", "大学英语（一）", "外国语学院", "", "2026-2027-1", "Linda", new BigDecimal("4.0"));
-        long dsCourse = course("CS201", "数据结构", "计算机学院", "软件工程", "2026-2027-1", "吴强", new BigDecimal("4.0"));
-        long netCourse = course("CS202", "计算机网络", "计算机学院", "软件工程", "2026-2027-1", "孙立", new BigDecimal("3.0"));
-        course("MKT301", "市场营销学", "商学院", "工商管理", "2026-2027-1", "何芳", new BigDecimal("3.0"));
+        long mathCourse = course("MATH101", "高等数学 A（上）", "理学院", "计算机科学与工程学院", "2026-2027-1", "赵平", new BigDecimal("5.0"));
+        long linearCourse = course("MATH102", "线性代数", "理学院", "计算机科学与工程学院", "2026-2027-1", "周敏", new BigDecimal("3.0"));
+        long englishCourse = course("ENG101", "大学英语（一）", "外语外贸学院", "", "2026-2027-1", "Linda", new BigDecimal("4.0"));
+        long dsCourse = course("CS201", "数据结构", "计算机科学与工程学院", "软件工程", "2026-2027-1", "吴强", new BigDecimal("4.0"));
+        long netCourse = course("CS202", "计算机网络", "计算机科学与工程学院", "软件工程", "2026-2027-1", "孙立", new BigDecimal("3.0"));
+        course("MKT301", "市场营销学", "管理学院", "工商管理", "2026-2027-1", "何芳", new BigDecimal("3.0"));
 
         long mathBook = book("9787040396638", "高等数学（第七版）上册", "同济大学数学系", "高等教育出版社",
                 "第七版", 2014, new BigDecimal("49.80"), "专业基础");
@@ -167,6 +168,32 @@ public class DataInitializer implements CommandLineRunner {
             }
         } catch (RuntimeException e) {
             log.warn("角色模型迁移跳过：{}", e.getMessage());
+        }
+    }
+
+    /**
+     * 学校字典迁移（幂等）：把早期演示数据的虚构学校/学院名换成桂林航天工业学院的真实名称，
+     * 并把「2023级」这类带单位的年级统一成四位年份（页面展示时再补「级」）。
+     */
+    private void migrateSchoolCatalog() {
+        try {
+            int school = jdbc.update("update sys_school set name='桂林航天工业学院', city='桂林', province='广西' "
+                    + "where id=1 and name in ('南江理工大学','桂林航天工业学院')");
+            int users = 0;
+            users += jdbc.update("update sys_user set college='计算机科学与工程学院' where college='计算机学院'");
+            users += jdbc.update("update sys_user set college='外语外贸学院' where college='外国语学院'");
+            users += jdbc.update("update sys_user set college='管理学院' where college='商学院'");
+            users += jdbc.update("update sys_user set college='理学院' where college='数学学院'");
+            users += jdbc.update("update sys_user set grade=replace(grade,'级','') where grade like '%级'");
+            int courses = jdbc.update("update sys_course set college='计算机科学与工程学院' where college='计算机学院'");
+            courses += jdbc.update("update sys_course set college='外语外贸学院' where college='外国语学院'");
+            courses += jdbc.update("update sys_course set college='管理学院' where college='商学院'");
+            courses += jdbc.update("update sys_course set college='理学院' where college='数学学院'");
+            if (school > 0 || users > 0 || courses > 0) {
+                log.info("学校字典迁移：学校 {} 处，用户学院/年级 {} 处，课程 {} 处", school, users, courses);
+            }
+        } catch (RuntimeException e) {
+            log.warn("学校字典迁移跳过：{}", e.getMessage());
         }
     }
     private long user(String nickname, String phone, String role, String studentNo, String college, String major,

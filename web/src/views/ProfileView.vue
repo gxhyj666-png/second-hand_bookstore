@@ -52,10 +52,12 @@
           placeholder="请选择年级"
           @click="openPicker('grade')"
         />
-        <van-field v-model="form.dorm" label="宿舍" maxlength="40" placeholder="例如：梅园 3 栋 412" clearable />
       </van-cell-group>
 
-      <p class="muted tip">学院、专业与宿舍会帮助买家判断交易距离，建议如实填写。</p>
+      <p class="muted tip">
+        {{ options.educationLevel || '本科四年制' }}：年级按入学年份选择（2023 年入学即 2023 级），可选
+        {{ options.gradeHint || '2023级—2026级' }}；学院与专业用于同校同专业的优先推荐。
+      </p>
 
       <h2 class="section-title">账号与安全</h2>
       <van-cell-group inset class="form-group">
@@ -138,21 +140,22 @@ const form = reactive({
   avatar: '',
   college: '',
   major: '',
-  grade: '',
-  dorm: ''
+  grade: ''
 })
 
-const options = reactive({ colleges: [], grades: [] })
+const options = reactive({ colleges: [], grades: [], gradeHint: '', educationLevel: '' })
 
 const pickerShow = ref(false)
 const pickerType = ref('college')
+// Vant 4 的 van-picker 不接受字符串数组（getColumnsType 会 `'children' in '文本'` 抛错），统一用 { text, value }
+const toOptions = (list) => (list || []).map((text) => ({ text, value: text }))
 const pickerColumns = computed(() => {
-  if (pickerType.value === 'college') return options.colleges.map((c) => c.name)
+  if (pickerType.value === 'college') return toOptions(options.colleges.map((c) => c.name))
   if (pickerType.value === 'major') {
     const college = options.colleges.find((c) => c.name === form.college)
-    return (college?.majors || []).slice()
+    return toOptions(college?.majors)
   }
-  return options.grades.slice()
+  return toOptions(options.grades)
 })
 
 const collegeText = computed(() => form.college || '')
@@ -179,7 +182,6 @@ function fill(user) {
   form.college = user.college || ''
   form.major = user.major || ''
   form.grade = user.grade || ''
-  form.dorm = user.dorm || ''
   avatarError.value = false
 }
 
@@ -241,8 +243,7 @@ async function save() {
       avatar: form.avatar,
       college: form.college,
       major: form.major,
-      grade: form.grade,
-      dorm: form.dorm.trim()
+      grade: form.grade
     })
     showToast('资料已保存')
   } catch {
@@ -334,6 +335,8 @@ async function loadMeta() {
     const res = await metaApi.profileOptions()
     options.colleges = res.colleges || []
     options.grades = res.grades || []
+    options.gradeHint = res.gradeHint || ''
+    options.educationLevel = res.educationLevel || ''
   } catch {
     // 字典失败不影响编辑昵称等
   }

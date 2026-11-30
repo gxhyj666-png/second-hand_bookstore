@@ -127,10 +127,12 @@ python tools/md2docx.py
 | 阿里云控制台里点任何按钮都没反应 | 上面压着一层看不见的 `.ercNetworkV2-modal-wrap`（内容常是「未查询到当前安全组信息，将返回安全组列表」）。先 `elementFromPoint` 看命中的是谁，再点弹层里的「关闭/确定」；也别用直接 goto 详情页 URL 的方式进来，要先从列表页点「管理规则」。另外：`<a>` 要用 `evaluate(() => a.click())`，`<button><a>…</a></button>` 要点里面的 `a`，坐标点击经常无效 |
 | 安全组规则填不进「访问来源」 | 它是 rc-select 组合控件：必须先**用鼠标点输入框**（`input.ercNetworkV2-select-selection-search-input`，宽 2px）再 `keyboard.type('0.0.0.0/0')`，出现建议「0.0.0.0/0（任何位置）」后按 `Enter`；`fill()` / JS 设值 / `Escape`（会关整个抽屉）都不行。端口可以在「快捷配置 → Web HTTPS 流量访问」里一键填成 `HTTPS(443)` |
 | 浏览器里接口 403 `Invalid CORS request`，手机端提示「网络异常，请稍后重试」 | 浏览器对**同源**的 POST/PUT/DELETE 也会带 `Origin`，而 Spring MVC 的 `addCorsMappings` 是静态映射：只要注册过（默认列表含 localhost），任何带 Origin 的请求都会比对白名单，不在列表里直接 403 → 同源部署也会被拦，curl 却正常。修法是动态判同源：`common/SameOriginCorsFilter` 按 `Origin` 的 host 与请求 Host 比对，同源放行、跨域才查 `app.cors-allowed-origins`（2026-11-30 线上 HTTPS 域名上线后踩到） |
+| 打开选择器立刻报 `TypeError: Cannot use 'in' operator to search for 'children' in 文本` | Vant 4 的 `van-picker` 只接受 `{ text, value }` 对象数组（内部 `getColumnsType` 做 `'children' in firstColumn`，字符串会抛错）。别传 `['管理学院', ...]`，统一 `list.map((x) => ({ text: x, value: x }))`，`@confirm` 取 `selectedValues[0]` |
 
 ## 9. 当前状态（详见 docs/09）
 
 - **已交付**：后端 38 表 / 146 个 Java 文件 / 133 个接口、web 35 个视图、admin 页面、`docs/01–13`、Word 版、部署脚本与 ECS 手册、Spug 真实短信、阿里云二要素实名、ISBN 双通道、一键环境配置与 IDEA `.run` 配置。
+- **学校字典**：`server/src/main/java/com/textbook/loop/common/SchoolCatalog.java` 内置桂林航天工业学院 11 个二级学院 / 41 个本科专业；年级按入学年份（`2023级`），可选区间 = 当年及往前 `yearSpan-1` 年（本科四年制 4 个年份、专科三年制 3 个，`app.school-level=UNDERGRADUATE|JUNIOR` 切换），`AuthService.updateProfile` 归一化并校验，越界 `40000`；资料页已去掉「宿舍」。
 - **验证基线**：`tools/smoke.ps1` 17/17、`tools/e2e-trade.ps1` 23/23；后端编译与两端 `pnpm build` 均通过。
 - **未做**：287 份问卷回收、图片上 OSS、小程序口径收口、微信支付（按 m04487 搁置）。**线上已可访问**：`https://114-55-1-139.sslip.io`（HTTP 301 到 HTTPS，证书到期 2027-02-28，续期 `bash /opt/renew-cert.sh`）、后台 `http://114.55.1.139:8080`；安全组已放行 22/80/443/8080/8088；ECS 弹性公网 IP `114.55.1.139` 固定，`tools/update-server.ps1` 默认先试这个地址。系统测试章节（`docs/12`，53 条用例）、并发压测（`tools/perf`，实测 TPS 1057–1159、20 并发抢单成功 1 单）、四张论文图（`docs/13` + `docs/img`）、图片落盘（`FileController`）、admin 关 mock 均已完成（2026-11-28）。
 

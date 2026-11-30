@@ -61,6 +61,20 @@ public class AppProps {
      */
     private String corsAllowedOrigins = "http://localhost:5173,http://localhost:5174,http://127.0.0.1:5173,http://127.0.0.1:5174";
 
+    /**
+     * 学校学制：UNDERGRADUATE=本科四年制（年级可选当年及前三年，共 4 个），
+     * JUNIOR=专科三年制（可选当年及前两年，共 3 个）。年级区间由它决定，
+     * 保证学生身份只落在还在读的年份里。
+     */
+    private String schoolLevel = "UNDERGRADUATE";
+
+    public String getSchoolLevel() {
+        return schoolLevel;
+    }
+
+    public void setSchoolLevel(String schoolLevel) {
+        this.schoolLevel = schoolLevel;
+    }
 
     public String getIdentityProvider() {
         return identityProvider;

@@ -4,6 +4,8 @@ import com.baomidou.mybatisplus.core.conditions.query.LambdaQueryWrapper;
 import com.baomidou.mybatisplus.extension.plugins.pagination.Page;
 import com.textbook.loop.common.BizException;
 import com.textbook.loop.common.PageResult;
+import com.textbook.loop.common.SchoolCatalog;
+import com.textbook.loop.config.AppProps;
 import com.textbook.loop.domain.BizListing;
 import com.textbook.loop.domain.BizOrders;
 import com.textbook.loop.domain.BizReview;
@@ -41,16 +43,19 @@ public class MeService {
     private final SysUserMapper userMapper;
     private final SysMerchantMapper merchantMapper;
     private final NoticeService noticeService;
+    private final AppProps props;
 
     public MeService(BizListingMapper listingMapper, BizReviewMapper reviewMapper,
                      BizOrdersMapper ordersMapper, SysUserMapper userMapper,
-                     SysMerchantMapper merchantMapper, NoticeService noticeService) {
+                     SysMerchantMapper merchantMapper, NoticeService noticeService,
+                     AppProps props) {
         this.listingMapper = listingMapper;
         this.reviewMapper = reviewMapper;
         this.ordersMapper = ordersMapper;
         this.userMapper = userMapper;
         this.merchantMapper = merchantMapper;
         this.noticeService = noticeService;
+        this.props = props;
     }
 
     private static long safeSize(long size) {
@@ -243,21 +248,20 @@ public class MeService {
         return l == null ? "" : l.getTitle();
     }
 
-    /** 资料页字典：学院 / 专业 / 年级。 */
+    /** 资料页字典：学院 / 专业 / 年级（年级区间随学校学制变化）。 */
     public Map<String, Object> profileOptions() {
-        List<Map<String, Object>> colleges = new ArrayList<>();
-        colleges.add(college("计算机科学与工程学院", "计算机科学与技术", "软件工程", "网络工程", "数据科学与大数据技术", "人工智能"));
-        colleges.add(college("电子信息与自动化学院", "电子信息工程", "自动化", "通信工程"));
-        colleges.add(college("机电工程学院", "机械设计制造及其自动化", "材料成型及控制工程"));
-        colleges.add(college("管理学院", "市场营销", "会计学", "物流管理"));
-        colleges.add(college("外国语学院", "英语", "商务英语"));
-        colleges.add(college("艺术设计学院", "视觉传达设计", "产品设计"));
-        colleges.add(college("航空旅游学院", "飞行器制造工程", "旅游管理"));
-        List<String> grades = List.of("2023级", "2024级", "2025级", "2026级");
+        String level = props.getSchoolLevel();
+        int span = SchoolCatalog.yearSpan(level);
+        int year = SchoolCatalog.currentYear();
 
         Map<String, Object> map = new LinkedHashMap<>();
-        map.put("colleges", colleges);
-        map.put("grades", grades);
+        map.put("schoolName", SchoolCatalog.SCHOOL_NAME);
+        map.put("educationLevel", SchoolCatalog.levelLabel(level));
+        map.put("yearSpan", span);
+        map.put("colleges", SchoolCatalog.collegeOptions());
+        map.put("grades", SchoolCatalog.gradeLabels(span, year));
+        map.put("gradeYears", SchoolCatalog.gradeYears(span, year));
+        map.put("gradeHint", SchoolCatalog.gradeHint(span, year));
         map.put("conditions", List.of(
                 Map.of("value", "NEW", "label", "全新"),
                 Map.of("value", "LIKE_NEW", "label", "几乎全新"),
@@ -266,12 +270,5 @@ public class MeService {
                 Map.of("value", "POOR", "label", "较差")));
         map.put("updatedAt", LocalDateTime.now().toLocalDate().toString());
         return map;
-    }
-
-    private Map<String, Object> college(String name, String... majors) {
-        Map<String, Object> m = new LinkedHashMap<>();
-        m.put("name", name);
-        m.put("majors", List.of(majors));
-        return m;
     }
 }
