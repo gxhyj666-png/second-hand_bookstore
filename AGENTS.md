@@ -76,7 +76,7 @@ python tools/md2docx.py
 - H2 数据文件：**仓库根 `data/`**（不是 `server/data/`）——`application-dev.yml` 里是相对路径 `./data`，**相对进程工作目录**，所以后端必须从仓库根启动
 - 演示账号：管理员 `13800000001 / admin123`；买家 `13800000002`、卖家 `13800000003`、其他 `13800000004/5`（密码 `123456`，短信登录为主，mock 下验证码随响应返回）
 - 短信：Spug 推送助手官方模板；模板编码只放 `server/src/main/resources/application-spug-local.yml`（**已 gitignore**）或环境变量 `APP_SPUG_TEMPLATE_CODE`。**线上**用仓库根 `.env`（`APP_SMS_PROVIDER=spug` + `APP_SPUG_TEMPLATE_CODE=...`，由 `tools/update-server.ps1` 把本机 `deploy/server.env` 传上去），Spug 控制台「IP 白名单」必须含服务器出口 IP（2026-11-29 已加 `114.55.1.139`）
-- **线上地址（2026-11-30 起走 HTTPS）**：`https://114-55-1-139.sslip.io`（用户端）、`https://114-55-1-139.sslip.io:8080`（后台）。`sslip.io` 是通配 DNS，`114-55-1-139` 自动解析到 `114.55.1.139`，所以**不用买域名**就能拿 Let's Encrypt 真证书。证书在服务器 `/opt/letsencrypt/live/114-55-1-139.sslip.io/`（到期 **2027-02-28**），`HTTPS_DOMAIN` 写在仓库根 `.env`，web 容器由 `web/docker-entrypoint.sh` 按「证书存在 → 用 https 模板，否则 http 模板」自动选配置。续期：服务器上 `bash /opt/renew-cert.sh`（certbot renew + `nginx -s reload`），建议 crontab `17 3 * * *`。**HTTPS 不只是好看了事**：`getUserMedia`（页内实时扫码）只在安全上下文（HTTPS 或 localhost）可用，HTTP 下浏览器直接禁用摄像头。
+- **线上地址（2026-11-30 起走 HTTPS）**：`https://114-55-1-139.sslip.io`（用户端）、`http://114.55.1.139:8080`（后台，admin 容器只有 80 端口、未配证书，走 HTTP）。`sslip.io` 是通配 DNS，`114-55-1-139` 自动解析到 `114.55.1.139`，所以**不用买域名**就能拿 Let's Encrypt 真证书。证书在服务器 `/opt/letsencrypt/live/114-55-1-139.sslip.io/`（到期 **2027-02-28**），`HTTPS_DOMAIN` 写在仓库根 `.env`，web 容器由 `web/docker-entrypoint.sh` 按「证书存在 → 用 https 模板，否则 http 模板」自动选配置。续期：服务器上 `bash /opt/renew-cert.sh`（certbot renew + `nginx -s reload`），建议 crontab `17 3 * * *`。**HTTPS 不只是好看了事**：`getUserMedia`（页内实时扫码）只在安全上下文（HTTPS 或 localhost）可用，HTTP 下浏览器直接禁用摄像头。
 
 ## 6. 接口约定
 
@@ -126,12 +126,13 @@ python tools/md2docx.py
 | 无头 Edge 打开 HTTP 地址全是 `chrome-error://chromewebdata` | 新版 Edge 默认 HTTPS 升级；启动参数加 `--disable-features=HttpsUpgrades,HttpsFirstModeV2,HttpsFirstBalancedModeAutoEnable` |
 | 阿里云控制台里点任何按钮都没反应 | 上面压着一层看不见的 `.ercNetworkV2-modal-wrap`（内容常是「未查询到当前安全组信息，将返回安全组列表」）。先 `elementFromPoint` 看命中的是谁，再点弹层里的「关闭/确定」；也别用直接 goto 详情页 URL 的方式进来，要先从列表页点「管理规则」。另外：`<a>` 要用 `evaluate(() => a.click())`，`<button><a>…</a></button>` 要点里面的 `a`，坐标点击经常无效 |
 | 安全组规则填不进「访问来源」 | 它是 rc-select 组合控件：必须先**用鼠标点输入框**（`input.ercNetworkV2-select-selection-search-input`，宽 2px）再 `keyboard.type('0.0.0.0/0')`，出现建议「0.0.0.0/0（任何位置）」后按 `Enter`；`fill()` / JS 设值 / `Escape`（会关整个抽屉）都不行。端口可以在「快捷配置 → Web HTTPS 流量访问」里一键填成 `HTTPS(443)` |
+| 浏览器里接口 403 `Invalid CORS request`，手机端提示「网络异常，请稍后重试」 | 浏览器对**同源**的 POST/PUT/DELETE 也会带 `Origin`，而 Spring MVC 的 `addCorsMappings` 是静态映射：只要注册过（默认列表含 localhost），任何带 Origin 的请求都会比对白名单，不在列表里直接 403 → 同源部署也会被拦，curl 却正常。修法是动态判同源：`common/SameOriginCorsFilter` 按 `Origin` 的 host 与请求 Host 比对，同源放行、跨域才查 `app.cors-allowed-origins`（2026-11-30 线上 HTTPS 域名上线后踩到） |
 
 ## 9. 当前状态（详见 docs/09）
 
 - **已交付**：后端 38 表 / 146 个 Java 文件 / 133 个接口、web 35 个视图、admin 页面、`docs/01–13`、Word 版、部署脚本与 ECS 手册、Spug 真实短信、阿里云二要素实名、ISBN 双通道、一键环境配置与 IDEA `.run` 配置。
 - **验证基线**：`tools/smoke.ps1` 17/17、`tools/e2e-trade.ps1` 23/23；后端编译与两端 `pnpm build` 均通过。
-- **未做**：287 份问卷回收、图片上 OSS、小程序口径收口、微信支付（按 m04487 搁置）。**线上已可访问**：`https://114-55-1-139.sslip.io`（HTTP 301 到 HTTPS，证书到期 2027-02-28，续期 `bash /opt/renew-cert.sh`）、后台 `https://114-55-1-139.sslip.io:8080`；安全组已放行 22/80/443/8080/8088；ECS 弹性公网 IP `114.55.1.139` 固定，`tools/update-server.ps1` 默认先试这个地址。系统测试章节（`docs/12`，53 条用例）、并发压测（`tools/perf`，实测 TPS 1057–1159、20 并发抢单成功 1 单）、四张论文图（`docs/13` + `docs/img`）、图片落盘（`FileController`）、admin 关 mock 均已完成（2026-11-28）。
+- **未做**：287 份问卷回收、图片上 OSS、小程序口径收口、微信支付（按 m04487 搁置）。**线上已可访问**：`https://114-55-1-139.sslip.io`（HTTP 301 到 HTTPS，证书到期 2027-02-28，续期 `bash /opt/renew-cert.sh`）、后台 `http://114.55.1.139:8080`；安全组已放行 22/80/443/8080/8088；ECS 弹性公网 IP `114.55.1.139` 固定，`tools/update-server.ps1` 默认先试这个地址。系统测试章节（`docs/12`，53 条用例）、并发压测（`tools/perf`，实测 TPS 1057–1159、20 并发抢单成功 1 单）、四张论文图（`docs/13` + `docs/img`）、图片落盘（`FileController`）、admin 关 mock 均已完成（2026-11-28）。
 
 ## 10. 角色与身份口径（2026-11-28 作者确认，改之前先看）
 

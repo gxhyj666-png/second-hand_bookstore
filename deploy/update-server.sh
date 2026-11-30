@@ -95,11 +95,27 @@ TABLES=$(docker exec tl-mysql mysql -uroot -proot textbook_loop -N -e 'show tabl
 echo "[8/8] 校验前端与登录"
 WEB=$(curl -s -o /dev/null -w '%{http_code}' http://127.0.0.1/)
 ADMIN=$(curl -s -o /dev/null -w '%{http_code}' http://127.0.0.1:8080/)
-[ "$WEB" = "200" ] || fail E_WEB "用户端返回 $WEB"
+# 启用 HTTPS 后 80 会 301 到 https 域名，所以 200/301/302 都算正常；https 单独再验一次
+case "$WEB" in
+  200|301|302) ;;
+  *) fail E_WEB "用户端返回 $WEB" ;;
+esac
 [ "$ADMIN" = "200" ] || fail E_ADMIN "后台返回 $ADMIN"
+
+HTTPS_DOMAIN_VALUE=$(grep -E '^HTTPS_DOMAIN=' "$REPO_DIR/.env" 2>/dev/null | head -n1 | cut -d= -f2- | tr -d '\r' || true)
+if [ -n "$HTTPS_DOMAIN_VALUE" ]; then
+  HTTPS_CODE=$(curl -s -o /dev/null -w '%{http_code}' "https://$HTTPS_DOMAIN_VALUE/" || true)
+  [ "$HTTPS_CODE" = "200" ] || fail E_HTTPS "https://$HTTPS_DOMAIN_VALUE/ 返回 $HTTPS_CODE"
+  # 同源 CORS 自检：带 Origin 的 GET 不能被 SameOriginCorsFilter 拦成 403
+  CORS_CODE=$(curl -s -o /dev/null -w '%{http_code}' -H "Origin: https://$HTTPS_DOMAIN_VALUE" \
+    "http://127.0.0.1/api/v1/listings?page=1&size=1" || true)
+  [ "$CORS_CODE" = "200" ] || fail E_CORS "带 Origin 的同源请求被拦（$CORS_CODE）"
+else
+  HTTPS_CODE="off"
+fi
 LOGIN=$(curl -s -X POST http://127.0.0.1:8088/v1/auth/login \
   -H 'Content-Type: application/json' \
   -d '{"account":"13800000003","password":"123456","loginType":"MERCHANT"}')
 echo "$LOGIN" | grep -q '"role":"MERCHANT"' || fail E_LOGIN "商户登录返回异常"
 
-ok "commit=$COMMIT tables=$TABLES"
+ok "commit=$COMMIT tables=$TABLES https=$HTTPS_CODE"
