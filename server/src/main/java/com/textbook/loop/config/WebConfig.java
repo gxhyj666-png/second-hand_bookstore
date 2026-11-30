@@ -4,11 +4,8 @@ import com.textbook.loop.security.AuthInterceptor;
 import org.springframework.context.annotation.Configuration;
 import org.springframework.http.MediaType;
 import org.springframework.web.servlet.config.annotation.ContentNegotiationConfigurer;
-import org.springframework.web.servlet.config.annotation.CorsRegistry;
 import org.springframework.web.servlet.config.annotation.InterceptorRegistry;
 import org.springframework.web.servlet.config.annotation.WebMvcConfigurer;
-
-import java.util.Arrays;
 
 /**
  * Web 层配置：鉴权拦截器 + CORS。
@@ -36,23 +33,9 @@ public class WebConfig implements WebMvcConfigurer {
                 .excludePathPatterns("/v1/auth/login", "/v1/auth/register", "/v1/health");
     }
 
-    @Override
-    public void addCorsMappings(CorsRegistry registry) {
-        String raw = props.getCorsAllowedOrigins();
-        String[] origins = raw == null || raw.isBlank()
-                ? new String[0]
-                : Arrays.stream(raw.split(",")).map(String::trim).filter(s -> !s.isEmpty()).toArray(String[]::new);
-        if (origins.length == 0) {
-            // 同源部署（生产）不需要 CORS；显式不注册任何映射，绝不放开成 *
-            return;
-        }
-        registry.addMapping("/v1/**")
-                .allowedOrigins(origins)
-                .allowedMethods("GET", "POST", "PUT", "DELETE", "OPTIONS")
-                .allowedHeaders("*")
-                .allowCredentials(true)
-                .maxAge(3600);
-    }
+    // 说明：CORS 不再用 addCorsMappings 的静态映射，改为 common/SameOriginCorsFilter。
+    // 静态映射会把"同源但带 Origin 头的 POST"也拿去比对白名单，线上 HTTPS 域名上线后
+    // 直接 403 Invalid CORS request（手机端表现为"网络异常"）；动态判同源才是对的。
 
     /**
      * 统一把 JSON 响应的 Content-Type 带上 charset=UTF-8。
