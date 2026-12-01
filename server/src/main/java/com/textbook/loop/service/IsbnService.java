@@ -1,13 +1,16 @@
 package com.textbook.loop.service;
 
 import com.baomidou.mybatisplus.core.conditions.query.LambdaQueryWrapper;
+import com.textbook.loop.common.BizException;
 import com.textbook.loop.domain.SysTextbook;
 import com.textbook.loop.isbn.IsbnMetaProvider;
 import com.textbook.loop.mapper.SysTextbookMapper;
 import org.slf4j.Logger;
 import org.slf4j.LoggerFactory;
+import org.springframework.dao.DuplicateKeyException;
 import org.springframework.stereotype.Service;
 
+import java.math.BigDecimal;
 import java.util.LinkedHashMap;
 import java.util.Locale;
 import java.util.Map;
@@ -24,6 +27,9 @@ import java.util.Map;
  * 用户看到的就是「两个号识别出同一本书」。所以这里先按 ISBN-10/13 的校验位规则卡一遍，
  * 10 位旧号统一换算成 13 位；第三方返回的 ISBN 与请求不一致时按「未收录」处理，
  * 绝不把别的书塞进发布表单。</p>
+ *
+ * <p>识别到「库外新书」时，发布页还要能直接发出去——{@link #importFromIsbn} 把这本按 ISBN
+ * 幂等落成 {@code sys_textbook} 条目，避免「查到了但发不了」。</p>
  */
 @Service
 public class IsbnService {
@@ -106,6 +112,103 @@ public class IsbnService {
         map.put("gist", meta.gist());
         map.put("message", "本地教材库未收录，数据来自第三方图书库，发布时会以你填写的为准");
         return map;
+    }
+
+    /**
+     * 把 ISBN 对应的书落成教材库条目（幂等），供发布页「识别到库外新书」时直接发布。
+     *
+     * <p>背景：{@link #lookup} 命中第三方图书库时只有书名/作者等元数据，没有 {@code textbookId}；
+     * 而发布接口要求教材库里必须存在这本书。以前用户识别到一本没录入过的书就发不出去，
+     * 只能等管理员录入。这里补上「按 ISBN 入库」这一步：已存在直接返回（不重复插），
+     * 不存在则写入 {@code sys_textbook}（{@code status=ENABLED}，后台可再编辑校正）。</p>
+     */
+    public Map<String, Object> importFromIsbn(String isbn) {
+        Map<String, Object> res = lookup(isbn);
+        if (!Boolean.TRUE.equals(res.get("found"))) {
+            Object msg = res.get("message");
+            throw BizException.badRequest(msg == null ? "这本书暂未收录，请手动填写书名与价格" : String.valueOf(msg));
+        }
+        if (res.get("textbookId") != null) {
+            return imported(((Number) res.get("textbookId")).longValue(),
+                    text(res.get("title")), false);
+        }
+        String isbn13 = text(res.get("isbn"));
+        SysTextbook book = new SysTextbook();
+        book.setIsbn13(isbn13);
+        book.setIsbn10(blankToNull(text(res.get("isbn10"))));
+        book.setTitle(text(res.get("title")));
+        book.setAuthor(blankToNull(text(res.get("author"))));
+        book.setPublisher(blankToNull(text(res.get("publisher"))));
+        book.setEdition(blankToNull(text(res.get("edition"))));
+        book.setPrice(toDecimal(res.get("price")));
+        book.setCoverUrl(blankToNull(text(res.get("coverUrl"))));
+        book.setPublishYear(yearOf(text(res.get("pubDate"))));
+        book.setStatus("ENABLED");
+        try {
+            textbookMapper.insert(book);
+        } catch (DuplicateKeyException e) {
+            // 并发下 uk_isbn13 撞车：回查已存在的那条，按成功返回
+            SysTextbook again = textbookMapper.selectOne(new LambdaQueryWrapper<SysTextbook>()
+                    .eq(SysTextbook::getIsbn13, isbn13).last("limit 1"));
+            if (again == null) {
+                throw e;
+            }
+            return imported(again.getId(), again.getTitle(), false);
+        }
+        log.info("ISBN {} 已按第三方图书库落成教材库条目 id={}《{}》", isbn13, book.getId(), book.getTitle());
+        return imported(book.getId(), book.getTitle(), true);
+    }
+
+    private static Map<String, Object> imported(Long textbookId, String title, boolean created) {
+        Map<String, Object> map = new LinkedHashMap<>();
+        map.put("found", true);
+        map.put("textbookId", textbookId);
+        map.put("title", title);
+        map.put("created", created);
+        map.put("message", created ? "已加入教材库，可直接发布" : "教材库已有这本书，可直接发布");
+        return map;
+    }
+
+    private static String text(Object value) {
+        return value == null ? "" : String.valueOf(value);
+    }
+
+    private static String blankToNull(String value) {
+        return value == null || value.isBlank() ? null : value.trim();
+    }
+
+    /** 第三方价格可能是 "49.80" / "￥49.80" / 数字，取不到就留空。 */
+    private static BigDecimal toDecimal(Object value) {
+        if (value == null) {
+            return null;
+        }
+        if (value instanceof BigDecimal bd) {
+            return bd;
+        }
+        if (value instanceof Number n) {
+            return BigDecimal.valueOf(n.doubleValue());
+        }
+        String digits = String.valueOf(value).replaceAll("[^0-9.]", "");
+        if (digits.isEmpty()) {
+            return null;
+        }
+        try {
+            return new BigDecimal(digits);
+        } catch (NumberFormatException e) {
+            return null;
+        }
+    }
+
+    /** 出版日期 "2018-01" / "2018年1月" / "2018" → 2018。 */
+    private static Integer yearOf(String pubDate) {
+        if (pubDate == null || pubDate.length() < 4) {
+            return null;
+        }
+        String head = pubDate.substring(0, 4);
+        if (!head.chars().allMatch(Character::isDigit)) {
+            return null;
+        }
+        return Integer.valueOf(head);
     }
 
     private static Map<String, Object> invalid(Map<String, Object> map, String message) {

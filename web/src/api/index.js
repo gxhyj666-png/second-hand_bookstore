@@ -41,6 +41,8 @@ export const catalogApi = {
   textbooks: (params) => request.get('/v1/textbooks', { params }),
   textbook: (id) => request.get(`/v1/textbooks/${id}`),
   priceIndex: (id) => request.get(`/v1/textbooks/${id}/price-index`),
+  /** 按 ISBN 落成教材库条目（幂等），识别到库外新书时用，返回 { textbookId, created } */
+  textbookFromIsbn: (isbn) => request.post('/v1/textbooks/from-isbn', { isbn }),
   recommend: (limit = 8) => request.get('/v1/recommend', { params: { limit } })
 }
 

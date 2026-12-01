@@ -8,8 +8,11 @@ import com.textbook.loop.domain.SysTextbook;
 import com.textbook.loop.dto.CourseTextbookView;
 import com.textbook.loop.security.UserContext;
 import com.textbook.loop.service.CatalogService;
+import com.textbook.loop.service.IsbnService;
 import org.springframework.web.bind.annotation.GetMapping;
 import org.springframework.web.bind.annotation.PathVariable;
+import org.springframework.web.bind.annotation.PostMapping;
+import org.springframework.web.bind.annotation.RequestBody;
 import org.springframework.web.bind.annotation.RequestMapping;
 import org.springframework.web.bind.annotation.RequestParam;
 import org.springframework.web.bind.annotation.RestController;
@@ -25,9 +28,11 @@ import java.util.Map;
 public class CatalogController {
 
     private final CatalogService catalogService;
+    private final IsbnService isbnService;
 
-    public CatalogController(CatalogService catalogService) {
+    public CatalogController(CatalogService catalogService, IsbnService isbnService) {
         this.catalogService = catalogService;
+        this.isbnService = isbnService;
     }
 
     @GetMapping("/courses")
@@ -63,6 +68,16 @@ public class CatalogController {
     @GetMapping("/textbooks/{id}/price-index")
     public ApiResponse<Map<String, Object>> priceIndex(@PathVariable Long id) {
         return ApiResponse.ok(catalogService.priceIndex(id));
+    }
+
+    /**
+     * 按 ISBN 把书落成教材库条目（幂等），发布页识别到库外新书时调用，拿到 textbookId 才能发布。
+     * 需要登录（会写库，且发布本身要求登录）。
+     */
+    @PostMapping("/textbooks/from-isbn")
+    public ApiResponse<Map<String, Object>> textbookFromIsbn(@RequestBody(required = false) Map<String, String> body) {
+        UserContext.requireUserId();
+        return ApiResponse.ok(isbnService.importFromIsbn(body == null ? null : body.get("isbn")));
     }
 
     @GetMapping("/recommend")

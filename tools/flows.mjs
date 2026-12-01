@@ -326,6 +326,31 @@ await step('ISBN 未命中返回 found=false', async () => {
   return `found=${r.found}`;
 });
 
+await step('按 ISBN 入库：教材库已有的书直接返回 textbookId（幂等）', async () => {
+  const r = await api('POST', '/v1/textbooks/from-isbn', { token: newToken, body: { isbn: '9787040396638' } });
+  if (!r.textbookId) throw new Error(`没拿到 textbookId：${JSON.stringify(r)}`);
+  if (r.created) throw new Error('库里已有这本书，不应该新建');
+  return `textbookId=${r.textbookId} created=${r.created}`;
+});
+
+await expectFail(
+  '按 ISBN 入库：图书库没有的书应 40000',
+  () => api('POST', '/v1/textbooks/from-isbn', { token: newToken, body: { isbn: '9780306406157' } }),
+  /40000[\s\S]*(图书库|第三方)/
+);
+
+await expectFail(
+  '按 ISBN 入库：ISBN 校验位不对应 40000 且不写库',
+  () => api('POST', '/v1/textbooks/from-isbn', { token: newToken, body: { isbn: '1234567890' } }),
+  /40000[\s\S]*校验位/
+);
+
+await expectFail(
+  '按 ISBN 入库：未登录取不到 textbookId（40100）',
+  () => api('POST', '/v1/textbooks/from-isbn', { body: { isbn: '9787040396638' } }),
+  /40100/
+);
+
 // ---------------------------------------------------------------- 4 发布与检索
 section('4 商品发布 / 检索 / 收藏 / 上下架');
 let listing = null;

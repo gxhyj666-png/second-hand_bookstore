@@ -321,6 +321,8 @@ const photos = reactive({
 const photoCount = computed(() => PHOTO_SLOTS.filter((s) => photos[s.type]).length)
 const videoUrl = ref('')
 const submitting = ref(false)
+/** 识别到库外新书时正在把它写进教材库（拿到 textbookId 才允许发布） */
+const importing = ref(false)
 
 const bookPopup = ref(false)
 const bookKeyword = ref('')
@@ -392,7 +394,31 @@ function applyBook(res) {
   if (res.coverUrl) form.coverUrl = res.coverUrl
   if (!form.price && book.value.price) form.price = (Number(book.value.price) * 0.4).toFixed(2)
   showToast(`已识别：${book.value.title || '教材'}`)
-  if (id) loadPriceIndex(id)
+  if (id) {
+    loadPriceIndex(id)
+  } else {
+    // 库外新书：第三方图书库有元数据但没有 textbookId，直接发布会报「教材不存在」
+    ensureTextbook()
+  }
+}
+
+/** 识别到教材库没有的书时按 ISBN 落库，拿到 textbookId 才能发布（后端幂等） */
+async function ensureTextbook() {
+  const code = isbn.value.replace(/[^0-9Xx]/g, '')
+  if (!(code.length === 10 || code.length === 13)) return
+  importing.value = true
+  try {
+    const res = await catalogApi.textbookFromIsbn(code)
+    if (res?.textbookId) {
+      book.value.id = res.textbookId
+      loadPriceIndex(res.textbookId)
+      showToast(res.created ? '已加入教材库，可直接发布' : '教材库已收录，可直接发布')
+    }
+  } catch {
+    // 请求层已提示；此时只能手动从教材库挑一本
+  } finally {
+    importing.value = false
+  }
 }
 
 /** 拍照/选图识别书背条码（原生 label → input，无需 JS 触发） */
@@ -485,6 +511,8 @@ function chooseCourse(c) {
 async function submit() {
   if (submitting.value) return
   if (!book.value) return showToast('请先选择教材')
+  if (importing.value) return showToast('正在把这个 ISBN 加入教材库，请稍候再发布')
+  if (!book.value.id) return showToast('请从教材库中选择教材，或重新识别 ISBN')
   const price = Number(form.price)
   if (!(price > 0)) return showToast('请填写大于 0 的售价')
   if (!form.condition) return showToast('请选择教材品相')

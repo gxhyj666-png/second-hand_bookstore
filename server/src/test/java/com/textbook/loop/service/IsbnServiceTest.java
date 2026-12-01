@@ -1,14 +1,17 @@
 package com.textbook.loop.service;
 
+import com.textbook.loop.common.BizException;
 import com.textbook.loop.domain.SysTextbook;
 import com.textbook.loop.isbn.IsbnMetaProvider;
 import com.textbook.loop.mapper.SysTextbookMapper;
 import org.junit.jupiter.api.Test;
+import org.mockito.ArgumentCaptor;
 
 import java.util.Map;
 
 import static org.junit.jupiter.api.Assertions.assertEquals;
 import static org.junit.jupiter.api.Assertions.assertFalse;
+import static org.junit.jupiter.api.Assertions.assertThrows;
 import static org.junit.jupiter.api.Assertions.assertTrue;
 import static org.mockito.ArgumentMatchers.any;
 import static org.mockito.Mockito.mock;
@@ -116,5 +119,53 @@ class IsbnServiceTest {
         assertTrue((Boolean) r.get("found"));
         assertEquals("aliyun-market", r.get("source"));
         assertEquals("Error-correction Coding for Digital Communications", r.get("title"));
+    }
+
+    @Test
+    void importFromIsbnReturnsExistingRowWithoutInsert() {
+        when(mapper.selectOne(any())).thenReturn(book("9787111213826", "Java编程思想（第4版）"));
+        Map<String, Object> r = service.importFromIsbn("9787111213826");
+        assertEquals(9L, r.get("textbookId"));
+        assertEquals(false, r.get("created"));
+        verify(mapper, never()).insert(any());
+    }
+
+    @Test
+    void importFromIsbnWritesNewTextbookFromProvider() {
+        IsbnMetaProvider.BookMeta meta = new IsbnMetaProvider.BookMeta(true, "9780306406157",
+                "Error-correction Coding for Digital Communications", "作者", "出版社", "2001-05", "第 2 版",
+                "￥88.00", "https://img.example.com/c.jpg", "", "aliyun-market", "已从图书库匹配");
+        when(provider.lookup("9780306406157")).thenReturn(meta);
+        when(mapper.insert(any(SysTextbook.class))).thenReturn(1);
+
+        Map<String, Object> r = service.importFromIsbn("9780306406157");
+        assertEquals(true, r.get("created"));
+
+        ArgumentCaptor<SysTextbook> captor = ArgumentCaptor.forClass(SysTextbook.class);
+        verify(mapper).insert(captor.capture());
+        SysTextbook saved = captor.getValue();
+        assertEquals("9780306406157", saved.getIsbn13());
+        assertEquals("Error-correction Coding for Digital Communications", saved.getTitle());
+        assertEquals("ENABLED", saved.getStatus());
+        assertEquals("第 2 版", saved.getEdition());
+        assertEquals(2001, saved.getPublishYear());
+        assertEquals(0, new java.math.BigDecimal("88.00").compareTo(saved.getPrice()));
+    }
+
+    @Test
+    void importFromIsbnRejectsBookTheLibraryDoesNotKnow() {
+        when(provider.lookup(any())).thenReturn(IsbnMetaProvider.BookMeta.notFound("9780306406157",
+                "aliyun-market", "图书库没有收录这本书"));
+        BizException e = assertThrows(BizException.class, () -> service.importFromIsbn("9780306406157"));
+        assertTrue(e.getMessage().contains("图书库没有收录"));
+        verify(mapper, never()).insert(any());
+    }
+
+    @Test
+    void importFromIsbnRejectsInvalidNumberBeforeTouchingDb() {
+        BizException e = assertThrows(BizException.class, () -> service.importFromIsbn("1234567890"));
+        assertTrue(e.getMessage().contains("校验位"));
+        verify(mapper, never()).insert(any());
+        verify(provider, never()).lookup(any());
     }
 }
