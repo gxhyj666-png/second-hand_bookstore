@@ -58,7 +58,7 @@ public class ListingService {
         if (price == null || price.compareTo(BigDecimal.ZERO) <= 0) {
             throw BizException.badRequest("售价必须大于 0");
         }
-        if (!CONDITIONS.contains(condition)) {
+        if (condition == null || condition.isBlank() || !CONDITIONS.contains(condition)) {
             throw BizException.badRequest("品相取值不合法：" + condition);
         }
         BizListing l = new BizListing();

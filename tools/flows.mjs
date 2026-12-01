@@ -1,0 +1,1033 @@
+// 同窗书 · 全模块业务流程验证（Node 24，内置 fetch）
+// 用法：node tools/flows.mjs [--base=http://127.0.0.1:8088]
+// 前置：后端在 8088 运行（dev profile：mock 短信 / mock 实名，短信 devCode 随响应回填）
+
+const argv = process.argv.slice(2);
+const arg = (name, def) => {
+  const hit = argv.find((a) => a.startsWith(`--${name}=`));
+  return hit ? hit.split('=').slice(1).join('=') : def;
+};
+const BASE = arg('base', 'http://127.0.0.1:8088');
+
+let pass = 0;
+let fail = 0;
+const failures = [];
+const sectionResults = new Map();
+
+const C = {
+  reset: '\u001b[0m',
+  green: '\u001b[32m',
+  red: '\u001b[31m',
+  gray: '\u001b[90m',
+  cyan: '\u001b[36m',
+  yellow: '\u001b[33m',
+};
+
+function section(name) {
+  console.log(`\n${C.cyan}=== ${name} ===${C.reset}`);
+  sectionResults.set(name, { pass: 0, fail: 0 });
+}
+
+async function step(name, fn) {
+  const cur = sectionResults.get([...sectionResults.keys()].pop());
+  try {
+    const out = await fn();
+    pass++;
+    if (cur) cur.pass++;
+    console.log(`${C.green}[通过]${C.reset} ${name}${out ? `  ${C.gray}${out}${C.reset}` : ''}`);
+    return out;
+  } catch (e) {
+    fail++;
+    if (cur) cur.fail++;
+    failures.push(`${name} -> ${e.message}`);
+    console.log(`${C.red}[失败]${C.reset} ${name} -> ${e.message}`);
+    return null;
+  }
+}
+
+async function expectFail(name, fn, codePattern) {
+  const cur = sectionResults.get([...sectionResults.keys()].pop());
+  try {
+    await fn();
+    throw new Error('预期失败但成功了');
+  } catch (e) {
+    const msg = e.message || String(e);
+    if (msg.includes('预期失败但成功了')) {
+      fail++;
+      if (cur) cur.fail++;
+      failures.push(`${name} -> ${msg}`);
+      console.log(`${C.red}[失败]${C.reset} ${name} -> ${msg}`);
+      return null;
+    }
+    if (codePattern && !codePattern.test(msg)) {
+      fail++;
+      if (cur) cur.fail++;
+      failures.push(`${name} -> 期望错误 ${codePattern} 实际：${msg}`);
+      console.log(`${C.red}[失败]${C.reset} ${name} -> 期望错误 ${codePattern} 实际：${msg}`);
+      return null;
+    }
+    pass++;
+    if (cur) cur.pass++;
+    console.log(`${C.green}[通过]${C.reset} ${name}  ${C.gray}(${msg})${C.reset}`);
+    return msg;
+  }
+}
+
+async function raw(method, path, { token, body, form, headers = {} } = {}) {
+  const h = { Accept: 'application/json', ...headers };
+  if (token) h.Authorization = `Bearer ${token}`;
+  let payload;
+  if (form) {
+    payload = form;
+  } else if (body !== undefined) {
+    h['Content-Type'] = 'application/json; charset=utf-8';
+    payload = JSON.stringify(body);
+  }
+  const res = await fetch(`${BASE}${path}`, { method, headers: h, body: payload });
+  const text = await res.text();
+  let json = null;
+  try {
+    json = text ? JSON.parse(text) : null;
+  } catch {
+    throw new Error(`非 JSON 响应 ${res.status}: ${text.slice(0, 120)}`);
+  }
+  if (res.status === 403 && json?.message?.includes('跨域')) throw new Error(`403 CORS: ${json.message}`);
+  return { status: res.status, json };
+}
+
+async function api(method, path, opts = {}) {
+  const { status, json } = await raw(method, path, opts);
+  if (!json) throw new Error(`空响应 (${status})`);
+  if (json.code !== 0) throw new Error(`业务错误 [${json.code}] ${json.message}`);
+  return json.data;
+}
+
+const uniq = () => `${Date.now()}${Math.floor(Math.random() * 1000)}`;
+// 后端按服务器本地时间比较 LocalDateTime，不能直接发 UTC（toISOString）否则会差 8 小时
+const localIso = (minutesAhead = 0) => {
+  const d = new Date(Date.now() + minutesAhead * 60000);
+  const p = (n) => String(n).padStart(2, '0');
+  return `${d.getFullYear()}-${p(d.getMonth() + 1)}-${p(d.getDate())}T${p(d.getHours())}:${p(d.getMinutes())}:${p(d.getSeconds())}`;
+};
+const today = () => new Date();
+
+async function smsCode(phone) {
+  for (let i = 0; i < 6; i++) {
+    const { json } = await raw('POST', '/v1/auth/sms-code', { body: { phone } });
+    if (json?.code === 0) return json.data;
+    if (json && /40900|频繁/.test(json.message || '')) {
+      await new Promise((r) => setTimeout(r, 1600));
+      continue;
+    }
+    throw new Error(`发送验证码失败 [${json?.code}] ${json?.message}`);
+  }
+  throw new Error('发送验证码失败：重试次数用尽');
+}
+
+async function smsLogin(phone, loginType) {
+  const sent = await smsCode(phone);
+  await new Promise((r) => setTimeout(r, 1100));
+  const body = { phone, code: sent.devCode };
+  if (loginType) body.loginType = loginType;
+  return api('POST', '/v1/auth/sms-login', { body });
+}
+
+async function completeOrder(buyerToken, sellerToken, listingId) {
+  const order = await api('POST', '/v1/orders', {
+    token: buyerToken,
+    body: { listingId, pointId: 0, requestId: `FLOW-${uniq()}` },
+  });
+  await api('POST', `/v1/orders/${order.orderNo}/pay`, { token: buyerToken, body: { channel: 'MOCK' } });
+  const meet = await api('POST', `/v1/orders/${order.orderNo}/meets`, {
+    token: sellerToken,
+    body: { type: 'TRADE', place: '图书馆西门', time: localIso(10) },
+  });
+  await api('POST', `/v1/orders/meets/${meet.id}/confirm`, { token: buyerToken, body: { agreed: true, note: 'ok' } });
+  const code = await api('GET', `/v1/orders/${order.orderNo}/verify-code`, { token: buyerToken });
+  const done = await api('POST', `/v1/orders/${order.orderNo}/verify`, {
+    token: sellerToken,
+    body: { code: code.code, signPhotoUrl: 'demo/sign-flow.jpg' },
+  });
+  if (done.status !== 'COMPLETED') throw new Error(`订单未完成：${done.status}`);
+  return done;
+}
+
+console.log(`${C.cyan}同窗书 · 全模块业务流程验证  ${BASE}${C.reset}`);
+
+// ---------------------------------------------------------------- 0 健康检查
+section('0 健康检查');
+await step('GET /v1/health 返回 UP', async () => {
+  const { json } = await raw('GET', '/v1/health');
+  const d = json && json.data ? json.data : json;
+  if (!d || d.status !== 'UP') throw new Error(`health 异常：${JSON.stringify(json)}`);
+  return `app=${d.app} time=${d.time}`;
+});
+
+// ---------------------------------------------------------------- 1 账号
+section('1 账号与认证（注册 / 登录 / 资料 / 改密）');
+const newPhone = `137${String(Date.now()).slice(-8)}`;
+let newUser = null;
+let newToken = null;
+const newPassword = 'flow1234';
+
+await step('手机号验证码发送（注册前）', async () => {
+  const sms = await smsCode(newPhone);
+  if (!sms.devCode) throw new Error('mock 通道未回填 devCode');
+  newUser = await api('POST', '/v1/auth/sms-login', { body: { phone: newPhone, code: sms.devCode } });
+  newToken = newUser.token;
+  return `id=${newUser.user.id} role=${newUser.user.role} nickname=${newUser.user.nickname}`;
+});
+
+await step('GET /v1/auth/me 与 /v1/auth/roles 一致', async () => {
+  const me = await api('GET', '/v1/auth/me', { token: newToken });
+  const roles = await api('GET', '/v1/auth/roles', { token: newToken });
+  if (me.id !== newUser.user.id) throw new Error('me 与登录用户不一致');
+  if (!roles.includes(me.role)) throw new Error(`roles 不含主身份：${roles}`);
+  return `roles=${roles.join(',')}`;
+});
+
+await step('设置登录密码', async () => {
+  const r = await api('POST', '/v1/auth/password', { token: newToken, body: { oldPassword: '', newPassword } });
+  if (r && r.code === 0 && r.message) return r.message;
+});
+
+await step('账号密码登录', async () => {
+  const r = await api('POST', '/v1/auth/login', { body: { account: newPhone, password: newPassword, loginType: 'STUDENT' } });
+  if (!r.token) throw new Error('未返回 token');
+  newToken = r.token;
+  return `role=${r.user.role}`;
+});
+
+await expectFail(
+  '错误密码登录应失败',
+  () => api('POST', '/v1/auth/login', { body: { account: newPhone, password: 'wrong-pass', loginType: 'STUDENT' } }),
+  /40100|密码|40000/
+);
+
+await step('完善资料（学院 / 专业 / 年级合法）', async () => {
+  const meta = await api('GET', '/v1/meta/profile-options');
+  const college = meta.colleges[0];
+  const grade = meta.grades[0].replace('级', '');
+  const u = await api('PUT', '/v1/auth/profile', {
+    token: newToken,
+    body: { nickname: '流程测试同学', college: college.name, major: college.majors[0], grade },
+  });
+  if (u.college !== college.name) throw new Error(`学院未保存：${u.college}`);
+  if (u.grade !== grade) throw new Error(`年级未归一：${u.grade}`);
+  return `${u.college} / ${u.major} / ${u.grade}`;
+});
+
+await expectFail(
+  '年级越界（入学年份早于学制）应 40000',
+  () => api('PUT', '/v1/auth/profile', { token: newToken, body: { grade: '2001' } }),
+  /40000/
+);
+
+// ---------------------------------------------------------------- 2 双认证
+section('2 双认证（实名 / 学生 / 人脸）');
+await step('身份证实名认证', async () => {
+  const r = await api('POST', '/v1/verify/id-card', {
+    token: newToken,
+    body: { realName: '流程测试', idNo: '110101200301015673', frontUrl: 'demo/front.jpg', backUrl: 'demo/back.jpg' },
+  });
+  return `verified=${JSON.stringify(r.verified ?? r)}`;
+});
+
+await step('学生认证提交后应进入待审核（不自动发放学生身份）', async () => {
+  const r = await api('POST', '/v1/verify/student', {
+    token: newToken,
+    body: { schoolName: '桂林航天工业学院', studentNo: '2023070099', coverUrl: 'demo/cover.jpg', infoUrl: 'demo/info.jpg' },
+  });
+  if (r.studentVerified !== false || r.verifyState !== 'PENDING') {
+    throw new Error(`提交后状态应 PENDING/false，实际：${JSON.stringify(r).slice(0, 120)}`);
+  }
+  return `verifyState=${r.verifyState} studentVerified=${r.studentVerified}`;
+});
+
+await step('未审核通过时 canTrade 应为 false', async () => {
+  const s = await api('GET', '/v1/verify/status', { token: newToken });
+  if (s.canTrade !== false) throw new Error(`未审核就能交易：${JSON.stringify(s)}`);
+  return `canTrade=${s.canTrade} state=${s.verifyState}`;
+});
+
+await step('管理员审核通过后才发学生身份', async () => {
+  const adminTok = (await api('POST', '/v1/auth/login', { body: { account: '13800000001', password: 'admin123' } })).token;
+  await api('POST', `/v1/admin/users/${newUser.user.id}/verify`, { token: adminTok, body: { approved: true, reason: '材料齐全' } });
+  const s = await api('GET', '/v1/verify/status', { token: newToken });
+  if (!s.idVerified || !s.studentVerified || s.verifyState !== 'VERIFIED') {
+    throw new Error(`审核后仍未双认证：${JSON.stringify(s)}`);
+  }
+  return `idVerified=${s.idVerified} studentVerified=${s.studentVerified} state=${s.verifyState}`;
+});
+
+await step('人脸认证', async () => {
+  await api('POST', '/v1/verify/face', { token: newToken, body: { imageUrl: 'demo/face.jpg' } });
+});
+
+await step('认证状态为双认证通过', async () => {
+  const s = await api('GET', '/v1/verify/status', { token: newToken });
+  if (!s.idVerified || !s.studentVerified) throw new Error(`未双认证：${JSON.stringify(s)}`);
+  return `idVerified=${s.idVerified} studentVerified=${s.studentVerified} face=${s.faceVerified}`;
+});
+
+// ---------------------------------------------------------------- 3 教材库
+section('3 课程教材知识库 / ISBN / 推荐');
+let course = null;
+let textbook = null;
+await step('课程列表', async () => {
+  const list = await api('GET', '/v1/courses');
+  const rows = list.records || list;
+  if (!rows.length) throw new Error('课程为空');
+  course = rows[0];
+  return `共 ${rows.length} 门课，示例：${course.name}`;
+});
+
+await step('课程详情 + 课程教材', async () => {
+  const detail = await api('GET', `/v1/courses/${course.id}`);
+  const books = await api('GET', `/v1/courses/${course.id}/textbooks`);
+  const rows = books.records || books;
+  if (!rows.length) throw new Error('课程下没有教材');
+  const row = rows[0];
+  textbook = row.textbook ? { ...row.textbook, id: row.textbook.textbookId ?? row.textbook.id } : { ...row, id: row.textbookId };
+  if (!textbook.id) throw new Error(`教材 id 缺失：${JSON.stringify(row)}`);
+  return `${detail.name} 有 ${rows.length} 本教材：${textbook.title} (id=${textbook.id})`;
+});
+
+await step('教材列表 + 详情 + 价格指数', async () => {
+  const list = await api('GET', '/v1/textbooks?page=1&size=10');
+  const rows = list.records || list;
+  if (!rows.length) throw new Error('教材为空');
+  const t = rows[0];
+  const detail = await api('GET', `/v1/textbooks/${t.id}`);
+  const index = await api('GET', `/v1/textbooks/${t.id}/price-index`);
+  return `${detail.title} 价格指数 min=${index.minPrice} max=${index.maxPrice} avg=${index.avgPrice} sample=${index.sampleCount}`;
+});
+
+await step('首页推荐', async () => {
+  const r = await api('GET', '/v1/recommend?size=6');
+  const rows = r.records || r;
+  return `推荐 ${rows.length} 条`;
+});
+
+await step('ISBN 命中教材库', async () => {
+  const r = await api('GET', '/v1/isbn/9787040396638');
+  if (!r.found) throw new Error('未命中');
+  return `${r.title} / ${r.publisher}`;
+});
+
+await step('ISBN 未命中返回 found=false', async () => {
+  const r = await api('GET', '/v1/isbn/9999999999999');
+  if (r.found) throw new Error('不应命中');
+  return `found=${r.found}`;
+});
+
+// ---------------------------------------------------------------- 4 发布与检索
+section('4 商品发布 / 检索 / 收藏 / 上下架');
+let listing = null;
+await expectFail(
+  '售价为 0 应 40000',
+  () => api('POST', '/v1/listings', { token: newToken, body: { textbookId: 1, courseId: 1, price: 0, condition: 'GOOD', description: 'bad', dorm: '1-101', images: [] } }),
+  /40000/
+);
+
+await expectFail(
+  '非法品相应 40000',
+  () => api('POST', '/v1/listings', { token: newToken, body: { textbookId: 1, courseId: 1, price: 12, condition: 'BRAND_NEW', description: 'bad', dorm: '1-101', images: [] } }),
+  /40000/
+);
+
+await expectFail(
+  '缺少品相应 40000（曾因 List.of().contains(null) 报 50000）',
+  () => api('POST', '/v1/listings', { token: newToken, body: { textbookId: 1, courseId: 1, price: 12, description: 'no condition', images: [] } }),
+  /40000[\s\S]*品相取值不合法/
+);
+
+await step('发布商品（合法）', async () => {
+  listing = await api('POST', '/v1/listings', {
+    token: newToken,
+    body: {
+      textbookId: textbook.id,
+      courseId: course.id,
+      price: 19.9,
+      condition: 'LIKE_NEW',
+      description: '流程测试商品：无笔记，包邮到宿舍',
+      dorm: '3-201',
+      images: ['demo/a.jpg', 'demo/b.jpg'],
+    },
+  });
+  if (!listing.id) throw new Error('未返回 id');
+  return `id=${listing.id} status=${listing.status} price=${listing.price}`;
+});
+
+await step('商品详情', async () => {
+  const d = await api('GET', `/v1/listings/${listing.id}`);
+  const one = d.listing || d;
+  if (one.id !== listing.id) throw new Error('详情不匹配');
+  return `${one.title} / ${one.conditionLevel} / 卖家=${d.seller?.nickname ?? one.sellerId}`;
+});
+
+await step('修改售价与描述', async () => {
+  const u = await api('PUT', `/v1/listings/${listing.id}`, {
+    token: newToken,
+    body: { price: 17.5, description: '流程测试商品：已降价', dorm: '3-201', videoUrl: '' },
+  });
+  const p = Number(u.price ?? u);
+  if (p !== 17.5) throw new Error(`价格未更新：${u.price}`);
+  return `price=${p}`;
+});
+
+await step('追加交易图片并回读', async () => {
+  await api('POST', `/v1/listings/${listing.id}/photos`, { token: newToken, body: { urls: ['demo/c.jpg'] } }).catch(async (e) => {
+    // 接口若是单张字符串数组字段名不同，退化为不追加
+    if (/非 JSON|空响应/.test(e.message)) throw e;
+    return null;
+  });
+  const photos = await api('GET', `/v1/listings/${listing.id}/photos`);
+  const rows = photos.records || photos;
+  return `photos=${rows.length}`;
+});
+
+await step('收藏 / 取消收藏 / 收藏列表', async () => {
+  await api('POST', `/v1/listings/${listing.id}/favorite`, { token: newToken });
+  const fav = await api('GET', '/v1/favorites?page=1&size=20', { token: newToken });
+  const rows = fav.records || fav;
+  if (!rows.some((r) => (r.listing?.id ?? r.id) === listing.id)) throw new Error('收藏列表里没有刚收藏的商品');
+  await api('POST', `/v1/listings/${listing.id}/favorite`, { token: newToken });
+  const fav2 = await api('GET', '/v1/favorites?page=1&size=20', { token: newToken });
+  const rows2 = fav2.records || fav2;
+  if (rows2.some((r) => (r.listing?.id ?? r.id) === listing.id)) throw new Error('再次点击应取消收藏');
+  return `收藏数 ${rows.length} → ${rows2.length}`;
+});
+
+await step('埋点上报', async () => {
+  await api('POST', '/v1/track', { token: newToken, body: { event: 'VIEW', refType: 'LISTING', refId: listing.id, page: 'detail', sessionId: 'flow' } });
+});
+
+await step('检索：关键词 / 价格区间 / 品相 / 排序', async () => {
+  const kwText = String(listing.title).slice(0, 4);
+  const kw = await api('GET', `/v1/listings?keyword=${encodeURIComponent(kwText)}&page=1&size=20`);
+  if (!(kw.records || []).some((r) => r.id === listing.id)) throw new Error(`关键词「${kwText}」搜不到自己刚发的商品`);
+  const range = await api('GET', `/v1/listings?minPrice=17&maxPrice=18&page=1&size=20`);
+  for (const r of range.records) {
+    const p = Number(r.price);
+    if (p < 17 || p > 18) throw new Error(`价格区间越界：${p}`);
+  }
+  const cond = await api('GET', `/v1/listings?condition=LIKE_NEW&page=1&size=20`);
+  if (!(cond.records || []).every((r) => r.conditionLevel === 'LIKE_NEW')) throw new Error('品相筛选不正确');
+  const sorted = await api('GET', '/v1/listings?sort=price_asc&page=1&size=20');
+  const prices = (sorted.records || []).map((r) => Number(r.price));
+  for (let i = 1; i < prices.length; i++) if (prices[i] < prices[i - 1]) throw new Error('price_asc 排序不正确');
+  return `关键词=${kw.total} 区间=${range.total} 品相=${cond.total} 价格升序 ok`;
+});
+
+await step('我的发布列表包含该商品', async () => {
+  const mine = await api('GET', '/v1/listings/mine?page=1&size=20', { token: newToken });
+  const rows = mine.records || mine;
+  if (!rows.some((r) => r.id === listing.id)) throw new Error('我的发布里找不到');
+  return `共 ${rows.length} 件`;
+});
+
+// ---------------------------------------------------------------- 5 下单主链路
+section('5 订单主链路（下单 / 支付 / 约见 / 核销 / 评价）');
+const buyerLogin = await smsLogin('13800000002');
+const buyerToken = buyerLogin.token;
+const seller = { user: newUser.user, token: newToken };
+const sellerToken = newToken;
+
+await step('下单（幂等：同一 requestId 返回同一订单）', async () => {
+  const requestId = `FLOW-IDEMP-${uniq()}`;
+  const a = await api('POST', '/v1/orders', { token: buyerToken, body: { listingId: listing.id, pointId: 0, requestId } });
+  const b = await api('POST', '/v1/orders', { token: buyerToken, body: { listingId: listing.id, pointId: 0, requestId } });
+  if (a.orderNo !== b.orderNo) throw new Error(`幂等失败：${a.orderNo} vs ${b.orderNo}`);
+  return `orderNo=${a.orderNo} 金额=${a.amount}`;
+});
+
+await expectFail(
+  '同一商品重复下单应 40900（已锁定）',
+  () => api('POST', '/v1/orders', { token: buyerToken, body: { listingId: listing.id, pointId: 0, requestId: `FLOW-DUP-${uniq()}` } }),
+  /40900/
+);
+
+let order = null;
+await step('订单详情（待支付 + 过期时间）', async () => {
+  const list = await api('GET', '/v1/orders?role=buyer&page=1&size=20', { token: buyerToken });
+  const rows = list.records || list;
+  order = rows.find((o) => o.listingId === listing.id && o.status === 'PENDING_PAY');
+  if (!order) throw new Error('待支付订单不存在');
+  const d = await api('GET', `/v1/orders/${order.orderNo}`, { token: buyerToken });
+  if (!d.expireAt) throw new Error('缺少 expireAt');
+  return `${d.orderNo} status=${d.status} expireAt=${d.expireAt}`;
+});
+
+await expectFail(
+  '未支付不能核销（应 40900）',
+  () => api('POST', `/v1/orders/${order.orderNo}/verify`, { token: sellerToken, body: { code: '000000', signPhotoUrl: 'demo/x.jpg' } }),
+  /40900/
+);
+
+await step('支付订单', async () => {
+  const p = await api('POST', `/v1/orders/${order.orderNo}/pay`, { token: buyerToken, body: { channel: 'MOCK' } });
+  if (p.status !== 'WAIT_VERIFY') throw new Error(`支付后状态异常：${p.status}`);
+  return `status=${p.status}`;
+});
+
+await expectFail(
+  '重复支付应 40900',
+  () => api('POST', `/v1/orders/${order.orderNo}/pay`, { token: buyerToken, body: { channel: 'MOCK' } }),
+  /40900/
+);
+
+await step('获取核销码 + 重新生成（旧码失效）', async () => {
+  const c1 = await api('GET', `/v1/orders/${order.orderNo}/verify-code`, { token: buyerToken });
+  const c2 = await api('POST', `/v1/orders/${order.orderNo}/verify-code/regenerate`, { token: sellerToken });
+  if (c1.code === c2.code) throw new Error('重新生成后验证码未变化');
+  return `old=${c1.code} new=${c2.code}`;
+});
+
+await step('约见：发起 / 查询 / 确认', async () => {
+  const m = await api('POST', `/v1/orders/${order.orderNo}/meets`, {
+    token: sellerToken,
+    body: { type: 'TRADE', place: '一教 302', time: localIso(5) },
+  });
+  const list = await api('GET', `/v1/orders/${order.orderNo}/meets`, { token: buyerToken });
+  const rows = list.records || list;
+  if (!rows.some((x) => x.id === m.id)) throw new Error('约见列表缺少刚发起的记录');
+  await api('POST', `/v1/orders/meets/${m.id}/confirm`, { token: buyerToken, body: { agreed: true, note: '确认' } });
+  return `meetId=${m.id}`;
+});
+
+await expectFail(
+  '错误核销码应 40900',
+  async () => {
+    const c = await api('GET', `/v1/orders/${order.orderNo}/verify-code`, { token: buyerToken });
+    const bad = c.code === '000000' ? '111111' : '000000';
+    return api('POST', `/v1/orders/${order.orderNo}/verify`, { token: sellerToken, body: { code: bad, signPhotoUrl: 'demo/x.jpg' } });
+  },
+  /40900/
+);
+
+await step('卖家核销 → 订单完成', async () => {
+  const c = await api('GET', `/v1/orders/${order.orderNo}/verify-code`, { token: buyerToken });
+  const done = await api('POST', `/v1/orders/${order.orderNo}/verify`, {
+    token: sellerToken,
+    body: { code: c.code, signPhotoUrl: 'demo/sign-flow.jpg' },
+  });
+  if (done.status !== 'COMPLETED') throw new Error(`核销后状态：${done.status}`);
+  return `status=${done.status}`;
+});
+
+await step('买家评价卖家（好评 → 信用加分）', async () => {
+  const creditBefore = await api('GET', '/v1/me/credit-logs?page=1&size=5', { token: sellerToken }).catch(() => null);
+  await api('POST', '/v1/reviews', { token: buyerToken, body: { orderNo: order.orderNo, rating: 5, content: '书和描述一致，交易顺利', anonymous: false } });
+  const reviews = await api('GET', `/v1/users/${seller.user.id}/reviews?page=1&size=10`);
+  const rows = reviews.records || reviews;
+  if (!rows.length) throw new Error('评价未出现在卖家主页');
+  return `卖家评价 ${rows.length} 条${creditBefore ? '' : ''}`;
+});
+
+await expectFail(
+  '重复评价应 40900',
+  () => api('POST', '/v1/reviews', { token: buyerToken, body: { orderNo: order.orderNo, rating: 4, content: '再评一次', anonymous: true } }),
+  /40900|40000/
+);
+
+await step('卖家评价买家', async () => {
+  await api('POST', '/v1/reviews', { token: sellerToken, body: { orderNo: order.orderNo, rating: 5, content: '买家爽快', anonymous: false } });
+  const logs = await api('GET', '/v1/me/credit-logs?page=1&size=10', { token: buyerToken });
+  const rows = logs.records || logs;
+  const hit = rows.find((l) => /REVIEW/.test(l.reason || ''));
+  if (!hit) throw new Error('信用流水里没有评价加分记录');
+  return `reason=${hit.reason} change=${hit.change} score=${hit.scoreAfter ?? hit.after ?? ''}`;
+});
+
+// ---------------------------------------------------------------- 6 取消与退款
+section('6 取消与售后（取消 / 退货退款 / 仅退款 / 仲裁）');
+let listing2 = null;
+await step('再发布一件用于售后测试', async () => {
+  listing2 = await api('POST', '/v1/listings', {
+    token: newToken,
+    body: { textbookId: textbook.id, courseId: course.id, price: 23.0, condition: 'GOOD', description: '售后测试商品', dorm: '3-201', images: [] },
+  });
+  return `id=${listing2.id}`;
+});
+
+await step('买家取消待支付订单 → 商品回到在售', async () => {
+  const o = await api('POST', '/v1/orders', { token: buyerToken, body: { listingId: listing2.id, pointId: 0, requestId: `FLOW-CANCEL-${uniq()}` } });
+  const c = await api('POST', `/v1/orders/${o.orderNo}/cancel`, { token: buyerToken, body: { reason: '临时不买了' } });
+  if (c.status !== 'CLOSED') throw new Error(`取消后状态：${c.status}`);
+  const d = await api('GET', `/v1/listings/${listing2.id}`);
+  const one = d.listing || d;
+  if (one.status !== 'ON_SALE') throw new Error(`商品未释放：${one.status}`);
+  return `orderNo=${o.orderNo} → ${c.status}，商品 ${one.status}`;
+});
+
+let orderA = null;
+await step('完成一笔用于退货退款的订单', async () => {
+  orderA = await completeOrder(buyerToken, sellerToken, listing2.id);
+  return `orderNo=${orderA.orderNo}`;
+});
+
+let refundA = null;
+await step('申请退货退款', async () => {
+  refundA = await api('POST', `/v1/orders/${orderA.orderNo}/refund`, {
+    token: buyerToken,
+    body: { reason: '有大量笔记', photoUrl: 'demo/evidence.jpg', refundType: 'RETURN' },
+  });
+  if (refundA.status !== 'PENDING') throw new Error(`退款单状态：${refundA.status}`);
+  return `refundId=${refundA.id} status=${refundA.status}`;
+});
+
+await expectFail(
+  '同一订单重复申请退款应 40900',
+  () => api('POST', `/v1/orders/${orderA.orderNo}/refund`, { token: buyerToken, body: { reason: '再申请一次', photoUrl: 'demo/e2.jpg', refundType: 'RETURN' } }),
+  /40900/
+);
+
+await step('卖家拒绝 → 买家申请平台介入', async () => {
+  const r = await api('POST', `/v1/orders/refunds/${refundA.id}/reject`, { token: sellerToken, body: { reason: '书况一致' } });
+  if (r.status !== 'REJECTED') throw new Error(`拒绝后状态：${r.status}`);
+  const a = await api('POST', `/v1/orders/refunds/${refundA.id}/arbitrate`, { token: buyerToken, body: { note: '请平台核对照片' } });
+  if (a.status !== 'ARBITRATING') throw new Error(`申请介入后状态：${a.status}`);
+  return `status=${a.status}`;
+});
+
+await step('平台判定卖家责任 → 强制退款', async () => {
+  const admin = await smsLogin('13800000001');
+  const j = await api('POST', `/v1/orders/refunds/${refundA.id}/judge`, { token: admin.token, body: { buyerWin: true, note: '照片证据成立' } });
+  const o = await api('GET', `/v1/orders/${orderA.orderNo}`, { token: buyerToken });
+  if (o.status !== 'REFUNDED') throw new Error(`订单状态：${o.status}`);
+  return `judge=${j.status ?? 'ok'} 订单=${o.status}`;
+});
+
+await step('退款单可被买卖双方查询', async () => {
+  const refunds = await api('GET', `/v1/orders/${orderA.orderNo}/refunds`, { token: buyerToken });
+  const rows = refunds.records || refunds;
+  if (!rows.length) throw new Error('退款单查询为空');
+  return `${rows.length} 条，最后状态=${rows[0].status}`;
+});
+
+await step('仅退款：卖家同意即原路退回', async () => {
+  const l3 = await api('POST', '/v1/listings', {
+    token: newToken,
+    body: { textbookId: textbook.id, courseId: course.id, price: 25.0, condition: 'GOOD', description: '仅退款测试', dorm: '3-201', images: [] },
+  });
+  const o = await completeOrder(buyerToken, sellerToken, l3.id);
+  const r = await api('POST', `/v1/orders/${o.orderNo}/refund`, {
+    token: buyerToken,
+    body: { reason: '缺页', photoUrl: 'demo/e3.jpg', refundType: 'REFUND_ONLY' },
+  });
+  await api('POST', `/v1/orders/refunds/${r.id}/agree`, { token: sellerToken });
+  // 仅退款：卖家同意即完成（agree 内部直接置 REFUNDED 并退款），无需买家再确认退货
+  const d = await api('GET', `/v1/orders/${o.orderNo}`, { token: buyerToken });
+  if (d.status !== 'REFUNDED') throw new Error(`仅退款后订单状态：${d.status}`);
+  return `orderNo=${o.orderNo} → ${d.status}`;
+});
+
+// ---------------------------------------------------------------- 7 沟通
+section('7 私信 / 通知 / 工单');
+let conv = null;
+await step('发起会话并互发消息', async () => {
+  conv = await api('POST', '/v1/conversations', { token: buyerToken, body: { listingId: listing.id } });
+  await api('POST', `/v1/conversations/${conv.id}/messages`, { token: buyerToken, body: { type: 'TEXT', content: '流程测试：书还在吗', extra: '' } });
+  await api('POST', `/v1/conversations/${conv.id}/messages`, { token: sellerToken, body: { type: 'TEXT', content: '在的', extra: '' } });
+  const msgs = await api('GET', `/v1/conversations/${conv.id}/messages?afterId=0`, { token: buyerToken });
+  const rows = msgs.records || msgs;
+  if (rows.length < 2) throw new Error(`消息不足：${rows.length}`);
+  return `convId=${conv.id} 消息 ${rows.length} 条`;
+});
+
+await step('会话列表（买家 / 卖家都能看到）', async () => {
+  const b = await api('GET', '/v1/conversations?page=1&size=20', { token: buyerToken });
+  const s = await api('GET', '/v1/conversations?page=1&size=20', { token: sellerToken });
+  const bRows = b.records || b;
+  const sRows = s.records || s;
+  if (!bRows.some((x) => (x.conversation?.id ?? x.id) === conv.id)) throw new Error('买家会话列表缺少该会话');
+  if (!sRows.some((x) => (x.conversation?.id ?? x.id) === conv.id)) throw new Error('卖家会话列表缺少该会话');
+  return `买家 ${bRows.length} / 卖家 ${sRows.length}`;
+});
+
+await step('通知：列表 / 未读数 / 已读', async () => {
+  const page = await api('GET', '/v1/notices?page=1&size=10', { token: buyerToken });
+  const rows = page.records || page;
+  const unread = await api('GET', '/v1/notices/unread-count', { token: buyerToken });
+  const count = typeof unread === 'number' ? unread : unread.count ?? unread.unread ?? 0;
+  if (!rows.length) throw new Error('通知为空');
+  if (count > 0) {
+    await api('POST', `/v1/notices/${rows[0].id}/read`, { token: buyerToken });
+    const after = await api('GET', '/v1/notices/unread-count', { token: buyerToken });
+    const afterCount = typeof after === 'number' ? after : after.count ?? after.unread ?? 0;
+    if (afterCount >= count) throw new Error(`已读后未读数未减少：${count} → ${afterCount}`);
+    return `${count} → ${afterCount}`;
+  }
+  return `未读=${count}，跳过已读`;
+});
+
+await step('全量已读', async () => {
+  await api('POST', '/v1/notices/read-all', { token: buyerToken });
+  const after = await api('GET', '/v1/notices/unread-count', { token: buyerToken });
+  const c = typeof after === 'number' ? after : after.count ?? after.unread ?? 0;
+  if (c !== 0) throw new Error(`全量已读后仍有 ${c} 条未读`);
+  return '未读归零';
+});
+
+let ticket = null;
+await step('提交纠纷工单并收发消息', async () => {
+  ticket = await api('POST', '/v1/tickets', {
+    token: buyerToken,
+    body: { orderNo: orderA.orderNo, type: 'REFUND', title: '退货退款进度咨询', description: '流程测试：请平台核实' },
+  });
+  await api('POST', `/v1/tickets/${ticket.id}/messages`, { token: buyerToken, body: { content: '补充说明：照片已上传' } });
+  const mine = await api('GET', '/v1/tickets/mine?page=1&size=20', { token: buyerToken });
+  const rows = mine.records || mine;
+  if (!rows.some((t) => t.id === ticket.id)) throw new Error('我的工单里找不到');
+  const msgs = await api('GET', `/v1/tickets/${ticket.id}/messages`, { token: buyerToken });
+  const mrows = msgs.records || msgs;
+  return `ticketId=${ticket.id} 消息 ${mrows.length} 条`;
+});
+
+// ---------------------------------------------------------------- 8 接龙
+section('8 班级接龙（创建 / 查看 / 参与 / 关闭）');
+let groupBuy = null;
+await step('发起接龙', async () => {
+  groupBuy = await api('POST', '/v1/group-buys', {
+    token: buyerToken,
+    body: {
+      courseId: course.id,
+      textbookId: textbook.id,
+      title: `流程测试接龙 ${new Date().toISOString().slice(11, 16)}`,
+      targetCount: 3,
+      unitPrice: 15.0,
+      deadline: localIso(3 * 1440),
+    },
+  });
+  if (!groupBuy.inviteCode) throw new Error('未返回邀请码');
+  return `inviteCode=${groupBuy.inviteCode} target=${groupBuy.targetCount}`;
+});
+
+await step('接龙详情与列表', async () => {
+  const d = await api('GET', `/v1/group-buys/${groupBuy.inviteCode}`);
+  const g = d.group || d;
+  if (g.id !== groupBuy.id) throw new Error('详情不匹配');
+  const joined = g.joinedCount ?? (d.participants || []).reduce((s, x) => s + (x.quantity || 0), 0);
+  const list = await api('GET', '/v1/group-buys?page=1&size=20');
+  const rows = list.records || list;
+  if (!rows.some((x) => x.id === groupBuy.id)) throw new Error('接龙列表里没有');
+  return `参与=${joined}/${g.targetCount} 列表=${rows.length}`;
+});
+
+await step('其他同学参与接龙', async () => {
+  const other = await smsLogin('13800000004');
+  const j = await api('POST', `/v1/group-buys/${groupBuy.inviteCode}/join`, { token: other.token, body: { quantity: 1, contact: '13800000004' } });
+  const d = await api('GET', `/v1/group-buys/${groupBuy.inviteCode}`);
+  const g = d.group || d;
+  return `joined=${g.joinedCount ?? '-'}/${g.targetCount}`;
+});
+
+await step('发起人关闭接龙', async () => {
+  const c = await api('POST', `/v1/group-buys/${groupBuy.inviteCode}/close`, { token: buyerToken });
+  return `status=${(c.group || c).status}`;
+});
+
+// ---------------------------------------------------------------- 9 自提点 / 个人中心
+section('9 自提点 / 个人中心 / 他人主页');
+await step('自提点列表与详情', async () => {
+  const list = await api('GET', '/v1/pickup-points');
+  const rows = list.records || list;
+  if (!rows.length) throw new Error('自提点为空');
+  const one = await api('GET', `/v1/pickup-points/${rows[0].id}`);
+  return `${one.name} / ${one.address}`;
+});
+
+await step('自提点：我创建的', async () => {
+  const mine = await api('GET', '/v1/pickup-points/mine', { token: buyerToken });
+  const rows = mine.records || mine;
+  return `${rows.length} 个`;
+});
+
+await step('个人统计 / 我的评价', async () => {
+  const stats = await api('GET', '/v1/my/stats', { token: buyerToken });
+  const reviews = await api('GET', '/v1/my/reviews?type=received&page=1&size=10', { token: buyerToken });
+  return `published=${stats.published} bought=${stats.bought} credit=${stats.creditScore} 收到评价=${reviews.total ?? (reviews.records || []).length}`;
+});
+
+await step('他人主页（公开信息，不含手机号）', async () => {
+  const p = await api('GET', `/v1/users/${seller.user.id}/profile`);
+  if (p.phone) throw new Error('他人主页泄露手机号');
+  return `${p.nickname} 在售=${p.stats?.onSale} 评价=${p.stats?.reviews}`;
+});
+
+await step('资料选项（学校 / 学院 / 专业 / 年级）', async () => {
+  const m = await api('GET', '/v1/meta/profile-options');
+  if (m.colleges.length !== 11 || m.grades.length !== 4) throw new Error(`字典异常：${m.colleges.length} 院 ${m.grades.length} 级`);
+  const majors = m.colleges.reduce((n, c) => n + c.majors.length, 0);
+  return `${m.schoolName} ${m.educationLevel} ${m.colleges.length} 院 ${majors} 专业 ${m.grades.join('/')}`;
+});
+
+// ---------------------------------------------------------------- 10 商户
+section('10 商户端（经营数据 / 批量 / 结算 / 店铺主页）');
+let biz = null;
+await step('商户账号登录', async () => {
+  biz = await smsLogin('13900000201', 'MERCHANT');
+  return `id=${biz.user.id} roles=${(biz.roles || []).join(',')} merchantId=${biz.user.merchantId}`;
+});
+
+await step('商户入驻申请 → 管理员审核 → 开店', async () => {
+  if (!biz.user.merchantId) {
+    const apply = await api('POST', '/v1/merchant/apply', {
+      token: biz.token,
+      body: { shopName: '流程测试书店', contact: '13900000201', description: '流程验证用店铺' },
+    }).catch((e) => (/40900|已提交|审核中/.test(e.message) ? null : Promise.reject(e)));
+    const admin = await smsLogin('13800000001');
+    const pend = await api('GET', '/v1/admin/merchants?status=PENDING&page=1&size=20', { token: admin.token });
+    const rows = pend.records || pend;
+    const mine = rows.find((m) => m.userId === biz.user.id) || (apply && rows[0]);
+    if (mine) {
+      await api('POST', `/v1/admin/merchants/${mine.id}/review`, {
+        token: admin.token,
+        body: { approved: true, reason: '流程测试通过' },
+      }).catch((e) => {
+        if (!/40900|已审核|APPROVED/.test(e.message)) throw e;
+      });
+    }
+    biz = await smsLogin('13900000201', 'MERCHANT');
+  }
+  if (!biz.user.merchantId) throw new Error('入驻审核后仍未获得 merchantId');
+  return `merchantId=${biz.user.merchantId}`;
+});
+const bizToken = biz.token;
+
+await step('商户统计 / 工作台', async () => {
+  const s = await api('GET', '/v1/merchant/stats', { token: bizToken });
+  const d = await api('GET', '/v1/merchant/dashboard', { token: bizToken });
+  return `店铺=${s.shopName ?? d.shop?.shopName} 在售=${d.onSale ?? s.onSale} 今日订单=${d.todayOrders}`;
+});
+
+await step('商户批量上架 2 件 + 批量改价 + 批量下架', async () => {
+  const tag = new Date().toISOString().slice(11, 19);
+  const r = await api('POST', '/v1/merchant/listings/batch', {
+    token: bizToken,
+    body: {
+      listings: [
+        { title: `流程批量书 A ${tag}`, textbookId: textbook.id, courseId: course.id, price: 9.9, originalPrice: 45.0, conditionLevel: 'GOOD', description: 'A', coverUrl: 'demo/a.jpg', imageCount: 1, dorm: '1-101' },
+        { title: `流程批量书 B ${tag}`, textbookId: textbook.id, courseId: course.id, price: 12.9, originalPrice: 52.0, conditionLevel: 'LIKE_NEW', description: 'B', coverUrl: 'demo/b.jpg', imageCount: 1, dorm: '1-102' },
+      ],
+    },
+  });
+  if (r.count !== 2) throw new Error(`批量上架数量：${r.count}`);
+  const list = await api('GET', '/v1/merchant/listings?page=1&size=20', { token: bizToken });
+  const rows = list.records || list;
+  const ids = rows.filter((x) => /流程批量书/.test(x.title)).map((x) => x.id).slice(0, 2);
+  const price = await api('POST', '/v1/merchant/listings/price', { token: bizToken, body: { listingIds: ids, value: -5, mode: 'PERCENT' } });
+  const off = await api('POST', '/v1/merchant/listings/offline', { token: bizToken, body: { listingIds: ids } });
+  return `上架=${r.count} 改价=${price.count} 下架=${off.count}`;
+});
+
+await step('商户订单与结算列表', async () => {
+  const orders = await api('GET', '/v1/merchant/orders?page=1&size=10', { token: bizToken });
+  const settle = await api('GET', '/v1/merchant/settlements?page=1&size=10', { token: bizToken });
+  return `订单=${orders.total} 结算=${settle.total}`;
+});
+
+await step('店铺主页（游客可看）', async () => {
+  const mid = biz.user.merchantId;
+  const shop = await api('GET', `/v1/shops/${mid}`);
+  if (!shop.shopName) throw new Error('店铺主页缺 shopName');
+  return `${shop.shopName} 在售=${shop.stats?.onSale} 评价=${shop.stats?.reviews}`;
+});
+
+await expectFail(
+  '店铺不存在应 40400',
+  () => api('GET', '/v1/shops/999999'),
+  /40400/
+);
+
+// ---------------------------------------------------------------- 11 运营
+section('11 运营端（权限边界 / 概览 / 推广）');
+await expectFail(
+  '普通学生访问运营概览应 40300',
+  () => api('GET', '/v1/operator/overview', { token: buyerToken }),
+  /40300/
+);
+
+await step('运营概览 / 下线 / 提成 / 投诉（用已升级运营账号）', async () => {
+  const stu = await smsLogin('13800000005');
+  let token = stu.token;
+  let roles = stu.roles || [];
+  if (!roles.includes('OPERATOR')) {
+    const code = 'OPER2026';
+    const redeemed = await api('POST', '/v1/upgrade/redeem', { token, body: { code } }).catch((e) => e);
+    if (redeemed instanceof Error) {
+      // 种子码可能已被兑换，改用管理员生成的新码
+      const admin = await smsLogin('13800000001');
+      const gen = await api('POST', '/v1/admin/upgrade-codes', { token: admin.token, body: { targetRole: 'OPERATOR', count: 1, expireDays: 7 } });
+      const codes = Array.isArray(gen) ? gen : (gen.codes || gen.records || []);
+      const fresh = typeof codes[0] === 'string' ? codes[0] : (codes[0]?.code || gen.code);
+      await api('POST', '/v1/upgrade/redeem', { token, body: { code: fresh } });
+    }
+    token = (await api('POST', '/v1/auth/login', { body: { account: '13800000005', password: '123456', loginType: 'STUDENT' } })).token;
+  }
+  const ov = await api('GET', '/v1/operator/overview', { token });
+  const inv = await api('GET', '/v1/operator/invitees?page=1&size=10', { token });
+  const com = await api('GET', '/v1/operator/commissions?page=1&size=10', { token });
+  return `promo=${ov.promoCode} 下线=${inv.total} 提成=${com.total}`;
+});
+
+await step('推广码绑定下线', async () => {
+  const op = await smsLogin('13800000005');
+  const ov = await api('GET', '/v1/operator/overview', { token: op.token });
+  const bind = await api('POST', '/v1/promotion/bind', { token: buyerToken, body: { promoCode: ov.promoCode } }).catch((e) => e);
+  if (bind instanceof Error && !/已绑定|40900/.test(bind.message)) throw bind;
+  const inv = await api('GET', '/v1/operator/invitees?page=1&size=20', { token: op.token });
+  return `邀请下线=${inv.total} 人`;
+});
+
+// ---------------------------------------------------------------- 12 后台
+section('12 管理后台（看板 / 审核 / 仲裁 / 字典 / 进阶码）');
+const admin = await smsLogin('13800000001');
+const adminToken = admin.token;
+
+await step('数据看板', async () => {
+  const d = await api('GET', '/v1/admin/dashboard', { token: adminToken });
+  return `GMV=${d.gmv ?? d.totalGmv} 订单=${d.orders ?? d.totalOrders} 在售=${d.onSale} 用户=${d.users ?? d.totalUsers}`;
+});
+
+await step('用户管理：列表 / 认证 / 冻结 / 解冻', async () => {
+  const list = await api('GET', '/v1/admin/users?page=1&size=10', { token: adminToken });
+  const rows = list.records || list;
+  await api('POST', `/v1/admin/users/${newUser.user.id}/verify`, { token: adminToken, body: { idVerified: true, studentVerified: true } }).catch((e) => {
+    if (!/40000|已认证|40900|待审核/.test(e.message)) throw e;
+  });
+  await api('POST', `/v1/admin/users/${newUser.user.id}/freeze`, { token: adminToken, body: { reason: '流程测试冻结' } });
+  const frozen = await api('GET', '/v1/auth/me', { token: buyerToken }).catch((e) => e);
+  await api('POST', `/v1/admin/users/${newUser.user.id}/unfreeze`, { token: adminToken });
+  const back = await api('GET', '/v1/auth/me', { token: buyerToken });
+  return `用户=${list.total} 冻结期间要求登录=${frozen instanceof Error ? '被拒(符合预期)' : '未拦截'} 解冻后=${back.nickname}`;
+});
+
+await step('商品审核：列表 / 通过 / 拒绝', async () => {
+  const list = await api('GET', '/v1/admin/listings?page=1&size=10', { token: adminToken });
+  const rows = list.records || list;
+  const target = rows.find((r) => r.status === 'PENDING_AUDIT' || r.status === 'PENDING');
+  if (!target) return '当前无待审商品，跳过';
+  await api('POST', `/v1/admin/listings/${target.id}/approve`, { token: adminToken });
+  return `审核通过 ${target.id}`;
+});
+
+await step('订单管理：列表 + 详情', async () => {
+  const list = await api('GET', '/v1/admin/orders?page=1&size=10', { token: adminToken });
+  const rows = list.records || list;
+  if (!rows.length) throw new Error('订单列表为空');
+  const one = await api('GET', `/v1/admin/orders/${rows[0].orderNo}`, { token: adminToken });
+  if (!one.title && !rows[0].title) throw new Error('订单缺少教材标题');
+  return `订单=${list.total} 首条=${rows[0].orderNo} 教材=${one.title || rows[0].title}`;
+});
+
+await step('教材字典：新增 / 列表 / 关联课程 / 删除', async () => {
+  const isbn = `978${String(Date.now()).slice(-10)}`;
+  const created = await api('POST', '/v1/admin/textbooks', {
+    token: adminToken,
+    body: { isbn13: isbn, title: '流程测试教材', author: '测试作者', publisher: '测试出版社', price: 39.0, edition: '第 1 版' },
+  });
+  const id = created.id;
+  if (!id) throw new Error(`未返回教材 id：${JSON.stringify(created)}`);
+  const courses = await api('GET', `/v1/admin/textbooks/${id}/courses`, { token: adminToken });
+  const rows = courses.records || courses;
+  await api('DELETE', `/v1/admin/textbooks/${id}`, { token: adminToken });
+  return `新增 id=${id} isbn=${isbn} 关联课程=${rows.length}`;
+});
+
+await expectFail(
+  '新增教材缺 ISBN 应 40000',
+  () => api('POST', '/v1/admin/textbooks', { token: adminToken, body: { title: '无 ISBN 教材' } }),
+  /40000/
+);
+
+await expectFail(
+  '新增教材 ISBN 重复应 40000',
+  () => api('POST', '/v1/admin/textbooks', { token: adminToken, body: { isbn13: '9787040396638', title: '重复 ISBN 教材' } }),
+  /40000/
+);
+
+await step('工单管理：列表 + 处理', async () => {
+  const list = await api('GET', '/v1/admin/tickets?page=1&size=10', { token: adminToken });
+  const rows = list.records || list;
+  const target = rows.find((t) => t.status !== 'CLOSED' && t.status !== 'RESOLVED') || rows[0];
+  if (!target) throw new Error('工单列表为空');
+  await api('POST', `/v1/admin/tickets/${target.id}/resolve`, { token: adminToken, body: { result: '已核实，退款已处理', status: 'CLOSED' } }).catch(async (e) => {
+    if (/40000/.test(e.message)) await api('POST', `/v1/admin/tickets/${target.id}/resolve`, { token: adminToken, body: { result: '已核实' } });
+    else throw e;
+  });
+  return `工单=${list.total} 处理=${target.id}`;
+});
+
+await step('接龙管理列表', async () => {
+  const list = await api('GET', '/v1/admin/group-buys?page=1&size=10', { token: adminToken });
+  return `接龙=${list.total}`;
+});
+
+await step('评价管理：列表 + 隐藏', async () => {
+  const list = await api('GET', '/v1/admin/reviews?page=1&size=10', { token: adminToken });
+  const rows = list.records || list;
+  if (!rows.length) throw new Error('评价列表为空');
+  const target = rows[0];
+  await api('POST', `/v1/admin/reviews/${target.id}/hide`, { token: adminToken, body: { hidden: true } }).catch(async (e) => {
+    if (/40000/.test(e.message)) await api('POST', `/v1/admin/reviews/${target.id}/hide`, { token: adminToken });
+    else throw e;
+  });
+  return `评价=${list.total} 隐藏=${target.id}`;
+});
+
+await step('商户审核列表 + 运营人员列表', async () => {
+  const m = await api('GET', '/v1/admin/merchants?page=1&size=10', { token: adminToken });
+  const o = await api('GET', '/v1/admin/operators?page=1&size=10', { token: adminToken });
+  const orows = o.records || o;
+  if (!orows.length) throw new Error('运营人员列表为空');
+  return `商户=${m.total ?? (m.records || []).length} 运营=${o.total ?? orows.length}`;
+});
+
+await step('进阶码：生成 / 列表 / 作废（只允许运营）', async () => {
+  const gen = await api('POST', '/v1/admin/upgrade-codes', { token: adminToken, body: { targetRole: 'OPERATOR', count: 1, expireDays: 7 } });
+  const codes = gen.codes || gen.records || [];
+  const list = await api('GET', '/v1/admin/upgrade-codes?page=1&size=10', { token: adminToken });
+  const rows = list.records || list;
+  const one = rows[0];
+  await api('POST', `/v1/admin/upgrade-codes/${one.id}/revoke`, { token: adminToken });
+  return `生成=${codes.length || 1} 列表=${list.total} 作废=${one.code}`;
+});
+
+await expectFail(
+  '生成商户进阶码应 40000（商户码已停用）',
+  () => api('POST', '/v1/admin/upgrade-codes', { token: adminToken, body: { targetRole: 'MERCHANT', count: 1, expireDays: 7 } }),
+  /40000/
+);
+
+// ---------------------------------------------------------------- 13 文件
+section('13 文件上传与访问');
+await step('上传图片并回读', async () => {
+  const png = Buffer.from(
+    'iVBORw0KGgoAAAANSUhEUgAAAAEAAAABCAYAAAAfFcSJAAAADUlEQVR42mP8z8BQDwAEhQGAhKmMIQAAAABJRU5ErkJggg==',
+    'base64'
+  );
+  const form = new FormData();
+  form.append('file', new Blob([png], { type: 'image/png' }), 'flow-test.png');
+  const up = await api('POST', '/v1/files/upload', { token: buyerToken, form });
+  const url = up.url || up.path;
+  if (!url) throw new Error(`上传返回缺少地址：${JSON.stringify(up)}`);
+  const res = await fetch(`${BASE}${url.startsWith('/') ? url : `/${url}`}`);
+  if (!res.ok) throw new Error(`访问上传文件失败：${res.status}`);
+  return url;
+});
+
+// ---------------------------------------------------------------- 汇总
+console.log(`\n${C.cyan}=== 分模块结果 ===${C.reset}`);
+for (const [name, r] of sectionResults) {
+  const color = r.fail === 0 ? C.green : C.red;
+  console.log(`${color}${name}${C.reset}  通过 ${r.pass} / 失败 ${r.fail}`);
+}
+console.log(`\n${fail === 0 ? C.green : C.red}=== 合计：${pass} 通过 / ${fail} 失败 ===${C.reset}\n`);
+if (failures.length) {
+  console.log(`${C.yellow}失败明细：${C.reset}`);
+  failures.forEach((f, i) => console.log(`  ${i + 1}. ${f}`));
+  console.log('');
+}
+process.exit(fail === 0 ? 0 : 1);

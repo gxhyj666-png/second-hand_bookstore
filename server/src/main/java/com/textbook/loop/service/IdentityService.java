@@ -66,12 +66,21 @@ public class IdentityService {
         user.setIdCardFront(frontUrl);
         user.setIdCardBack(backUrl);
         user.setIdVerified(1);
+        // 实名通过与「已审核通过的学生认证」齐了才算双认证完成
+        if (Integer.valueOf(1).equals(user.getStudentVerified())) {
+            user.setVerifyState("VERIFIED");
+        }
         userMapper.updateById(user);
         log.info("用户 {} 实名认证通过", userId);
         return status(userId);
     }
 
-    /** 学生认证：学生证封面 + 个人信息页。 */
+    /**
+     * 学生认证：学生证封面 + 个人信息页。
+     * <p>只负责收材料，一律进入 PENDING 等管理员审核——学生证照片无法自动核验，
+     * 不能因为「mock 身份通道」就自动发放学生身份；通过审核时才由
+     * {@link AdminService#verifyStudent} 置 studentVerified 标记。</p>
+     */
     @Transactional
     public Map<String, Object> verifyStudent(Long userId, String schoolName, String studentNo,
                                              String coverUrl, String infoUrl) {
@@ -82,20 +91,17 @@ public class IdentityService {
             throw BizException.badRequest("请填写学号");
         }
         SysUser user = requireUser(userId);
-        boolean pass = props.isMockIdentity();
-        record(userId, "STUDENT", pass, "学号 " + studentNo, pass ? "MOCK 通过" : "待人工审核");
-        if (!pass) {
-            user.setVerifyState("PENDING");
-            userMapper.updateById(user);
-            return status(userId);
+        if ("PENDING".equals(user.getVerifyState())) {
+            throw BizException.conflict("学生认证资料已提交，请等待管理员审核");
         }
         user.setStudentNo(studentNo.trim());
         user.setStudentCardCover(coverUrl);
         user.setStudentCardInfo(infoUrl);
-        user.setStudentVerified(1);
-        user.setVerifyState("VERIFIED");
+        user.setStudentVerified(0);
+        user.setVerifyState("PENDING");
         userMapper.updateById(user);
-        log.info("用户 {} 学生认证通过", userId);
+        record(userId, "STUDENT", "PENDING", "学号 " + studentNo, "已提交学生证材料，等待人工审核");
+        log.info("用户 {} 提交学生认证材料，等待审核", userId);
         return status(userId);
     }
 
@@ -149,10 +155,14 @@ public class IdentityService {
     }
 
     private void record(Long userId, String type, boolean pass, String payload, String result) {
+        record(userId, type, pass ? "PASS" : "REJECT", payload, result);
+    }
+
+    private void record(Long userId, String type, String status, String payload, String result) {
         SysVerifyRecord r = new SysVerifyRecord();
         r.setUserId(userId);
         r.setVerifyType(type);
-        r.setStatus(pass ? "PASS" : "REJECT");
+        r.setStatus(status);
         r.setProvider(props.isMockIdentity() ? "MOCK" : "ALIYUN");
         r.setPayload(payload);
         r.setResult(result);

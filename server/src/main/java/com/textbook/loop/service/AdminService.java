@@ -188,7 +188,14 @@ public class AdminService {
         if (!"PENDING".equals(user.getVerifyState())) {
             throw BizException.conflict("该用户不在待审核状态：" + user.getVerifyState());
         }
-        user.setVerifyState(approved ? "VERIFIED" : "REJECTED");
+        if (approved) {
+            // 学生身份标记只在这里发放；实名还没过就仍是 PENDING，等实名通过时再转 VERIFIED
+            user.setStudentVerified(1);
+            user.setVerifyState(Integer.valueOf(1).equals(user.getIdVerified()) ? "VERIFIED" : "PENDING");
+        } else {
+            user.setStudentVerified(0);
+            user.setVerifyState("REJECTED");
+        }
         userMapper.updateById(user);
         log(adminId, approved ? "USER_VERIFY_APPROVE" : "USER_VERIFY_REJECT", "USER:" + userId,
                 reason == null ? "" : reason);
@@ -295,6 +302,27 @@ public class AdminService {
 
     @Transactional
     public SysTextbook saveTextbook(Long adminId, SysTextbook book) {
+        if (book.getTitle() == null || book.getTitle().isBlank()) {
+            throw BizException.badRequest("教材名称不能为空");
+        }
+        book.setTitle(book.getTitle().trim());
+        if (book.getIsbn13() != null) {
+            book.setIsbn13(book.getIsbn13().replace("-", "").trim());
+        }
+        String isbn = book.getIsbn13();
+        if (isbn == null || isbn.isBlank()) {
+            // isbn13 上有唯一索引，空字符串只能存在一条，这里要求必填，避免第二条空 ISBN 直接 500
+            throw BizException.badRequest("ISBN-13 不能为空");
+        }
+        if (!isbn.matches("^\\d{13}$")) {
+            throw BizException.badRequest("ISBN-13 必须是 13 位数字：" + isbn);
+        }
+        Long exists = textbookMapper.selectCount(new LambdaQueryWrapper<SysTextbook>()
+                .eq(SysTextbook::getIsbn13, isbn)
+                .ne(book.getId() != null, SysTextbook::getId, book.getId()));
+        if (exists != null && exists > 0) {
+            throw BizException.badRequest("该 ISBN 已存在：" + isbn);
+        }
         if (book.getId() == null) {
             book.setStatus(book.getStatus() == null ? "ENABLED" : book.getStatus());
             textbookMapper.insert(book);

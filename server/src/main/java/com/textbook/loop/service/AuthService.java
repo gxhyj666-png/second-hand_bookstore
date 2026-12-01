@@ -341,6 +341,7 @@ public class AuthService {
         }
         user.setStudentNo(studentNo.trim());
         user.setRealName(realName.trim());
+        user.setStudentVerified(0);
         user.setVerifyState("PENDING");
         userMapper.updateById(user);
         return user;
