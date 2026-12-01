@@ -295,8 +295,58 @@ public class DataInitializer implements CommandLineRunner {
             if (patched > 0) {
                 log.info("演示商品实拍图迁移：{} 件商品补齐 7 张照片", patched);
             }
+            int rewrited = normalizeMediaUrls();
+            if (rewrited > 0) {
+                log.info("历史媒体地址归一：{} 条带主机名的 /v1/files 地址改成 /api/v1/files", rewrited);
+            }
         } catch (RuntimeException e) {
             log.warn("演示商品实拍图迁移跳过：{}", e.getMessage());
         }
+    }
+
+    /**
+     * 早期上传接口返回的是绝对地址（http://主机/v1/files/...），线上 Nginx 只反代 /api/，
+     * 这些行永远 404。这里把「带主机名 + /v1/files/」统一改成站内 /api/v1/files/。
+     */
+    private int normalizeMediaUrls() {
+        List<java.util.Map<String, Object>> rows = jdbc.queryForList(
+                "select id, cover_url, video_url from biz_listing");
+        int n = 0;
+        for (java.util.Map<String, Object> row : rows) {
+            Object id = row.get("id");
+            String cover = normalizeMedia(String.valueOf(row.get("cover_url")));
+            String video = normalizeMedia(String.valueOf(row.get("video_url")));
+            String oldCover = String.valueOf(row.get("cover_url"));
+            String oldVideo = String.valueOf(row.get("video_url"));
+            if (!cover.equals(oldCover) || !video.equals(oldVideo)) {
+                jdbc.update("update biz_listing set cover_url=?, video_url=? where id=?", cover, video, id);
+                n++;
+            }
+        }
+        List<java.util.Map<String, Object>> images = jdbc.queryForList(
+                "select id, url from biz_listing_image");
+        for (java.util.Map<String, Object> row : images) {
+            String url = String.valueOf(row.get("url"));
+            String fixed = normalizeMedia(url);
+            if (!fixed.equals(url)) {
+                jdbc.update("update biz_listing_image set url=? where id=?", fixed, row.get("id"));
+                n++;
+            }
+        }
+        return n;
+    }
+
+    private static String normalizeMedia(String url) {
+        if (url == null) {
+            return "";
+        }
+        String s = url.trim();
+        java.util.regex.Matcher m = java.util.regex.Pattern
+                .compile("^https?://[^/]+(/v1/files/.*)$", java.util.regex.Pattern.CASE_INSENSITIVE)
+                .matcher(s);
+        if (m.matches()) {
+            return "/api" + m.group(1);
+        }
+        return s;
     }
 }

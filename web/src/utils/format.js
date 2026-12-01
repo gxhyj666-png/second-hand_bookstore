@@ -111,7 +111,7 @@ export function mediaUrl(url) {
   if (!url) return ''
   let s = String(url).trim()
   if (!s) return ''
-  s = s.replace(/^https?:\/\/(127\.0\.0\.1|localhost)(:\d+)?\/v1\/files\//i, '/api/v1/files/')
+  s = s.replace(/^https?:\/\/[^/]+\/v1\/files\//i, '/api/v1/files/')
   if (/^https?:\/\//i.test(s)) return s
   if (s.startsWith('/')) return s
   if (/^[a-z0-9._-]+\//i.test(s)) return `/${s}`
