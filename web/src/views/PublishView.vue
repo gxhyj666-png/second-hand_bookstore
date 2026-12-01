@@ -134,10 +134,10 @@
       <section class="card photo-card">
         <div class="between">
           <strong>教材照片</strong>
-          <span class="muted small">{{ photoCount }} / 7</span>
+          <span class="muted small" :class="{ warn: photoCount < REQUIRED_PHOTOS }">{{ photoCount }} / {{ REQUIRED_PHOTOS }}</span>
         </div>
         <p class="muted photo-tip">
-          封面、封底、版权页为必传，内页最多 4 张。照片上传到平台存储，发布后可直接展示。
+          7 张照片全部必传：封面、封底、版权页 + 4 张内页（内页可拍书名页、目录、笔记较多处、磨损处）。照片上传到平台存储，发布后直接展示。
         </p>
         <div class="photo-grid">
           <div v-for="slot in PHOTO_SLOTS" :key="slot.type" class="photo-item">
@@ -157,7 +157,7 @@
           <strong>展示视频</strong>
           <span class="muted small">可选 · 30 秒内</span>
         </div>
-        <p class="muted photo-tip">可拍一段翻书视频，展示内页与品相，比照片更有说服力。</p>
+        <p class="muted photo-tip">视频不是必传项，需要时再上传（30 秒内），展示内页与品相更有说服力。</p>
         <div class="video-slot">
           <DemoUploader v-model="videoUrl" label="上传视频" kind="video" file-key="video" />
         </div>
@@ -303,11 +303,12 @@ const PHOTO_SLOTS = [
   { type: 'COVER', label: '封面', required: true },
   { type: 'BACK', label: '封底', required: true },
   { type: 'PUBLISH_DATE', label: '版权页', required: true },
-  { type: 'CONTENT1', label: '内页 1', required: false },
-  { type: 'CONTENT2', label: '内页 2', required: false },
-  { type: 'CONTENT3', label: '内页 3', required: false },
-  { type: 'CONTENT4', label: '内页 4', required: false }
+  { type: 'CONTENT1', label: '内页 1', required: true },
+  { type: 'CONTENT2', label: '内页 2', required: true },
+  { type: 'CONTENT3', label: '内页 3', required: true },
+  { type: 'CONTENT4', label: '内页 4', required: true }
 ]
+const REQUIRED_PHOTOS = PHOTO_SLOTS.length
 const photos = reactive({
   COVER: '',
   BACK: '',
@@ -486,8 +487,8 @@ async function submit() {
   const price = Number(form.price)
   if (!(price > 0)) return showToast('请填写大于 0 的售价')
   if (!form.condition) return showToast('请选择教材品相')
-  if (!photos.COVER || !photos.BACK || !photos.PUBLISH_DATE) {
-    return showToast('请至少上传封面、封底和版权页')
+  if (photoCount.value < REQUIRED_PHOTOS) {
+    return showToast(`请上传全部 ${REQUIRED_PHOTOS} 张照片（还差 ${REQUIRED_PHOTOS - photoCount.value} 张）`)
   }
 
   const photoList = PHOTO_SLOTS.filter((s) => photos[s.type]).map((s) => ({ type: s.type, url: photos[s.type] }))
@@ -717,6 +718,10 @@ onMounted(() => {
 }
 .slot-type.req {
   color: var(--brand);
+}
+.warn {
+  color: var(--accent);
+  font-weight: 600;
 }
 .submit-wrap {
   padding: 18px 2px calc(10px + env(safe-area-inset-bottom));

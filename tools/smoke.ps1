@@ -1,4 +1,4 @@
-﻿# 同窗书 · 主链路冒烟（打磨后的三态交易流程）
+# 同窗书 · 主链路冒烟（打磨后的三态交易流程）
 # 用法：powershell -NoProfile -ExecutionPolicy Bypass -File tools\smoke.ps1
 # 说明：短信验证码在 mock 模式下由 /v1/auth/sms-code 直接回传 devCode，无需真实短信。
 
@@ -57,6 +57,9 @@ function SmsLogin([string]$phone) {
 
 Write-Host "`n=== 同窗书主链路冒烟 ($api) ===`n" -ForegroundColor Cyan
 
+# 发布强制 7 张照片（封面/封底/版权页/内页 1-4），视频可选
+$sevenPhotos = @('demo/cover.jpg', 'demo/back.jpg', 'demo/pubdate.jpg', 'demo/p1.jpg', 'demo/p2.jpg', 'demo/p3.jpg', 'demo/p4.jpg')
+
 $health = Step '健康检查' { Api 'GET' '/v1/health' $null $null }
 if ($health) { Write-Host ("     status={0} app={1}" -f $health.status, $health.app) }
 
@@ -90,7 +93,7 @@ if (-not $pick -and $sellerToken) {
     Write-Host '     [准备] 卖家在售商品为空，现发布一件用于冒烟' -ForegroundColor DarkGray
     $pick = Api 'POST' '/v1/listings' $sellerToken @{
         textbookId = 1; courseId = 1; price = 18.00; condition = 'LIKE_NEW'
-        description = '冒烟脚本自动补发的在售商品'; dorm = '3-201'; images = @()
+        description = '冒烟脚本自动补发的在售商品'; dorm = '3-201'; images = $sevenPhotos
     }
 }
 Step '商品详情 + 价格指数' {
@@ -111,7 +114,7 @@ Step '推荐列表（公开）' {
 $myListing = Step '买家发布商品（含 7 张照片）' {
     $publish = Api 'POST' '/v1/listings' $buyerToken @{
         textbookId = 1; courseId = 1; price = 12.50; condition = 'LIKE_NEW'
-        description = '冒烟测试商品'; dorm = '3-201'; images = @()
+        description = '冒烟测试商品'; dorm = '3-201'; images = $sevenPhotos
     }
     $photos = @(
         @{ type = 'COVER'; url = 'demo/cover.jpg' },

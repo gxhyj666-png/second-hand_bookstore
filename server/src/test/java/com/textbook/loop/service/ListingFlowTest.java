@@ -42,14 +42,40 @@ class ListingFlowTest {
     @Autowired
     private BizListingMapper listingMapper;
 
+    /** 发布强制 7 张照片：封面、封底、版权页 + 内页 1-4。 */
+    private static final List<String> SEVEN_PHOTOS = List.of(
+            "demo/cover.jpg", "demo/back.jpg", "demo/pubdate.jpg",
+            "demo/p1.jpg", "demo/p2.jpg", "demo/p3.jpg", "demo/p4.jpg");
+
     private BizListing publish(String price) {
         return listingService.publish(SELLER, TEXTBOOK, COURSE, new BigDecimal(price), "LIKE_NEW",
-                "单测用书：" + price + " 元", "梅园 3 栋 402", List.of());
+                "单测用书：" + price + " 元", "梅园 3 栋 402", SEVEN_PHOTOS);
     }
 
     private BizListing publishWith(String price, String condition) {
         return listingService.publish(SELLER, TEXTBOOK, COURSE, new BigDecimal(price), condition,
-                "单测用书", "梅园 3 栋 402", List.of());
+                "单测用书", "梅园 3 栋 402", SEVEN_PHOTOS);
+    }
+
+    @Test
+    @DisplayName("发布校验：照片必须 7 张，少一张都不行")
+    void publishRequiresSevenPhotos() {
+        BizException none = assertThrows(BizException.class, () -> listingService.publish(
+                SELLER, TEXTBOOK, COURSE, new BigDecimal("20.00"), "LIKE_NEW", "无照片", "梅园 3 栋 402", List.of()));
+        assertEquals(40000, none.getCode());
+        assertTrue(none.getMessage().contains("7 张"), none.getMessage());
+        assertTrue(none.getMessage().contains("0 张"), none.getMessage());
+
+        List<String> six = SEVEN_PHOTOS.subList(0, 6);
+        BizException lacking = assertThrows(BizException.class, () -> listingService.publish(
+                SELLER, TEXTBOOK, COURSE, new BigDecimal("20.00"), "LIKE_NEW", "六张照片", "梅园 3 栋 402", six));
+        assertEquals(40000, lacking.getCode());
+        assertTrue(lacking.getMessage().contains("6 张"), lacking.getMessage());
+
+        BizListing ok = listingService.publish(SELLER, TEXTBOOK, COURSE, new BigDecimal("20.00"), "LIKE_NEW",
+                "七张照片", "梅园 3 栋 402", SEVEN_PHOTOS);
+        assertEquals(7, ok.getImageCount());
+        assertEquals("demo/cover.jpg", ok.getCoverUrl());
     }
 
     @Test

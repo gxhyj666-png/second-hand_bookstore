@@ -110,6 +110,11 @@ const localIso = (minutesAhead = 0) => {
   return `${d.getFullYear()}-${p(d.getMonth() + 1)}-${p(d.getDate())}T${p(d.getHours())}:${p(d.getMinutes())}:${p(d.getSeconds())}`;
 };
 const today = () => new Date();
+// 发布强制 7 张照片（封面/封底/版权页/内页 1-4），视频可选
+const SEVEN_PHOTOS = [
+  'demo/cover.jpg', 'demo/back.jpg', 'demo/pubdate.jpg',
+  'demo/p1.jpg', 'demo/p2.jpg', 'demo/p3.jpg', 'demo/p4.jpg',
+];
 
 async function smsCode(phone) {
   for (let i = 0; i < 6; i++) {
@@ -326,20 +331,29 @@ section('4 商品发布 / 检索 / 收藏 / 上下架');
 let listing = null;
 await expectFail(
   '售价为 0 应 40000',
-  () => api('POST', '/v1/listings', { token: newToken, body: { textbookId: 1, courseId: 1, price: 0, condition: 'GOOD', description: 'bad', dorm: '1-101', images: [] } }),
+  () => api('POST', '/v1/listings', { token: newToken, body: { textbookId: 1, courseId: 1, price: 0, condition: 'GOOD', description: 'bad', dorm: '1-101', images: SEVEN_PHOTOS } }),
   /40000/
 );
 
 await expectFail(
   '非法品相应 40000',
-  () => api('POST', '/v1/listings', { token: newToken, body: { textbookId: 1, courseId: 1, price: 12, condition: 'BRAND_NEW', description: 'bad', dorm: '1-101', images: [] } }),
+  () => api('POST', '/v1/listings', { token: newToken, body: { textbookId: 1, courseId: 1, price: 12, condition: 'BRAND_NEW', description: 'bad', dorm: '1-101', images: SEVEN_PHOTOS } }),
   /40000/
 );
 
 await expectFail(
   '缺少品相应 40000（曾因 List.of().contains(null) 报 50000）',
-  () => api('POST', '/v1/listings', { token: newToken, body: { textbookId: 1, courseId: 1, price: 12, description: 'no condition', images: [] } }),
+  () => api('POST', '/v1/listings', { token: newToken, body: { textbookId: 1, courseId: 1, price: 12, description: 'no condition', images: SEVEN_PHOTOS } }),
   /40000[\s\S]*品相取值不合法/
+);
+
+await expectFail(
+  '照片不足 7 张应 40000（照片是硬性要求）',
+  () => api('POST', '/v1/listings', {
+    token: newToken,
+    body: { textbookId: 1, courseId: 1, price: 12, condition: 'GOOD', description: 'only 6 photos', dorm: '1-101', images: SEVEN_PHOTOS.slice(0, 6) },
+  }),
+  /40000[\s\S]*7 张教材照片[\s\S]*6 张/
 );
 
 await step('发布商品（合法）', async () => {
@@ -352,7 +366,7 @@ await step('发布商品（合法）', async () => {
       condition: 'LIKE_NEW',
       description: '流程测试商品：无笔记，包邮到宿舍',
       dorm: '3-201',
-      images: ['demo/a.jpg', 'demo/b.jpg'],
+      images: SEVEN_PHOTOS,
     },
   });
   if (!listing.id) throw new Error('未返回 id');
@@ -546,7 +560,7 @@ let listing2 = null;
 await step('再发布一件用于售后测试', async () => {
   listing2 = await api('POST', '/v1/listings', {
     token: newToken,
-    body: { textbookId: textbook.id, courseId: course.id, price: 23.0, condition: 'GOOD', description: '售后测试商品', dorm: '3-201', images: [] },
+    body: { textbookId: textbook.id, courseId: course.id, price: 23.0, condition: 'GOOD', description: '售后测试商品', dorm: '3-201', images: SEVEN_PHOTOS },
   });
   return `id=${listing2.id}`;
 });
@@ -609,7 +623,7 @@ await step('退款单可被买卖双方查询', async () => {
 await step('仅退款：卖家同意即原路退回', async () => {
   const l3 = await api('POST', '/v1/listings', {
     token: newToken,
-    body: { textbookId: textbook.id, courseId: course.id, price: 25.0, condition: 'GOOD', description: '仅退款测试', dorm: '3-201', images: [] },
+    body: { textbookId: textbook.id, courseId: course.id, price: 25.0, condition: 'GOOD', description: '仅退款测试', dorm: '3-201', images: SEVEN_PHOTOS },
   });
   const o = await completeOrder(buyerToken, sellerToken, l3.id);
   const r = await api('POST', `/v1/orders/${o.orderNo}/refund`, {

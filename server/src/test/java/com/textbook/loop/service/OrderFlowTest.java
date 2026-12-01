@@ -58,10 +58,15 @@ class OrderFlowTest {
     @Autowired
     private BizOrdersMapper ordersMapper;
 
+    /** 发布强制 7 张照片（封面/封底/版权页/内页 1-4）。 */
+    private static final List<String> SEVEN_PHOTOS = List.of(
+            "demo/cover.jpg", "demo/back.jpg", "demo/pubdate.jpg",
+            "demo/p1.jpg", "demo/p2.jpg", "demo/p3.jpg", "demo/p4.jpg");
+
     /** 每个用例现发一本书，避免用例之间互相干扰（种子商品可能被别的用例锁掉）。 */
     private BizListing freshListing() {
         return listingService.publish(SELLER, TEXTBOOK, COURSE, new BigDecimal("18.00"), "LIKE_NEW",
-                "单测用书：封面有轻微折痕", "梅园 3 栋 402", List.of());
+                "单测用书：封面有轻微折痕", "梅园 3 栋 402", SEVEN_PHOTOS);
     }
 
     private int bizCode(Runnable action) {

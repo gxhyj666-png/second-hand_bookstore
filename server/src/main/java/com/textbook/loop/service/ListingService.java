@@ -22,6 +22,9 @@ public class ListingService {
 
     private static final List<String> CONDITIONS = List.of("NEW", "LIKE_NEW", "GOOD", "FAIR", "POOR");
 
+    /** 发布强制要求：封面、封底、版权页 + 4 张内页，共 7 张（视频可选）。 */
+    public static final int REQUIRED_IMAGES = 7;
+
     private final BizListingMapper listingMapper;
     private final BizListingImageMapper imageMapper;
     private final BizFavoriteMapper favoriteMapper;
@@ -61,6 +64,14 @@ public class ListingService {
         if (condition == null || condition.isBlank() || !CONDITIONS.contains(condition)) {
             throw BizException.badRequest("品相取值不合法：" + condition);
         }
+        // 照片是硬性要求：7 张（封面/封底/版权页/内页 1-4），少一张都不许发布；视频仍可选
+        List<String> photoUrls = images == null ? List.of() : images.stream()
+                .filter(url -> url != null && !url.isBlank())
+                .toList();
+        if (photoUrls.size() < REQUIRED_IMAGES) {
+            throw BizException.badRequest("请上传 " + REQUIRED_IMAGES
+                    + " 张教材照片（封面、封底、版权页和 4 张内页），当前 " + photoUrls.size() + " 张");
+        }
         BizListing l = new BizListing();
         l.setSellerId(sellerId);
         l.setTextbookId(textbookId);
@@ -70,9 +81,9 @@ public class ListingService {
         l.setOriginalPrice(book.getPrice());
         l.setConditionLevel(condition);
         l.setDescription(description);
-        l.setCoverUrl(images != null && !images.isEmpty() ? images.get(0) : book.getCoverUrl());
+        l.setCoverUrl(photoUrls.isEmpty() ? book.getCoverUrl() : photoUrls.get(0));
         l.setVideoUrl(videoUrl == null ? "" : videoUrl.trim());
-        l.setImageCount(images == null ? 0 : images.size());
+        l.setImageCount(photoUrls.size());
         l.setDorm(dorm);
         l.setStatus("ON_SALE");
         l.setViewCount(0);
@@ -80,9 +91,9 @@ public class ListingService {
         l.setPublishedAt(LocalDateTime.now());
         listingMapper.insert(l);
 
-        if (images != null) {
+        if (!photoUrls.isEmpty()) {
             int sort = 0;
-            for (String url : images) {
+            for (String url : photoUrls) {
                 BizListingImage img = new BizListingImage();
                 img.setListingId(l.getId());
                 img.setUrl(url);

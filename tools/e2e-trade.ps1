@@ -100,7 +100,8 @@ if (-not $pick) {
     Write-Host "     [准备] 卖家在售商品为空，现发布一件用于 E2E" -ForegroundColor DarkGray
     $pick = Api 'POST' '/v1/listings' $sellerToken @{
         textbookId = 1; courseId = 1; price = 18.00; condition = 'LIKE_NEW'
-        description = 'E2E 卖家商品'; dorm = '2-101'; images = @()
+        description = 'E2E 卖家商品'; dorm = '2-101'
+        images = @('demo/cover.jpg', 'demo/back.jpg', 'demo/pubdate.jpg', 'demo/p1.jpg', 'demo/p2.jpg', 'demo/p3.jpg', 'demo/p4.jpg')
     }
 }
 
