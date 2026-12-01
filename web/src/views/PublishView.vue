@@ -357,8 +357,9 @@ async function lookupIsbn() {
   try {
     const res = await isbnApi.lookup(clean)
     if (!res?.found) {
+      // 号码本身不合法时只提示，别再弹教材选择框（选哪个都不对）
       showToast(res?.message || '本地教材库未收录，请手动选择或填写')
-      openBookPopup()
+      if (res?.source !== 'invalid') openBookPopup()
       return
     }
     applyBook(res)
@@ -374,7 +375,7 @@ async function lookupIsbn() {
 function applyBook(res) {
   if (!res?.found) {
     showToast(res?.message || '没有查到这本书，请手动选择或填写')
-    openBookPopup()
+    if (res?.source !== 'invalid') openBookPopup()
     return
   }
   // 兼容 { found, textbook } 与扁平字段两种返回
