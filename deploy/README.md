@@ -59,7 +59,14 @@ curl http://127.0.0.1:8088/v1/health
 ```bash
 APP_SMS_PROVIDER=spug                       # 默认 mock；spug = 真实发短信
 APP_SPUG_TEMPLATE_CODE=L_TLxxxxxxxxxxxx     # Spug 控制台「短信验证码 → 模板详情」里的调用 URL 末尾
+APP_ISBN_PROVIDER=market                    # 默认 mock；market = 阿里云云市场 ISBN 图书库
+APP_IDENTITY_PROVIDER=aliyun                # 默认 mock；aliyun = 阿里云云市场身份证二要素
+ALIYUN_MARKET_APPCODE=xxxxxxxxxxxxxxxxxxxx  # 云市场控制台「已购买的服务 → 详情」里的 AppCode（ISBN 与实名共用）
 ```
+
+> **不配 `APP_ISBN_PROVIDER=market` 时**，`GET /v1/isbn/{isbn}` 命中本地教材库以外的编号会返回
+> `{"found":false,"source":"mock","message":"开发模式未接第三方图书库…"}`，发布页扫码后也只会提示这句话。
+> 配好重建后同一接口应返回 `"source":"aliyun-market"`。
 
 改完只需重建 server 容器（不用重新 build 前端）：
 

@@ -93,6 +93,7 @@ python tools/md2docx.py
   - 实名：`app.identity-provider=mock|aliyun`（阿里云云市场身份证二要素，AppCode 同账号共用）
   - ISBN：`app.isbn-provider=mock|market`（云市场「ISBN 标准书号查询」）；`POST /v1/isbn/scan` 是本地 ZXing 解码书背 EAN-13，离线可用、不消耗额度
   - 凭证统一放 gitignored 的 `server/src/main/resources/application-market-local.yml`，**绝不进仓库**
+  - **线上要真接**：仓库根 `.env` 里配 `APP_ISBN_PROVIDER=market`、`APP_IDENTITY_PROVIDER=aliyun`、`ALIYUN_MARKET_APPCODE=...`（`docker-compose.yml` 已透传），改完 `docker compose up -d --force-recreate server`。**不配就是 mock**：线上 `GET /v1/isbn/{isbn}` 命中本地教材库以外会返回 `{"source":"mock","message":"开发模式未接第三方图书库…"}`（2026-12-01 踩过：本地 `application-market-local.yml` 是 market，线上 `.env` 漏配，于是同一 ISBN 本地能查到、线上报开发模式）
 
 ## 7. 关键设计决策（改之前先看理由）
 

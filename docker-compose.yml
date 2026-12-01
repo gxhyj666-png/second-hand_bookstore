@@ -50,6 +50,11 @@ services:
       # 真实发送还需要 Spug 控制台把服务器出口 IP 加进 IP 白名单
       APP_SMS_PROVIDER: ${APP_SMS_PROVIDER:-mock}
       APP_SPUG_TEMPLATE_CODE: ${APP_SPUG_TEMPLATE_CODE:-}
+      # 实名 / ISBN 通道：mock（开发用）| aliyun（阿里云云市场，ISBN 用 market）
+      # 真实调用需要同一个云市场 AppCode，放在 .env，不进仓库
+      APP_IDENTITY_PROVIDER: ${APP_IDENTITY_PROVIDER:-mock}
+      APP_ISBN_PROVIDER: ${APP_ISBN_PROVIDER:-mock}
+      ALIYUN_MARKET_APPCODE: ${ALIYUN_MARKET_APPCODE:-}
       # 2C4G 上给 JVM 划一条明确的线，避免和 MySQL 抢内存
       JAVA_TOOL_OPTIONS: "-Xmx512m -Xss256k -XX:MaxMetaspaceSize=192m"
     ports:
