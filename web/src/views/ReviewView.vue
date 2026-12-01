@@ -57,6 +57,7 @@ import { computed, onMounted, ref } from 'vue'
 import { useRoute, useRouter } from 'vue-router'
 import { showToast } from 'vant'
 import { listingApi, orderApi, socialApi } from '@/api'
+import { usableCover } from '@/utils/format'
 
 const route = useRoute()
 const router = useRouter()
@@ -85,7 +86,7 @@ async function loadSummary() {
     if (!order?.listingId) return
     const d = await listingApi.detail(order.listingId)
     listingTitle.value = d?.listing?.title || d?.textbook?.title || ''
-    cover.value = d?.listing?.coverUrl || ''
+    cover.value = usableCover(d?.listing?.coverUrl)
   } catch {
     // 只用于展示摘要，失败不影响评价
   }

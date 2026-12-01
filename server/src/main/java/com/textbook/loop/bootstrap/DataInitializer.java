@@ -25,6 +25,8 @@ public class DataInitializer implements CommandLineRunner {
 
     private final JdbcTemplate jdbc;
     private final BCryptPasswordEncoder encoder = new BCryptPasswordEncoder();
+    /** 演示商品序号，用于挑选 demo/books/<序号>/ 下那套实拍图 */
+    private int listingSeq = 0;
 
     public DataInitializer(JdbcTemplate jdbc) {
         this.jdbc = jdbc;
@@ -37,6 +39,7 @@ public class DataInitializer implements CommandLineRunner {
         if (count != null && count > 0) {
             migrateRoleModel();
             migrateSchoolCatalog();
+            migrateListingMedia();
             return;
         }
         long schoolId = 1L;
@@ -239,18 +242,61 @@ public class DataInitializer implements CommandLineRunner {
 
     private void listing(long sellerId, long textbookId, long courseId, String title, BigDecimal price,
                          BigDecimal original, String condition, String desc, String dorm, int daysAgo) {
+        int seq = ++listingSeq;
+        String[] images = demoImages(seq);
         jdbc.update("insert into biz_listing (seller_id, textbook_id, course_id, title, price, original_price, "
                         + "condition_level, description, cover_url, image_count, dorm, status, view_count, "
                         + "favorite_count, published_at) values (?,?,?,?,?,?,?,?,?,?,?,?,?,?,?)",
-                sellerId, textbookId, courseId, title, price, original, condition, desc, "", 1, dorm,
-                "ON_SALE", 12, 2, LocalDateTime.now().minusDays(daysAgo));
+                sellerId, textbookId, courseId, title, price, original, condition, desc, images[0],
+                images.length, dorm, "ON_SALE", 12, 2, LocalDateTime.now().minusDays(daysAgo));
         Long listingId = jdbc.queryForObject("select max(id) from biz_listing", Long.class);
-        String[] images = {"", "", ""};
         for (int i = 0; i < images.length; i++) {
             jdbc.update("insert into biz_listing_image (listing_id, url, md5, sort_no) values (?,?,?,?)",
                     listingId, images[i], "md5-" + listingId + "-" + i, i);
         }
         jdbc.update("insert into biz_track_event (user_id, session_id, event, ref_type, ref_id, page) values (?,?,?,?,?,?)",
                 sellerId, "seed", "PUBLISH", "LISTING", listingId, "/pages/publish/index");
+    }
+
+    /** 演示商品的 7 张实拍图：由 tools/gen-demo-media.ps1 生成，放在 web/public/demo 下，构建后按站点根路径访问。 */
+    private static String[] demoImages(int seq) {
+        String dir = "demo/books/" + seq + "/";
+        return new String[]{
+                dir + "cover.jpg", dir + "back.jpg", dir + "pubdate.jpg",
+                dir + "p1.jpg", dir + "p2.jpg", dir + "p3.jpg", dir + "p4.jpg"
+        };
+    }
+
+    /**
+     * 老库里的演示商品没有实拍图（image_count=1、图片行 url 为空、封面是空的），
+     * 详情页只有一片空白。这里按商品 id 轮转 10 套演示图补齐，线上同样生效。
+     */
+    private void migrateListingMedia() {
+        try {
+            List<Long> ids = jdbc.queryForList("select id from biz_listing order by id", Long.class);
+            int patched = 0;
+            for (Long id : ids) {
+                Integer withImage = jdbc.queryForObject(
+                        "select count(*) from biz_listing_image where listing_id=? and url<>''", Integer.class, id);
+                boolean hasCover = jdbc.queryForObject(
+                        "select count(*) from biz_listing where id=? and cover_url<>''", Integer.class, id) > 0;
+                if (withImage != null && withImage >= 7 && hasCover) {
+                    continue;
+                }
+                String[] images = demoImages((int) ((id - 1) % 10) + 1);
+                jdbc.update("update biz_listing set cover_url=?, image_count=? where id=?", images[0], images.length, id);
+                jdbc.update("delete from biz_listing_image where listing_id=?", id);
+                for (int i = 0; i < images.length; i++) {
+                    jdbc.update("insert into biz_listing_image (listing_id, url, md5, sort_no) values (?,?,?,?)",
+                            id, images[i], "md5-" + id + "-" + i, i);
+                }
+                patched++;
+            }
+            if (patched > 0) {
+                log.info("演示商品实拍图迁移：{} 件商品补齐 7 张照片", patched);
+            }
+        } catch (RuntimeException e) {
+            log.warn("演示商品实拍图迁移跳过：{}", e.getMessage());
+        }
     }
 }

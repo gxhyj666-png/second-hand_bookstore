@@ -357,7 +357,8 @@ import {
   money,
   orderStatusText,
   remainText,
-  shortDate
+  shortDate,
+  usableCover
 } from '@/utils/format'
 import DemoUploader from '@/components/DemoUploader.vue'
 import EmptyState from '@/components/EmptyState.vue'
@@ -412,7 +413,7 @@ const isBuyer = computed(
 const isSeller = computed(
   () => Boolean(order.value) && Number(order.value.sellerId) === Number(store.userId)
 )
-const cover = computed(() => listing.value?.coverUrl || '')
+const cover = computed(() => usableCover(listing.value?.coverUrl))
 const condition = computed(() => listing.value?.conditionLevel || listing.value?.condition || '')
 const showCode = computed(() => isBuyer.value && ['WAIT_VERIFY', 'FROZEN'].includes(order.value?.status))
 const readonly = computed(() => ['REFUNDED', 'CLOSED', 'SETTLED'].includes(order.value?.status))

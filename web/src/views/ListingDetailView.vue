@@ -26,10 +26,10 @@
       <!-- 全宽图廊：仿淘宝「宝贝主图」，右上角计数、点开看大图 -->
       <div class="gallery-bleed">
         <div class="gallery">
-          <!-- 图片加载失败时这一层露出来，避免只剩一片空白 -->
+          <!-- 图片全部加载失败时这一层露出来，避免只剩一片空白 -->
           <div class="gallery-fallback" aria-hidden="true">
             <span class="empty-char">{{ firstChar }}</span>
-            <small>{{ gallery.length ? `${gallery.length} 张实拍图` : '暂无实拍图' }}</small>
+            <small>暂无实拍图</small>
           </div>
           <van-swipe
             v-if="gallery.length"
@@ -39,7 +39,7 @@
             @click="previewGallery(galleryIndex)"
           >
             <van-swipe-item v-for="(url, idx) in gallery" :key="`${url}-${idx}`">
-              <img :src="url" :alt="`教材实拍图 ${idx + 1}`" @error="onImgError" @click="previewGallery(idx)" />
+              <img :src="url" :alt="`教材实拍图 ${idx + 1}`" @error="onImgError(url)" @click="previewGallery(idx)" />
             </van-swipe-item>
           </van-swipe>
           <div v-else class="gallery-empty" @click="showToast('卖家还没有上传实拍图')">
@@ -50,7 +50,7 @@
           <button v-if="gallery.length > 1" class="counter" type="button" @click="previewGallery(galleryIndex)">
             {{ galleryIndex + 1 }} / {{ gallery.length }}
           </button>
-          <button v-if="listing?.videoUrl" class="video-chip" type="button" @click="videoPopup = true">
+          <button v-if="videoSrc" class="video-chip" type="button" @click="openVideo">
             <van-icon name="play-circle-o" /> 展示视频
           </button>
           <span v-if="statusTip" class="status-veil">{{ statusTip }}</span>
@@ -220,7 +220,7 @@
               @click="router.push(`/listing/${s.id}`)"
             >
               <span class="mini-cover">
-                <img v-if="usableCover(s.coverUrl)" :src="s.coverUrl" alt="" @error="onImgError" />
+                <img v-if="usableCover(s.coverUrl)" :src="usableCover(s.coverUrl)" alt="" @error="s.coverUrl = ''" />
                 <span v-else class="mini-char">{{ (s.title || '书')[0] }}</span>
               </span>
               <span class="mini-price">{{ money(s.price) }}</span>
@@ -297,7 +297,22 @@
       <van-popup v-model:show="videoPopup" round position="bottom" :style="{ maxHeight: '80%' }">
         <div class="sheet">
           <p class="sheet-title">卖家展示视频</p>
-          <video v-if="listing?.videoUrl" class="detail-video" :src="listing.videoUrl" controls playsinline></video>
+          <video
+            v-if="videoSrc && !videoBroken"
+            class="detail-video"
+            :src="videoSrc"
+            :poster="gallery[0] || ''"
+            controls
+            playsinline
+            webkit-playsinline
+            preload="metadata"
+            @error="videoBroken = true"
+          ></video>
+          <div v-else class="video-fail">
+            <van-icon name="video-o" size="28" />
+            <p>{{ videoSrc ? '这段视频打不开了，可能是上传时没传成功' : '卖家没有上传展示视频' }}</p>
+            <van-button size="small" round plain type="primary" @click="videoPopup = false">我知道了</van-button>
+          </div>
           <div class="popup-foot">
             <van-button block round @click="videoPopup = false">关闭</van-button>
           </div>
@@ -370,6 +385,7 @@ import { catalogApi, conversationApi, listingApi, orderApi, pickupApi, socialApi
 import { useUserStore } from '@/store/user'
 import {
   conditionText,
+  mediaUrl,
   money,
   newRequestId,
   relTime,
@@ -394,6 +410,8 @@ const avatarFailed = ref(false)
 
 const galleryIndex = ref(0)
 const videoPopup = ref(false)
+const videoBroken = ref(false)
+const brokenImages = ref(new Set())
 const servicePopup = ref(false)
 const paramsExpanded = ref(false)
 
@@ -473,8 +491,11 @@ const gallery = computed(() => {
     ? raw.map((img) => (typeof img === 'string' ? img : img?.url)).filter(Boolean)
     : []
   if (!urls.length && listing.value?.coverUrl) urls.push(listing.value.coverUrl)
-  return urls
+  // 统一规范化成能直接用的 src（相对路径 / 上传接口 / 历史绝对地址），并踢掉加载失败的图
+  return urls.map((u) => mediaUrl(u)).filter((u) => u && !brokenImages.value.has(u))
 })
+
+const videoSrc = computed(() => mediaUrl(listing.value?.videoUrl))
 
 const bookRows = computed(() => {
   const b = textbook.value
@@ -504,6 +525,11 @@ function starText(rating) {
   return '★'.repeat(n) + '☆'.repeat(5 - n)
 }
 
+function openVideo() {
+  videoBroken.value = false
+  videoPopup.value = true
+}
+
 function previewGallery(index) {
   if (!gallery.value.length) return
   showImagePreview({
@@ -517,9 +543,13 @@ function openSeller() {
   if (seller.value?.id) router.push(`/user/${seller.value.id}`)
 }
 
-function onImgError(e) {
-  // 图片链接失效时隐藏，避免出现破图图标
-  e.target.style.visibility = 'hidden'
+function onImgError(url) {
+  // 记录坏图并从图廊里移除，全部坏掉时自然露出「暂无实拍图」占位
+  if (!url) return
+  const next = new Set(brokenImages.value)
+  next.add(url)
+  brokenImages.value = next
+  if (galleryIndex.value >= gallery.value.length) galleryIndex.value = 0
 }
 
 function distanceText(meters) {
@@ -539,6 +569,8 @@ async function load() {
     const res = await listingApi.detail(id)
     detail.value = res
     galleryIndex.value = 0
+    brokenImages.value = new Set()
+    videoBroken.value = false
     const bookId = res?.listing?.textbookId
     const sellerId = res?.seller?.id
     if (bookId) loadPriceIndex(bookId)
@@ -1380,6 +1412,22 @@ onMounted(load)
   margin-top: 8px;
   border-radius: 12px;
   background: #000;
+  max-height: 60vh;
+}
+.video-fail {
+  display: grid;
+  justify-items: center;
+  gap: 8px;
+  padding: 28px 16px;
+  margin-top: 8px;
+  border-radius: 12px;
+  background: var(--bg);
+  color: var(--muted);
+  text-align: center;
+}
+.video-fail p {
+  margin: 0;
+  font-size: 13px;
 }
 .point-list {
   display: grid;

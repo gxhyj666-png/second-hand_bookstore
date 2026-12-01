@@ -97,13 +97,31 @@ export function newRequestId() {
 export const maskPhone = (p) => (p ? String(p).replace(/^(\d{3})\d{4}(\d{4})$/, '$1****$2') : '')
 
 /**
- * 封面地址是否可用。
- * 演示数据里有 `demo/a.jpg` 这种占位路径，浏览器会按当前站点解析成 404，
- * 于是 <img> 只剩一段 alt 文字，还会压住左上角的品相角标。这类值统一判为
- * "没有封面"，交给首字占位兜底。真实封面要么是 http(s) 绝对地址，要么以 / 开头。
+ * 把后端返回的媒体地址规范化成浏览器能直接用的 src。
+ *
+ * 三种历史来源都要兼容：
+ *  1. 相对路径 `demo/books/1/cover.jpg` —— 演示种子数据，文件放在 `web/public` 下，
+ *     补上前导 `/` 就能按站点根目录访问（Vite 构建会把 public 原样拷进 dist）。
+ *  2. 后端上传接口返回的 `/api/v1/files/202612/xxx.jpg` —— 走 Nginx 的 /api 反代。
+ *  3. 早期上传返回的绝对地址 `http://127.0.0.1:8088/v1/files/...` —— 线上必然打不开，
+ *     统一改写成本站的 `/api/v1/files/...`。
+ * 认不出来的（空值、乱七八糟的字符串）返回空串，交给首字占位兜底。
+ */
+export function mediaUrl(url) {
+  if (!url) return ''
+  let s = String(url).trim()
+  if (!s) return ''
+  s = s.replace(/^https?:\/\/(127\.0\.0\.1|localhost)(:\d+)?\/v1\/files\//i, '/api/v1/files/')
+  if (/^https?:\/\//i.test(s)) return s
+  if (s.startsWith('/')) return s
+  if (/^[a-z0-9._-]+\//i.test(s)) return `/${s}`
+  return ''
+}
+
+/**
+ * 封面地址是否可用。历史上多处（我的发布、店铺页、同款推荐）直接拿它当 src 用，
+ * 所以这里直接返回规范化后的地址；不可用时返回空串，由首字占位兜底。
  */
 export function usableCover(url) {
-  if (!url) return ''
-  const s = String(url).trim()
-  return /^https?:\/\//i.test(s) || s.startsWith('/') ? s : ''
+  return mediaUrl(url)
 }

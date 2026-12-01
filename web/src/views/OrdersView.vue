@@ -95,7 +95,7 @@ import { onMounted, onUnmounted, ref } from 'vue'
 import { useRouter } from 'vue-router'
 import { showConfirmDialog, showToast } from 'vant'
 import { listingApi, orderApi } from '@/api'
-import { money, orderStatusText, shortDate } from '@/utils/format'
+import { money, orderStatusText, shortDate, usableCover } from '@/utils/format'
 import EmptyState from '@/components/EmptyState.vue'
 import ListSkeleton from '@/components/ListSkeleton.vue'
 
@@ -137,7 +137,7 @@ function titleOf(o) {
 }
 
 function coverOf(o) {
-  return listingCache.value[o.listingId]?.coverUrl || ''
+  return usableCover(listingCache.value[o.listingId]?.coverUrl)
 }
 
 function counterpartOf(o) {

@@ -61,8 +61,8 @@
               >
                 <div class="book-cover">
                   <img
-                    v-if="b.coverUrl && !coverFailed[b.textbookId]"
-                    :src="b.coverUrl"
+                    v-if="usableCover(b.coverUrl) && !coverFailed[b.textbookId]"
+                    :src="usableCover(b.coverUrl)"
                     :alt="b.title"
                     loading="lazy"
                     @error="coverFailed[b.textbookId] = true"
@@ -95,7 +95,7 @@
 import { onMounted, reactive, ref } from 'vue'
 import { useRouter } from 'vue-router'
 import { catalogApi } from '@/api'
-import { money } from '@/utils/format'
+import { money, usableCover } from '@/utils/format'
 import EmptyState from '@/components/EmptyState.vue'
 
 const router = useRouter()

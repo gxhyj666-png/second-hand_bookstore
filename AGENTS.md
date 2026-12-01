@@ -68,6 +68,9 @@ node tools/gen-entities.js ; node tools/gen-h2-schema.js
 
 # 重新生成 Word（docs/*.md → docs/word/*.docx）
 python tools/md2docx.py
+
+# 重新生成演示实拍图（web/public/demo/：10 套教材 × 7 张 + 5 张认证材料，约 4 MB）
+powershell -NoProfile -ExecutionPolicy Bypass -File tools\gen-demo-media.ps1
 ```
 
 ## 5. 环境事实（本机，换机器以 setup-dev.ps1 探测结果为准）
@@ -140,6 +143,7 @@ python tools/md2docx.py
 | 接口报 `50000 服务器内部错误：NullPointerException`，栈里是 `ImmutableCollections$ListN.indexOf` | `List.of(...).contains(null)` 会抛 NPE（不可变集合拒绝 null 查询）。凡是 `CONDITIONS.contains(condition)` 这类校验，必须先 `condition == null` 判断再 contains（`ListingService.publish` 曾因此把「缺品相」变成 50000，2026-12-01 修） |
 | ISBN 查询「两个不同的号识别出同一本书」 | 云市场「ISBN 标准书号查询」对不存在的号**不报错**，而是模糊匹配回落成同一本（实测 `1234567890` / `1234567899` 都返回 `9781234567897`《Share That Knowledge!》）。`service/IsbnService.java` 现在先自己校验（13 位算 EAN-13 校验位；10 位校验 ISBN-10 并换算成 13 位，末位可 X），再查本地教材库 → 第三方；上游返回的 ISBN 与请求不一致时按「未收录」返回并提示手填，绝不把别的书塞进发布表单（2026-12-01 修，`IsbnServiceTest` 12 条钉住）；识别到库外新书时 `POST /v1/textbooks/from-isbn` 按 ISBN 幂等落成教材库条目再发布 |
 | MySQL 里中文 DEFAULT 变乱码（`å…¬å…±è¯¾`） | `db/schema.sql` 的 `DEFAULT '公共课'` 在容器初始化时按非 utf8mb4 客户端导入，默认值本身存成了乱码，新建行不写该列就带上乱码。修法：代码里显式写值（`IsbnService` 入库固定 `category='通识'`），部署脚本用 `mysql --default-character-set=utf8mb4` 重设默认值并修历史行（2026-12-01 踩到） |
+| 线上商品图一片空白、"7 张实拍图"点开也没图、视频弹「视频播放失败」 | 三件事叠在一起：①演示数据 `listing()` 写成 `cover_url=""` + 3 条空图，仓库里也没有对应图片文件；②`FileController.upload` 用 `ServletUriComponentsBuilder` 拼绝对地址，线上得到 `http://域名/v1/files/...` 而 Nginx 只反代 `/api/`，上传的图/视频必然 404；③`usableCover()` 只放行 `http(s)://` 与 `/` 开头，把 `demo/books/1/cover.jpg` 判成无图。修法：`tools/gen-demo-media.ps1` 生成 82 张演示图到 `web/public/demo/`、上传接口返回 `/api/v1/files/<月>/<名>`、新增 `format.js` 的 `mediaUrl()` 统一清洗地址（2026-12-01 修） |
 
 ## 9. 当前状态（详见 docs/09）
 

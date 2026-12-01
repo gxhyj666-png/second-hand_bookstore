@@ -22,6 +22,7 @@
 <script setup>
 import { computed, ref, watch } from 'vue'
 import { fileApi } from '@/api'
+import { mediaUrl } from '@/utils/format'
 
 const props = defineProps({
   modelValue: { type: String, default: '' },
@@ -41,7 +42,7 @@ const uploading = ref(false)
 const isVideo = computed(() => props.kind === 'video')
 const preview = computed(() => {
   if (localPreview.value) return localPreview.value
-  return /^(https?:\/\/|\/v1\/files\/)/i.test(props.modelValue) ? props.modelValue : ''
+  return mediaUrl(props.modelValue)
 })
 
 watch(

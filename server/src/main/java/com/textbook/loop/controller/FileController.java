@@ -14,7 +14,6 @@ import org.springframework.web.bind.annotation.RequestMapping;
 import org.springframework.web.bind.annotation.RequestParam;
 import org.springframework.web.bind.annotation.RestController;
 import org.springframework.web.multipart.MultipartFile;
-import org.springframework.web.servlet.support.ServletUriComponentsBuilder;
 
 import java.io.IOException;
 import java.nio.file.Files;
@@ -74,10 +73,11 @@ public class FileController {
         Path target = dir.resolve(name);
         file.transferTo(target.toFile());
 
-        String url = ServletUriComponentsBuilder.fromCurrentContextPath()
-                .path("/v1/files/{month}/{name}")
-                .buildAndExpand(month, name)
-                .toUriString();
+        // 返回站内相对地址：前端 <img>/<video> 直接用它，开发期走 Vite 的 /api 代理，
+        // 线上走 Nginx 的 /api 反代。别用 ServletUriComponentsBuilder 拼绝对地址——
+        // 那样会带上后端自身的主机名（容器里是 http://127.0.0.1:8088，或线上的
+        // http://域名/v1/files，而 Nginx 只代理 /api/），图片照样 404。
+        String url = "/api/v1/files/" + month + "/" + name;
 
         Map<String, Object> data = new LinkedHashMap<>();
         data.put("url", url);
