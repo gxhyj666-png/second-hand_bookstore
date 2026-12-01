@@ -137,7 +137,7 @@
         </template>
       </section>
 
-      <p class="muted foot">开发模式：认证接口会直接返回通过；正式环境学生认证需人工审核。</p>
+      <p class="muted foot">实名走公安身份证二要素核验，姓名与证件号必须真实一致；学生认证提交后由管理员人工审核，两项都通过才能交易。</p>
     </div>
   </div>
 </template>
