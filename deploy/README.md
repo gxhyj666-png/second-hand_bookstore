@@ -67,6 +67,12 @@ ALIYUN_MARKET_APPCODE=xxxxxxxxxxxxxxxxxxxx  # 云市场控制台「已购买的�
 > **不配 `APP_ISBN_PROVIDER=market` 时**，`GET /v1/isbn/{isbn}` 命中本地教材库以外的编号会返回
 > `{"found":false,"source":"mock","message":"开发模式未接第三方图书库…"}`，发布页扫码后也只会提示这句话。
 > 配好重建后同一接口应返回 `"source":"aliyun-market"`。
+>
+> **不配 `APP_IDENTITY_PROVIDER=aliyun` 时**，实名认证是 mock（只做本地校验位检查，任何姓名都能过）。
+> 配成 `aliyun` 后走「身份证实名认证-二要素」真实通道：姓名与身份证号必须真实一致，
+> 编造的号会返回 `40900 实名认证未通过：身份证号和姓名不一致`。所以**演示与答辩用已经认证过的账号**
+> （`13800000002` 买家 / `13800000003` 卖家），新注册账号要么填真实信息、要么由管理员在后台处理。
+> 验证：`docker exec tl-server printenv APP_IDENTITY_PROVIDER APP_ISBN_PROVIDER` 应输出 `aliyun` 与 `market`。
 
 改完只需重建 server 容器（不用重新 build 前端）：
 
