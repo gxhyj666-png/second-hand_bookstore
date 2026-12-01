@@ -36,7 +36,8 @@ public class ListingController {
                              String description, String dorm, List<String> images, String videoUrl) {
     }
 
-    public record UpdateReq(BigDecimal price, String description, String dorm, String videoUrl) {
+    public record UpdateReq(Long textbookId, Long courseId, BigDecimal price, String condition,
+                            String description, String dorm, List<String> images, String videoUrl) {
     }
 
     public record TrackReq(String event, String refType, Long refId, String page, String sessionId) {
@@ -75,10 +76,12 @@ public class ListingController {
         return ApiResponse.ok(listingService.detail(id, UserContext.currentUserIdOrNull()));
     }
 
+    /** 保存编辑：带 images 视为整表单保存（教材/课程/品相/照片都覆盖），不带只改传入的标量字段。 */
     @PutMapping("/listings/{id}")
     public ApiResponse<BizListing> update(@PathVariable Long id, @RequestBody UpdateReq req) {
-        return ApiResponse.ok(listingService.update(UserContext.requireUserId(), id, req.price(),
-                req.description(), req.dorm(), req.videoUrl()));
+        return ApiResponse.ok(listingService.update(UserContext.requireUserId(), id, req.textbookId(),
+                req.courseId(), req.price(), req.condition(), req.description(), req.dorm(),
+                req.images(), req.videoUrl()));
     }
 
     @PostMapping("/listings/{id}/offline")

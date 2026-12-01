@@ -55,7 +55,7 @@ powershell -NoProfile -ExecutionPolicy Bypass -File tools\reset-dev.ps1
 powershell -NoProfile -ExecutionPolicy Bypass -File tools\smoke.ps1        # 17 项主链路
 powershell -NoProfile -ExecutionPolicy Bypass -File tools\e2e-trade.ps1    # 23 项纠纷/私信/商户链路
 
-# 全模块业务流程验证（96 项断言，覆盖 14 段链路；需要 mock 后端，见 §11）
+# 全模块业务流程验证（101 项断言，覆盖 14 段链路；需要 mock 后端，见 §11）
 node tools\flows.mjs --base=http://127.0.0.1:8090
 
 # 构建
@@ -120,6 +120,8 @@ powershell -NoProfile -ExecutionPolicy Bypass -File tools\gen-demo-media.ps1
 
 14. **教材详情页按淘宝「宝贝详情」的信息架构排**：`web/src/views/ListingDetailView.vue` 的顺序是「全宽图廊（1:1 + `1/7` 计数 + `showImagePreview` 大图）→ 价格/标题/服务承诺 → 品相与描述 → 交易信息 → 教材参数（默认 3 行可展开）→ 价格指数 → 卖家卡 → 同学评价 → 同款教材推荐 → 底部私信/收藏 + 我想要」。理由：二手书是"看品相才敢下单"的品类，淘宝那套顺序（图 → 价 → 承诺 → 参数 → 卖家 → 评价）已经被验证能降低决策成本，比自己拍脑袋的排布更稳；配色仍走本项目墨绿 token，不照搬淘宝橙。桌面端 ≥961px 用 `display:grid` 变「左图 sticky + 右信息流」双栏，手机仍是单列。**新增角标/浮层要显式给 `z-index`**：`.van-swipe` 自带 `z-index:1`，会盖住绝对定位的「1/7」计数与视频角标，必须给这两者 `z-index:2`。
 
+15. **新发布商品默认「未上架」，卖家自己核对后再上架**：`ListingService.publish` 落库就写 `status='OFFLINE'`，`online()` 只接受 `OFFLINE → ON_SALE` 并刷新 `published_at`（否则「最新」排序会把它压到底部）；`PUT /v1/listings/{id}` 支持整表单编辑（教材 / 课程 / 售价 / 品相 / 描述 / 交易地点 / 7 张照片整组替换 / 视频），`images != null` 才算整表单（`null` 走旧的只改标量路径，供「改价」用），照片不足 7 张同样 `40000`，`LOCKED`/`SOLD` 状态拒绝编辑（`40900 交易中或已售出的商品不可编辑`）。理由：7 张照片和价格是最容易写错的两处，先落到「我的发布」给卖家一次自查，避免半成品直接进检索、也避免买家看到后又被改价；编辑入口在「我的发布」（每张卡的「编辑」）和详情页（自己的商品）都有，前端 `web/src/views/PublishView.vue` 用查询参数 `?id=` 复用同一套表单。
+
 ## 8. 踩坑清单（都是实际踩过的，别再踩）
 
 | 现象 | 原因 / 修法 |
@@ -150,7 +152,7 @@ powershell -NoProfile -ExecutionPolicy Bypass -File tools\gen-demo-media.ps1
 
 - **已交付**：后端 38 表 / 146 个 Java 文件 / 134 个接口、web 35 个视图、admin 页面、`docs/01–13`、Word 版、部署脚本与 ECS 手册、Spug 真实短信、阿里云二要素实名、ISBN 双通道、一键环境配置与 IDEA `.run` 配置。
 - **学校字典**：`server/src/main/java/com/textbook/loop/common/SchoolCatalog.java` 内置桂林航天工业学院 11 个二级学院 / 41 个本科专业；年级按入学年份（`2023级`），可选区间 = 当年及往前 `yearSpan-1` 年（本科四年制 4 个年份、专科三年制 3 个，`app.school-level=UNDERGRADUATE|JUNIOR` 切换），`AuthService.updateProfile` 归一化并校验，越界 `40000`；资料页已去掉「宿舍」。
-- **验证基线**：`tools/smoke.ps1` 17/17、`tools/e2e-trade.ps1` 23/23、`tools/flows.mjs` **96/96**（14 段全链路）、`.\mvnw.cmd -B test` **37/37**（OrderFlowTest 7 + ListingFlowTest 6 + SchoolCatalogTest 6 + VerifyFlowTest 6 + IsbnServiceTest 12）；后端编译与两端 `pnpm build` 均通过。
+- **验证基线**：`tools/smoke.ps1` 17/17、`tools/e2e-trade.ps1` 23/23、`tools/flows.mjs` **101/101**（14 段全链路）、`.\mvnw.cmd -B test` **40/40**（OrderFlowTest 7 + ListingFlowTest 9 + SchoolCatalogTest 6 + VerifyFlowTest 6 + IsbnServiceTest 12）；后端编译与两端 `pnpm build` 均通过。
 - **未做**：287 份问卷回收、图片上 OSS、小程序口径收口、微信支付（按 m04487 搁置）。**线上已可访问**：`https://114-55-1-139.sslip.io`（HTTP 301 到 HTTPS，证书到期 2027-02-28，续期 `bash /opt/renew-cert.sh`）、后台 `http://114.55.1.139:8080`；安全组已放行 22/80/443/8080/8088；ECS 弹性公网 IP `114.55.1.139` 固定，`tools/update-server.ps1` 默认先试这个地址。系统测试章节（`docs/12`，53 条用例）、并发压测（`tools/perf`，实测 TPS 1057–1159、20 并发抢单成功 1 单）、四张论文图（`docs/13` + `docs/img`）、图片落盘（`FileController`）、admin 关 mock 均已完成（2026-11-28）。
 
 ## 10. 角色与身份口径（2026-11-28 作者确认，改之前先看）
@@ -174,12 +176,12 @@ powershell -NoProfile -ExecutionPolicy Bypass -File tools\gen-demo-media.ps1
 - **严格以任务书为边界**：开发范围以 `docs/11-任务书与选题表对照验证.md` 里那份任务书为准——**11 个功能模块 / 5 类角色（学生·团长·商户·运营·管理员）/ 任务书 37 张表（实现含 `sys_user_role` 共 38 张）**。任务书之外的新模块（支付渠道、社交动态、优惠券、竞价推广位、积分商城之类）**先问再决定**，不许"顺手加功能"。
 - **先读后写**：动任何接口前先看对应 `controller` + `service`，别按记忆猜字段名（实体是生成物，以 `db/schema.sql` 为准）。
 - **改表流程**：`db/schema.sql` → `node tools/gen-entities.js` → `node tools/gen-h2-schema.js` → 删本地 `data/` → 重启。
-- **验证要求**：改后端必须 `.\mvnw.cmd -q -DskipTests compile` 通过；改接口必须跑 `smoke.ps1` / `e2e-trade.ps1`；改前端必须 `pnpm build` 通过；**动了 Service 层交易/商品/认证/ISBN 状态机，再加跑 `.\mvnw.cmd -B test`（当前 37 条：`OrderFlowTest` 7 + `ListingFlowTest` 6 + `SchoolCatalogTest` 6 + `VerifyFlowTest` 6 + `IsbnServiceTest` 12，H2 内存库不碰 `data/`，约 35 秒）**。**不许说"应该能跑"**。
-  - **全链路回归**：改动横跨多个模块（订单 + 认证 + 商户 + 后台）时，起一个 mock 实例再跑 `node tools\flows.mjs --base=http://127.0.0.1:8090`（96 条断言）。不能直接打 8088：本机 gitignored 的 `application-market-local.yml` 会把实名切成阿里云、ISBN 切成云市场，新账号实名必失败。启动命令（独立库 `data_flow/`、独立端口 8090、三个 provider 全 mock）写在 `docs/09` §5，跑完删 `data_flow/`。
+- **验证要求**：改后端必须 `.\mvnw.cmd -q -DskipTests compile` 通过；改接口必须跑 `smoke.ps1` / `e2e-trade.ps1`；改前端必须 `pnpm build` 通过；**动了 Service 层交易/商品/认证/ISBN 状态机，再加跑 `.\mvnw.cmd -B test`（当前 40 条：`OrderFlowTest` 7 + `ListingFlowTest` 9 + `SchoolCatalogTest` 6 + `VerifyFlowTest` 6 + `IsbnServiceTest` 12，H2 内存库不碰 `data/`，约 35 秒）**。**不许说"应该能跑"**。
+  - **全链路回归**：改动横跨多个模块（订单 + 认证 + 商户 + 后台）时，起一个 mock 实例再跑 `node tools\flows.mjs --base=http://127.0.0.1:8090`（101 条断言）。不能直接打 8088：本机 gitignored 的 `application-market-local.yml` 会把实名切成阿里云、ISBN 切成云市场，新账号实名必失败。启动命令（独立库 `data_flow/`、独立端口 8090、三个 provider 全 mock）写在 `docs/09` §5，跑完删 `data_flow/`。
 - **前端每个可点元素都必须有响应**（硬规则，2026-11-28 起）：开发过程中，页面上**每一个按钮、超链接、可点卡片/图标/单元格**都必须绑定点击行为并真的产生结果（跳页、弹层/抽屉、发起请求、Toast/确认框），**禁止留"占位按钮"或点了没反应的死链接**。
   - 新增交互三选一：①跳路由（`router.push`，目标路径必须在 `web/src/router/index.js` / `admin/src/router/index.js` 里存在）②弹层（`showDialog` / `van-popup` / `el-dialog`，必须能关闭）③调接口（成功与失败都要有反馈：Toast / `ElMessage` / 空态）。
   - 只做展示的元素**不要**写成按钮外观（用 `<span>`/`<div class="tag">`），避免用户误以为可点。
-  - 提交前端改动前必须跑 `node tools/check-clicks.mjs`，**必须以"0 个问题"通过**；它静态扫描 `web/src`、`admin/src` 下所有 `.vue`，报告三类问题：A 按钮/链接没有任何点击绑定、B `@click` 调用了未定义的函数、C `router.push` 指向不存在的路由（当前基线：58 个 `.vue` / 229 个可点元素 / 0 问题）。
+  - 提交前端改动前必须跑 `node tools/check-clicks.mjs`，**必须以"0 个问题"通过**；它静态扫描 `web/src`、`admin/src` 下所有 `.vue`，报告三类问题：A 按钮/链接没有任何点击绑定、B `@click` 调用了未定义的函数、C `router.push` 指向不存在的路由（当前基线：58 个 `.vue` / 233 个可点元素 / 0 问题）。
   - 改了页面结构或路由后，还要跑一次实机检查（后端 8088 + 前端 dev server 在跑）：`node tools/check-clicks.mjs --live`（默认查 web 5174）与 `node tools/check-clicks.mjs --live --app=admin --url=http://localhost:5173`。它会用无头 Edge 逐条打开路由表里的路径，报告**白屏 / 控制台异常 / 已登录却被踢回登录页**；当前基线：web 28 条、admin 13 条全部正常；权限页（如用学生账号打开 `/operator`）会被识别为"无权限（当前账号跳过）"，不算异常。
   - 关键流程（登录、下单、支付、核销、退款、商户上下架、运营兑换）的按钮，除静态检查外还要用无头 Edge 真的点一遍并读 DOM 结果：点完必须读一个可核对的结果（`.van-toast` 文案 / `location.hash` / 列表条数 / 状态标签），不能只看"页面能打开"。登录和页面地址可用 `--account` / `--password` / `--url` 指定。2026-11-28 实测通过：订单页「售后」筛选（5→4 张卡）、我的发布「下架」确认弹窗 + Toast「已下架」、商户工作台指标格跳 `/merchant/orders`、查看店铺主页跳 `/shop/1`、商户底部导航 5 个 tab 跳结算页，全程 0 控制台异常。
   - 大改版或多页同时改动时，用 `node tools/check-clicks.mjs --clicks` 逐按钮真点（`Input.dispatchMouseEvent` 走真实坐标，能抓到「被装饰层/固定栏压住」这类只有手机上暴露的问题）：`--url= --api= --account= --password= --logintype= --limit= --routes=`，破坏性文案自动跳过，文件选择器算响应，loading 蒙层会等消失，被守卫踢回登录页的路由标记跳过。**2026-11-30 基线**：线上 web 118 次点击 / 0 个没反应、商户账号 69 / 0、后台 27 / 0；本地演示数据 139 / 0。`--clicks` 不通过时必须逐条复验再判定，误报常见于「只改 active class」「打开系统文件选择器」这两类。

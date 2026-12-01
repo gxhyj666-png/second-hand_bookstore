@@ -65,8 +65,11 @@ class OrderFlowTest {
 
     /** 每个用例现发一本书，避免用例之间互相干扰（种子商品可能被别的用例锁掉）。 */
     private BizListing freshListing() {
-        return listingService.publish(SELLER, TEXTBOOK, COURSE, new BigDecimal("18.00"), "LIKE_NEW",
+        BizListing l = listingService.publish(SELLER, TEXTBOOK, COURSE, new BigDecimal("18.00"), "LIKE_NEW",
                 "单测用书：封面有轻微折痕", "梅园 3 栋 402", SEVEN_PHOTOS);
+        // 新发布默认未上架，下单用例要先上架
+        listingService.online(SELLER, l.getId());
+        return l;
     }
 
     private int bizCode(Runnable action) {

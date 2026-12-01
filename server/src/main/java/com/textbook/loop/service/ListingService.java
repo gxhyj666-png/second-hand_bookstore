@@ -25,6 +25,10 @@ public class ListingService {
     /** 发布强制要求：封面、封底、版权页 + 4 张内页，共 7 张（视频可选）。 */
     public static final int REQUIRED_IMAGES = 7;
 
+    /** 刚发布但还没上架。新商品默认停在这里，由卖家人工确认后上架，避免写错价格/照片直接对外。 */
+    public static final String STATUS_OFFLINE = "OFFLINE";
+    public static final String STATUS_ON_SALE = "ON_SALE";
+
     private final BizListingMapper listingMapper;
     private final BizListingImageMapper imageMapper;
     private final BizFavoriteMapper favoriteMapper;
@@ -65,13 +69,7 @@ public class ListingService {
             throw BizException.badRequest("品相取值不合法：" + condition);
         }
         // 照片是硬性要求：7 张（封面/封底/版权页/内页 1-4），少一张都不许发布；视频仍可选
-        List<String> photoUrls = images == null ? List.of() : images.stream()
-                .filter(url -> url != null && !url.isBlank())
-                .toList();
-        if (photoUrls.size() < REQUIRED_IMAGES) {
-            throw BizException.badRequest("请上传 " + REQUIRED_IMAGES
-                    + " 张教材照片（封面、封底、版权页和 4 张内页），当前 " + photoUrls.size() + " 张");
-        }
+        List<String> photoUrls = cleanImages(images);
         BizListing l = new BizListing();
         l.setSellerId(sellerId);
         l.setTextbookId(textbookId);
@@ -85,7 +83,8 @@ public class ListingService {
         l.setVideoUrl(videoUrl == null ? "" : videoUrl.trim());
         l.setImageCount(photoUrls.size());
         l.setDorm(dorm);
-        l.setStatus("ON_SALE");
+        // 默认未上架：卖家先在自己的「我的发布」里核对价格与照片，再手动上架才对外可见
+        l.setStatus(STATUS_OFFLINE);
         l.setViewCount(0);
         l.setFavoriteCount(0);
         l.setPublishedAt(LocalDateTime.now());
@@ -171,14 +170,49 @@ public class ListingService {
         return new ListingDetailView(l, book, course, ListingDetailView.SellerView.of(seller), images, favored);
     }
 
+    /** 只改价格/描述等文字字段（「我的发布」里的快捷改价走这里）。 */
     @Transactional
     public BizListing update(Long userId, Long id, BigDecimal price, String description, String dorm, String videoUrl) {
+        return update(userId, id, null, null, price, null, description, dorm, null, videoUrl);
+    }
+
+    /**
+     * 编辑商品。传了 images 视为「发布页整表单保存」：教材、课程、品相、照片都会被覆盖；
+     * 不传 images 只更新出现的标量字段（旧调用方如快捷改价仍可用）。
+     */
+    @Transactional
+    public BizListing update(Long userId, Long id, Long textbookId, Long courseId, BigDecimal price,
+                             String condition, String description, String dorm,
+                             List<String> images, String videoUrl) {
         BizListing l = owned(userId, id);
-        if (!"ON_SALE".equals(l.getStatus())) {
-            throw BizException.conflict("仅可在售商品可编辑");
+        if (!STATUS_ON_SALE.equals(l.getStatus()) && !STATUS_OFFLINE.equals(l.getStatus())) {
+            throw BizException.conflict("交易中或已售出的商品不可编辑");
         }
-        if (price != null && price.compareTo(BigDecimal.ZERO) > 0) {
+        boolean full = images != null;
+        if (textbookId != null && !textbookId.equals(l.getTextbookId())) {
+            SysTextbook book = textbookMapper.selectById(textbookId);
+            if (book == null) {
+                throw BizException.notFound("教材不存在，请先选择教材");
+            }
+            l.setTextbookId(textbookId);
+            l.setTitle(book.getTitle() + (book.getEdition() == null ? "" : " " + book.getEdition()));
+            l.setOriginalPrice(book.getPrice());
+        }
+        if (full) {
+            // 整表单保存时课程允许被清空（选「不指定课程」）
+            l.setCourseId(courseId);
+        }
+        if (price != null) {
+            if (price.compareTo(BigDecimal.ZERO) <= 0) {
+                throw BizException.badRequest("售价必须大于 0");
+            }
             l.setPrice(price);
+        }
+        if (condition != null) {
+            if (condition.isBlank() || !CONDITIONS.contains(condition)) {
+                throw BizException.badRequest("品相取值不合法：" + condition);
+            }
+            l.setConditionLevel(condition);
         }
         if (description != null) {
             l.setDescription(description);
@@ -189,8 +223,41 @@ public class ListingService {
         if (videoUrl != null) {
             l.setVideoUrl(videoUrl.trim());
         }
+        if (full) {
+            replaceImages(l, images);
+        }
         listingMapper.updateById(l);
         return l;
+    }
+
+    /** 过滤空白地址并要求至少 {@link #REQUIRED_IMAGES} 张，否则抛 40000。 */
+    private List<String> cleanImages(List<String> images) {
+        List<String> urls = images == null ? List.of() : images.stream()
+                .filter(url -> url != null && !url.isBlank())
+                .toList();
+        if (urls.size() < REQUIRED_IMAGES) {
+            throw BizException.badRequest("请上传 " + REQUIRED_IMAGES
+                    + " 张教材照片（封面、封底、版权页和 4 张内页），当前 " + urls.size() + " 张");
+        }
+        return urls;
+    }
+
+    /** 整组替换照片：先删旧行再按顺序插新行，封面取第一张。 */
+    private void replaceImages(BizListing listing, List<String> images) {
+        List<String> urls = cleanImages(images);
+        imageMapper.delete(new LambdaQueryWrapper<BizListingImage>()
+                .eq(BizListingImage::getListingId, listing.getId()));
+        int sort = 0;
+        for (String url : urls) {
+            BizListingImage img = new BizListingImage();
+            img.setListingId(listing.getId());
+            img.setUrl(url);
+            img.setSortNo(sort++);
+            img.setCreatedAt(LocalDateTime.now());
+            imageMapper.insert(img);
+        }
+        listing.setCoverUrl(urls.get(0));
+        listing.setImageCount(urls.size());
     }
 
     @Transactional
@@ -203,14 +270,16 @@ public class ListingService {
         listingMapper.updateById(l);
     }
 
-    /** 重新上架：只有已下架（OFFLINE）的商品可以再上架。 */
+    /** 重新上架：只有已下架（含刚发布还没上架）的商品可以再上架。 */
     @Transactional
     public void online(Long userId, Long id) {
         BizListing l = owned(userId, id);
-        if (!"OFFLINE".equals(l.getStatus())) {
+        if (!STATUS_OFFLINE.equals(l.getStatus())) {
             throw BizException.conflict("只有在已下架的商品才能重新上架");
         }
-        l.setStatus("ON_SALE");
+        l.setStatus(STATUS_ON_SALE);
+        // 上架时间按本次上架算，否则「最新发布」排序会把刚上架的书压到列表底部
+        l.setPublishedAt(LocalDateTime.now());
         listingMapper.updateById(l);
     }
 

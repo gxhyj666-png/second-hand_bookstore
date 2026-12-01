@@ -95,6 +95,9 @@ if (-not $pick -and $sellerToken) {
         textbookId = 1; courseId = 1; price = 18.00; condition = 'LIKE_NEW'
         description = '冒烟脚本自动补发的在售商品'; dorm = '3-201'; images = $sevenPhotos
     }
+    # 新发布默认未上架，冒烟要能买，先上架
+    if ($pick.status -ne 'OFFLINE') { throw "新发布商品应为未上架，实际 $($pick.status)" }
+    Api 'POST' "/v1/listings/$($pick.id)/online" $sellerToken $null | Out-Null
 }
 Step '商品详情 + 价格指数' {
     if (-not $pick) { throw '没有可买商品' }
@@ -126,7 +129,16 @@ $myListing = Step '买家发布商品（含 7 张照片）' {
         @{ type = 'CONTENT4'; url = 'demo/p4.jpg' }
     )
     $saved = Api 'POST' "/v1/listings/$($publish.id)/photos" $buyerToken @{ photos = $photos }
-    Write-Host ("     照片 {0} 张，齐全={1}" -f $saved.count, $saved.complete)
+    Write-Host ("     照片 {0} 张，齐全={1}，状态={2}" -f $saved.count, $saved.complete, $publish.status)
+    if ($publish.status -ne 'OFFLINE') { throw "新发布商品应默认未上架，实际 $($publish.status)" }
+    # 上架 → 改价 → 下架：把「发布后手动上架 / 编辑」这条链路也冒烟掉
+    Api 'POST' "/v1/listings/$($publish.id)/online" $buyerToken $null | Out-Null
+    $edited = Api 'PUT' "/v1/listings/$($publish.id)" $buyerToken @{
+        textbookId = 1; courseId = 1; price = 11.00; condition = 'GOOD'
+        description = '冒烟测试商品（已编辑）'; dorm = '3-202'; images = $sevenPhotos; videoUrl = ''
+    }
+    if ([decimal]$edited.price -ne 11.00) { throw "编辑后价格未更新：$($edited.price)" }
+    Api 'POST' "/v1/listings/$($publish.id)/offline" $buyerToken $null | Out-Null
     $publish
 }
 

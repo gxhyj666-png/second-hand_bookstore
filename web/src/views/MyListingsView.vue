@@ -14,6 +14,10 @@
         </button>
       </div>
 
+      <p v-if="offlineCount" class="tip">
+        <van-icon name="info-o" /> 有 {{ offlineCount }} 件还没上架，买家看不到，点「上架」后才会出现在检索里。
+      </p>
+
       <ListSkeleton v-if="loading && !list.length" :rows="3" />
       <div v-else-if="!list.length" class="card">
         <EmptyState text="这个分类下还没有书，去发布一本吧" icon="📚">
@@ -51,10 +55,11 @@
               <van-button
                 v-if="item.status === 'OFFLINE'"
                 size="mini"
-                plain
                 type="primary"
+                round
+                :loading="onlineId === item.id"
                 @click="online(item)"
-              >重新上架</van-button>
+              >上架</van-button>
               <van-button
                 v-if="item.status === 'ON_SALE'"
                 size="mini"
@@ -62,6 +67,12 @@
                 type="primary"
                 @click="editPrice(item)"
               >改价</van-button>
+              <van-button
+                v-if="item.status === 'ON_SALE' || item.status === 'OFFLINE'"
+                size="mini"
+                plain
+                @click="router.push(`/publish?id=${item.id}`)"
+              >编辑</van-button>
               <van-button
                 v-if="item.status === 'SOLD'"
                 size="mini"
@@ -97,8 +108,8 @@
 </template>
 
 <script setup>
-import { onMounted, reactive, ref } from 'vue'
-import { useRouter } from 'vue-router'
+import { computed, onMounted, reactive, ref } from 'vue'
+import { useRoute, useRouter } from 'vue-router'
 import { showConfirmDialog, showToast } from 'vant'
 import { listingApi } from '@/api'
 import EmptyState from '@/components/EmptyState.vue'
@@ -106,6 +117,7 @@ import ListSkeleton from '@/components/ListSkeleton.vue'
 import { usableCover } from '@/utils/format'
 
 const router = useRouter()
+const route = useRoute()
 
 /** 图片 404 时记下 id，退回首字占位，避免破图痕迹 */
 const brokenCovers = reactive(new Set())
@@ -137,13 +149,19 @@ const CONDITION_TEXT = {
   POOR: '较差'
 }
 
-const active = ref('ALL')
+const active = ref(
+  TABS.some((t) => t.value === route.query.status) ? String(route.query.status) : 'ALL'
+)
 const list = ref([])
 const page = ref(1)
 const total = ref(0)
 const size = 10
 const loading = ref(false)
 const hasMore = ref(false)
+const onlineId = ref(null)
+
+/** 未上架（OFFLINE）的件数：新发布的商品默认停在这个状态，要在页面上明确提示去上架 */
+const offlineCount = computed(() => list.value.filter((i) => i.status === 'OFFLINE').length)
 
 const price = reactive({ show: false, saving: false, item: null, title: '', value: '' })
 
@@ -208,12 +226,21 @@ async function offline(item) {
 }
 
 async function online(item) {
+  if (onlineId.value) return
+  onlineId.value = item.id
   try {
     await listingApi.online(item.id)
     item.status = 'ON_SALE'
-    showToast('已重新上架')
+    showToast('已上架，同学现在能搜到了')
+    // 在「已下架」标签下上架成功，把这条移出列表，避免看起来没反应
+    if (active.value === 'OFFLINE') {
+      list.value = list.value.filter((i) => i.id !== item.id)
+      total.value = Math.max(0, total.value - 1)
+    }
   } catch {
     // 请求层已提示
+  } finally {
+    onlineId.value = null
   }
 }
 
@@ -272,6 +299,18 @@ onMounted(() => fetchPage(true))
 .center {
   display: block;
   margin: 60px auto;
+}
+.tip {
+  margin: 8px 12px 0;
+  padding: 9px 12px;
+  border-radius: 12px;
+  background: #fff6e8;
+  color: #a25c00;
+  font-size: 12px;
+  line-height: 1.5;
+  display: flex;
+  align-items: center;
+  gap: 4px;
 }
 .items {
   display: flex;

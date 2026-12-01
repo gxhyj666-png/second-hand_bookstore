@@ -103,6 +103,8 @@ if (-not $pick) {
         description = 'E2E 卖家商品'; dorm = '2-101'
         images = @('demo/cover.jpg', 'demo/back.jpg', 'demo/pubdate.jpg', 'demo/p1.jpg', 'demo/p2.jpg', 'demo/p3.jpg', 'demo/p4.jpg')
     }
+    # 新发布默认未上架，E2E 要能下单，先上架
+    Api 'POST' "/v1/listings/$($pick.id)/online" $sellerToken $null | Out-Null
 }
 
 # ---- 场景一：退款协商同意 ----

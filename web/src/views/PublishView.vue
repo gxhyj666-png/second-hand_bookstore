@@ -1,15 +1,40 @@
 <template>
   <div class="page publish-page">
-    <van-nav-bar title="发布教材" left-arrow fixed placeholder safe-area-inset-top @click-left="router.back()" />
+    <van-nav-bar
+      :title="editing ? '编辑教材' : '发布教材'"
+      left-arrow
+      fixed
+      placeholder
+      safe-area-inset-top
+      @click-left="goBack"
+    />
 
     <div class="container">
-      <div class="intro">
-        <h1>把用过的教材<br /><em>传给下一届同学</em></h1>
-        <p>填写真实品相与取书地点，成交更快。</p>
+      <div v-if="editing" class="edit-banner">
+        <van-icon name="edit" />
+        <div>
+          <strong>正在编辑{{ editingStatusText }}</strong>
+          <p>改完点下面的「保存修改」。未上架的商品改完仍保持未上架，去「我的发布」上架后才对买家可见。</p>
+        </div>
       </div>
 
-      <!-- ISBN 扫码 / 输入 -->
-      <section class="card isbn-card">
+      <div class="intro">
+        <h1 v-if="editing">把这本书的<br /><em>信息改准确</em></h1>
+        <h1 v-else>把用过的教材<br /><em>传给下一届同学</em></h1>
+        <p v-if="editing">照片、品相、价格都能改；改完记得回「我的发布」核对。</p>
+        <p v-else>填完信息先保存为「未上架」，你可以在「我的发布」里核对后再上架。</p>
+      </div>
+
+      <section v-if="editing" class="card isbn-card">
+        <div class="between">
+          <strong>教材信息</strong>
+          <span class="muted small">教材已选定，如需换一本请重新发布</span>
+        </div>
+        <p class="muted small isbn-tip">编辑时可以直接改价格、品相、描述、交易地点和 7 张照片；封面取第 1 张。</p>
+      </section>
+
+      <!-- ISBN 扫码 / 输入（仅发布时用；编辑时教材已固定） -->
+      <section v-else class="card isbn-card">
         <div class="between">
           <strong>ISBN 识别</strong>
           <span class="muted small">扫码或手动输入，自动带出书籍信息</span>
@@ -81,7 +106,8 @@
       />
 
       <van-cell-group inset class="form-group">
-        <van-cell title="教材" :value="book ? book.title : '请选择'" is-link @click="openBookPopup" />
+        <van-cell v-if="editing && book" title="教材" :value="book.title" />
+        <van-cell v-else title="教材" :value="book ? book.title : '请选择'" is-link @click="openBookPopup" />
         <van-cell v-if="book" title="作者 / 出版社" :value="[book.author, book.publisher].filter(Boolean).join(' · ') || '--'" />
         <van-cell v-if="book" title="版次 / 定价" :value="[book.edition, book.price ? money(book.price) : ''].filter(Boolean).join(' · ') || '--'" />
         <van-cell title="课程（可选）" :value="course ? course.name : '不指定课程'" is-link @click="openCoursePopup" />
@@ -164,10 +190,20 @@
       </section>
 
       <div class="submit-wrap">
-        <van-button block round type="primary" :loading="submitting" loading-text="发布中" @click="submit">
-          发布教材
+        <van-button
+          block
+          round
+          type="primary"
+          :loading="submitting"
+          :loading-text="editing ? '保存中' : '发布中'"
+          @click="submit"
+        >
+          {{ editing ? '保存修改' : '保存为未上架' }}
         </van-button>
-        <p class="muted agree">发布即表示你确认教材信息真实，且愿意在自提点当面交易。</p>
+        <p v-if="editing" class="muted agree">保存后状态不变：未上架的仍是未上架，去「我的发布」上架才对买家可见。</p>
+        <p v-else class="muted agree">
+          保存后默认「未上架」，你可以在「我的发布」里核对价格与照片，再点「上架」让同学看到。
+        </p>
       </div>
     </div>
 
@@ -257,15 +293,33 @@
 
 <script setup>
 import { computed, onMounted, reactive, ref } from 'vue'
-import { useRouter } from 'vue-router'
+import { useRoute, useRouter } from 'vue-router'
 import { showToast } from 'vant'
 import { catalogApi, isbnApi, listingApi } from '@/api'
 import { CONDITION_OPTIONS, conditionText, money } from '@/utils/format'
+import { useUserStore } from '@/store/user'
 import DemoUploader from '@/components/DemoUploader.vue'
 import EmptyState from '@/components/EmptyState.vue'
 import IsbnScanner from '@/components/IsbnScanner.vue'
 
 const router = useRouter()
+const route = useRoute()
+const store = useUserStore()
+
+/** 带 ?id= 就是编辑已有商品：教材固定，只改价格/品相/描述/照片等 */
+const editingId = computed(() => {
+  const raw = Array.isArray(route.query.id) ? route.query.id[0] : route.query.id
+  const n = Number(raw)
+  return Number.isFinite(n) && n > 0 ? n : null
+})
+const editing = computed(() => Boolean(editingId.value))
+const editingStatus = ref('')
+const editingStatusText = computed(() => (editingStatus.value === 'ON_SALE' ? '（在售）' : '（未上架）'))
+
+function goBack() {
+  if (window.history.length > 1) router.back()
+  else router.replace('/my/listings')
+}
 
 const book = ref(null)
 const course = ref(null)
@@ -508,6 +562,52 @@ function chooseCourse(c) {
   coursePopup.value = false
 }
 
+/** 编辑模式：把已有商品回填进表单（教材固定，照片按顺序落回 7 个格子） */
+async function loadForEdit() {
+  if (!store.isLogin) {
+    router.replace(`/login?redirect=${encodeURIComponent(`/publish?id=${editingId.value}`)}`)
+    return
+  }
+  try {
+    const d = await listingApi.detail(editingId.value)
+    const one = d?.listing || d
+    const ownerId = Number(d?.seller?.id ?? one?.sellerId)
+    if (ownerId !== Number(store.userId)) {
+      showToast('只能编辑自己发布的商品')
+      router.replace(`/listing/${editingId.value}`)
+      return
+    }
+    if (!['ON_SALE', 'OFFLINE'].includes(one.status)) {
+      showToast('交易中或已售出的商品不可编辑')
+      router.replace(`/listing/${editingId.value}`)
+      return
+    }
+    editingStatus.value = one.status
+    book.value = {
+      id: one.textbookId,
+      title: d.textbook?.title || one.title,
+      author: d.textbook?.author,
+      publisher: d.textbook?.publisher,
+      edition: d.textbook?.edition,
+      price: d.textbook?.price ?? one.originalPrice
+    }
+    course.value = d.course ? { id: d.course.id, name: d.course.name } : null
+    form.price = one.price == null ? '' : String(one.price)
+    form.condition = one.conditionLevel || one.condition || ''
+    form.description = one.description || ''
+    form.dorm = one.dorm || ''
+    videoUrl.value = one.videoUrl || ''
+    const urls = (d.images || []).map((i) => i.url).filter(Boolean)
+    PHOTO_SLOTS.forEach((slot, index) => {
+      photos[slot.type] = urls[index] || ''
+    })
+    loadPriceIndex(one.textbookId)
+  } catch {
+    // 请求层已提示
+    router.replace('/my/listings')
+  }
+}
+
 async function submit() {
   if (submitting.value) return
   if (!book.value) return showToast('请先选择教材')
@@ -525,6 +625,27 @@ async function submit() {
 
   submitting.value = true
   try {
+    if (editing.value) {
+      await listingApi.update(editingId.value, {
+        textbookId: book.value.id,
+        courseId: course.value?.id || null,
+        price,
+        condition: form.condition,
+        description: form.description.trim(),
+        dorm: form.dorm.trim(),
+        images: urls,
+        videoUrl: videoUrl.value
+      })
+      // 带类型的照片行（详情页「7 张实拍」按类型标注），失败不影响图廊，图库已由 update 写好
+      try {
+        await listingApi.savePhotos(editingId.value, photoList)
+      } catch {
+        // 忽略：主流程已保存
+      }
+      showToast('已保存修改')
+      router.replace(`/listing/${editingId.value}`)
+      return
+    }
     const res = await listingApi.publish({
       textbookId: book.value.id,
       courseId: course.value?.id || null,
@@ -539,13 +660,13 @@ async function submit() {
       try {
         await listingApi.savePhotos(res.id, photoList)
       } catch {
-        showToast('教材已发布，照片保存失败，可稍后在详情页重试')
+        // 图廊由发布接口写入，这里只是补类型标注
       }
-      showToast('发布成功')
-      router.replace(`/listing/${res.id}`)
+      showToast({ message: '已保存为未上架，可在「我的发布」里点「上架」', duration: 2600 })
+      router.replace('/my/listings?status=OFFLINE')
     } else {
-      showToast('发布成功')
-      router.replace('/search?mine=1')
+      showToast('已保存，请到「我的发布」核对')
+      router.replace('/my/listings')
     }
   } catch {
     // 请求层已经提示，保留表单内容方便重试
@@ -555,13 +676,40 @@ async function submit() {
 }
 
 onMounted(() => {
-  searchBooks()
+  if (editingId.value) loadForEdit()
+  else searchBooks()
 })
 </script>
 
 <style scoped>
 .publish-page {
   background: var(--bg);
+}
+.edit-banner {
+  display: flex;
+  gap: 10px;
+  align-items: flex-start;
+  margin: 12px 0 0;
+  padding: 12px 14px;
+  border-radius: var(--radius);
+  background: linear-gradient(135deg, var(--brand), var(--brand-2));
+  color: #fff;
+  box-shadow: var(--shadow);
+}
+.edit-banner .van-icon {
+  font-size: 18px;
+  margin-top: 2px;
+}
+.edit-banner strong {
+  display: block;
+  font-size: 14px;
+  margin-bottom: 2px;
+}
+.edit-banner p {
+  margin: 0;
+  font-size: 12px;
+  line-height: 1.5;
+  opacity: 0.9;
 }
 .intro {
   padding: 16px 4px 12px;

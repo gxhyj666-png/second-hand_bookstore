@@ -352,7 +352,8 @@ await expectFail(
 );
 
 // ---------------------------------------------------------------- 4 发布与检索
-section('4 商品发布 / 检索 / 收藏 / 上下架');
+section('4 商品发布 / 检索 / 收藏 / 编辑 / 上下架');
+const buyerLogin = await smsLogin('13800000002');
 let listing = null;
 await expectFail(
   '售价为 0 应 40000',
@@ -381,7 +382,7 @@ await expectFail(
   /40000[\s\S]*7 张教材照片[\s\S]*6 张/
 );
 
-await step('发布商品（合法）', async () => {
+await step('发布商品（合法）→ 默认未上架', async () => {
   listing = await api('POST', '/v1/listings', {
     token: newToken,
     body: {
@@ -395,7 +396,26 @@ await step('发布商品（合法）', async () => {
     },
   });
   if (!listing.id) throw new Error('未返回 id');
+  if (listing.status !== 'OFFLINE') throw new Error(`新发布商品应默认未上架，实际 ${listing.status}`);
   return `id=${listing.id} status=${listing.status} price=${listing.price}`;
+});
+
+await step('未上架的商品买家检索不到', async () => {
+  const kw = String(listing.title).slice(0, 4);
+  const res = await api('GET', `/v1/listings?keyword=${encodeURIComponent(kw)}&page=1&size=20`);
+  if ((res.records || []).some((r) => r.id === listing.id)) throw new Error('未上架商品不该出现在检索里');
+  return `关键词「${kw}」查不到（符合预期）`;
+});
+
+await step('上架后进入检索，状态变在售', async () => {
+  await api('POST', `/v1/listings/${listing.id}/online`, { token: newToken });
+  const kw = String(listing.title).slice(0, 4);
+  const res = await api('GET', `/v1/listings?keyword=${encodeURIComponent(kw)}&page=1&size=20`);
+  if (!(res.records || []).some((r) => r.id === listing.id)) throw new Error('上架后仍搜不到');
+  const d = await api('GET', `/v1/listings/${listing.id}`);
+  const one = d.listing || d;
+  if (one.status !== 'ON_SALE') throw new Error(`上架后状态：${one.status}`);
+  return 'ON_SALE 且可检索';
 });
 
 await step('商品详情', async () => {
@@ -414,6 +434,51 @@ await step('修改售价与描述', async () => {
   if (p !== 17.5) throw new Error(`价格未更新：${u.price}`);
   return `price=${p}`;
 });
+
+await step('编辑：整表单保存（品相 / 描述 / 照片整组替换）', async () => {
+  const newPhotos = ['demo/p1.jpg', 'demo/p2.jpg', 'demo/p3.jpg', 'demo/p4.jpg', 'demo/cover.jpg', 'demo/back.jpg', 'demo/pubdate.jpg'];
+  const u = await api('PUT', `/v1/listings/${listing.id}`, {
+    token: newToken,
+    body: {
+      textbookId: textbook.id,
+      courseId: course.id,
+      price: 16,
+      condition: 'GOOD',
+      description: '编辑后的描述：换成了完整七图',
+      dorm: '3-203',
+      images: newPhotos,
+      videoUrl: '',
+    },
+  });
+  if (Number(u.price) !== 16) throw new Error(`价格未更新：${u.price}`);
+  if (u.conditionLevel !== 'GOOD') throw new Error(`品相未更新：${u.conditionLevel}`);
+  const d = await api('GET', `/v1/listings/${listing.id}`);
+  const one = d.listing || d;
+  const imgs = (d.images || []).map((i) => i.url);
+  if (imgs.length !== 7) throw new Error(`照片数量：${imgs.length}`);
+  if (imgs[0] !== 'demo/p1.jpg') throw new Error(`照片未整组替换，首张=${imgs[0]}`);
+  if (one.coverUrl !== 'demo/p1.jpg') throw new Error(`封面未更新：${one.coverUrl}`);
+  if (one.description !== '编辑后的描述：换成了完整七图') throw new Error('描述未更新');
+  return `price=16 condition=GOOD 照片=${imgs.length} 封面=${one.coverUrl}`;
+});
+
+await expectFail(
+  '编辑时照片不足 7 张应 40000',
+  () => api('PUT', `/v1/listings/${listing.id}`, {
+    token: newToken,
+    body: { textbookId: textbook.id, courseId: course.id, price: 16, condition: 'GOOD', description: '少图', dorm: '3-203', images: SEVEN_PHOTOS.slice(0, 6) },
+  }),
+  /40000[\s\S]*7 张教材照片[\s\S]*6 张/
+);
+
+await expectFail(
+  '不能编辑别人的商品（40300）',
+  () => api('PUT', `/v1/listings/${listing.id}`, {
+    token: buyerLogin.token,
+    body: { textbookId: textbook.id, courseId: course.id, price: 1, condition: 'GOOD', description: '越权', dorm: '', images: SEVEN_PHOTOS },
+  }),
+  /40300/
+);
 
 await step('追加交易图片并回读', async () => {
   await api('POST', `/v1/listings/${listing.id}/photos`, { token: newToken, body: { urls: ['demo/c.jpg'] } }).catch(async (e) => {
@@ -468,7 +533,6 @@ await step('我的发布列表包含该商品', async () => {
 
 // ---------------------------------------------------------------- 5 下单主链路
 section('5 订单主链路（下单 / 支付 / 约见 / 核销 / 评价）');
-const buyerLogin = await smsLogin('13800000002');
 const buyerToken = buyerLogin.token;
 const seller = { user: newUser.user, token: newToken };
 const sellerToken = newToken;
@@ -587,7 +651,9 @@ await step('再发布一件用于售后测试', async () => {
     token: newToken,
     body: { textbookId: textbook.id, courseId: course.id, price: 23.0, condition: 'GOOD', description: '售后测试商品', dorm: '3-201', images: SEVEN_PHOTOS },
   });
-  return `id=${listing2.id}`;
+  if (listing2.status !== 'OFFLINE') throw new Error(`首发应未上架：${listing2.status}`);
+  await api('POST', `/v1/listings/${listing2.id}/online`, { token: newToken });
+  return `id=${listing2.id} → 已上架`;
 });
 
 await step('买家取消待支付订单 → 商品回到在售', async () => {
@@ -650,6 +716,7 @@ await step('仅退款：卖家同意即原路退回', async () => {
     token: newToken,
     body: { textbookId: textbook.id, courseId: course.id, price: 25.0, condition: 'GOOD', description: '仅退款测试', dorm: '3-201', images: SEVEN_PHOTOS },
   });
+  await api('POST', `/v1/listings/${l3.id}/online`, { token: newToken });
   const o = await completeOrder(buyerToken, sellerToken, l3.id);
   const r = await api('POST', `/v1/orders/${o.orderNo}/refund`, {
     token: buyerToken,

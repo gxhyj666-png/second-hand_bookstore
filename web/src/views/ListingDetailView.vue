@@ -251,6 +251,27 @@
           <template v-if="isOwner">
             <span class="owner-tip">这是我发布的教材</span>
             <van-button
+              v-if="listing?.status === 'ON_SALE' || listing?.status === 'OFFLINE'"
+              class="edit-btn"
+              round
+              plain
+              type="primary"
+              @click="router.push(`/publish?id=${id}`)"
+            >
+              编辑
+            </van-button>
+            <van-button
+              v-if="listing?.status === 'OFFLINE'"
+              class="online-btn"
+              round
+              type="primary"
+              :loading="onlining"
+              @click="online"
+            >
+              上架
+            </van-button>
+            <van-button
+              v-else
               class="offline-btn"
               round
               plain
@@ -429,6 +450,7 @@ const creating = ref(false)
 
 const favBusy = ref(false)
 const offlining = ref(false)
+const onlining = ref(false)
 const chatBusy = ref(false)
 
 const listing = computed(() => detail.value?.listing || null)
@@ -741,6 +763,20 @@ async function offline() {
     // 请求层已经提示
   } finally {
     offlining.value = false
+  }
+}
+
+async function online() {
+  if (onlining.value) return
+  onlining.value = true
+  try {
+    await listingApi.online(id)
+    showToast('已上架，同学现在能搜到了')
+    await load()
+  } catch {
+    // 请求层已经提示
+  } finally {
+    onlining.value = false
   }
 }
 
@@ -1351,8 +1387,19 @@ onMounted(load)
   color: var(--muted);
 }
 .offline-btn {
-  flex: 0 0 108px;
+  flex: 0 0 92px;
   height: 42px;
+}
+.edit-btn {
+  flex: 0 0 64px;
+  height: 42px;
+  margin-right: 8px;
+}
+.online-btn {
+  flex: 0 0 92px;
+  height: 42px;
+  border: 0 !important;
+  background: linear-gradient(120deg, var(--brand), var(--brand-2)) !important;
 }
 .want-btn {
   flex: 1;

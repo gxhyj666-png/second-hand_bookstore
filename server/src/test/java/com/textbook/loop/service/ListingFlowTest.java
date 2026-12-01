@@ -52,9 +52,81 @@ class ListingFlowTest {
                 "单测用书：" + price + " 元", "梅园 3 栋 402", SEVEN_PHOTOS);
     }
 
+    /** 发布 + 上架：新商品默认未上架，要跑检索/下单的用例都得先过上架这一步。 */
+    private BizListing publishLive(String price) {
+        BizListing l = publish(price);
+        listingService.online(SELLER, l.getId());
+        return l;
+    }
+
     private BizListing publishWith(String price, String condition) {
         return listingService.publish(SELLER, TEXTBOOK, COURSE, new BigDecimal(price), condition,
                 "单测用书", "梅园 3 栋 402", SEVEN_PHOTOS);
+    }
+
+    @Test
+    @DisplayName("新发布默认未上架：检索不到，上架后才对外可见")
+    void publishStartsOfflineUntilOnline() {
+        BizListing listing = publish("26.00");
+        assertEquals("OFFLINE", listingMapper.selectById(listing.getId()).getStatus(), "发布后应停在未上架");
+
+        boolean visible = listingService.search(null, TEXTBOOK, COURSE, null, null, "newest",
+                        null, null, null, 1, 50)
+                .records().stream().anyMatch(l -> l.getId().equals(listing.getId()));
+        assertEquals(false, visible, "未上架的商品不该出现在买家检索里");
+
+        listingService.online(SELLER, listing.getId());
+        assertEquals("ON_SALE", listingMapper.selectById(listing.getId()).getStatus());
+        boolean visibleAfter = listingService.search(null, TEXTBOOK, COURSE, null, null, "newest",
+                        null, null, null, 1, 50)
+                .records().stream().anyMatch(l -> l.getId().equals(listing.getId()));
+        assertTrue(visibleAfter, "上架后应能检索到");
+    }
+
+    @Test
+    @DisplayName("编辑：可整表单覆盖价格/品相/描述/照片，旧照片被替换")
+    void editReplacesFieldsAndPhotos() {
+        BizListing listing = publishLive("21.00");
+        List<String> newPhotos = List.of(
+                "demo/p1.jpg", "demo/p2.jpg", "demo/p3.jpg", "demo/p4.jpg",
+                "demo/cover.jpg", "demo/back.jpg", "demo/pubdate.jpg");
+        BizListing edited = listingService.update(SELLER, listing.getId(), TEXTBOOK, COURSE,
+                new BigDecimal("15.50"), "GOOD", "改完的描述", "图书馆西门", newPhotos, "demo/v.mp4");
+
+        BizListing saved = listingMapper.selectById(listing.getId());
+        assertEquals(0, saved.getPrice().compareTo(new BigDecimal("15.50")));
+        assertEquals("GOOD", saved.getConditionLevel());
+        assertEquals("改完的描述", saved.getDescription());
+        assertEquals("图书馆西门", saved.getDorm());
+        assertEquals("demo/v.mp4", saved.getVideoUrl());
+        assertEquals(7, saved.getImageCount());
+        // 封面取新照片第一张，说明旧图确实被整组替换
+        assertEquals("demo/p1.jpg", saved.getCoverUrl());
+        assertEquals("ON_SALE", saved.getStatus(), "编辑不该改变上架状态");
+        assertEquals("demo/p1.jpg", edited.getCoverUrl());
+    }
+
+    @Test
+    @DisplayName("编辑：交易中的商品不可编辑，照片不足 7 张也拒绝")
+    void editGuardsStatusAndPhotoCount() {
+        BizListing listing = publishLive("22.00");
+        listingMapper.update(null, new com.baomidou.mybatisplus.core.conditions.update.LambdaUpdateWrapper<BizListing>()
+                .eq(BizListing::getId, listing.getId())
+                .set(BizListing::getStatus, "LOCKED"));
+
+        BizException locked = assertThrows(BizException.class, () -> listingService.update(SELLER, listing.getId(),
+                TEXTBOOK, COURSE, new BigDecimal("9.90"), "GOOD", "锁定后编辑", "梅园", SEVEN_PHOTOS, ""));
+        assertEquals(40900, locked.getCode());
+
+        listingMapper.update(null, new com.baomidou.mybatisplus.core.conditions.update.LambdaUpdateWrapper<BizListing>()
+                .eq(BizListing::getId, listing.getId())
+                .set(BizListing::getStatus, "OFFLINE"));
+
+        BizException fewPhotos = assertThrows(BizException.class, () -> listingService.update(SELLER, listing.getId(),
+                TEXTBOOK, COURSE, new BigDecimal("9.90"), "GOOD", "少照片", "梅园",
+                SEVEN_PHOTOS.subList(0, 6), ""));
+        assertEquals(40000, fewPhotos.getCode());
+        assertTrue(fewPhotos.getMessage().contains("7 张"), fewPhotos.getMessage());
     }
 
     @Test
@@ -99,9 +171,9 @@ class ListingFlowTest {
     @Test
     @DisplayName("价格区间在 SQL 层过滤：total 与实际条数一致")
     void searchByPriceRangeKeepsTotalConsistent() {
-        publish("8.00");
-        publish("15.00");
-        publish("30.00");
+        publishLive("8.00");
+        publishLive("15.00");
+        publishLive("30.00");
 
         PageResult<BizListing> all = listingService.search(null, TEXTBOOK, COURSE, null, null, "newest",
                 null, null, null, 1, 50);
@@ -132,9 +204,10 @@ class ListingFlowTest {
     }
 
     @Test
-    @DisplayName("下架后不能被下单，重新上架后恢复可下单")
+    @DisplayName("下架后不能被检索到，重新上架后恢复")
     void offlineListingCannotBeOrdered() {
-        BizListing listing = publish("18.00");
+        BizListing listing = publishLive("18.00");
+        assertEquals("ON_SALE", listingMapper.selectById(listing.getId()).getStatus());
         listingService.offline(SELLER, listing.getId());
         assertEquals("OFFLINE", listingMapper.selectById(listing.getId()).getStatus());
 
@@ -155,7 +228,7 @@ class ListingFlowTest {
     @Test
     @DisplayName("越权：不能操作别人的商品")
     void onlySellerCanOperateOwnListing() {
-        BizListing listing = publish("18.00");
+        BizListing listing = publishLive("18.00");
         BizException offline = assertThrows(BizException.class,
                 () -> listingService.offline(OUTSIDER, listing.getId()));
         BizException update = assertThrows(BizException.class,
