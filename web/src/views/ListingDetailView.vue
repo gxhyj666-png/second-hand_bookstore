@@ -1,133 +1,268 @@
 <template>
   <div class="page detail-page">
-    <van-nav-bar title="教材详情" left-arrow fixed placeholder safe-area-inset-top @click-left="router.back()" />
+    <van-nav-bar
+      title="教材详情"
+      left-arrow
+      fixed
+      placeholder
+      safe-area-inset-top
+      @click-left="router.back()"
+    />
 
     <div v-if="loading" class="container loading-wrap">
-      <div class="skeleton loading-cover"></div>
-      <div class="skeleton loading-line"></div>
-      <div class="skeleton loading-line short"></div>
+      <div class="skeleton-cover"></div>
+      <div class="card">
+        <div class="skeleton-line w40"></div>
+        <div class="skeleton-line w80"></div>
+        <div class="skeleton-line w60"></div>
+      </div>
+      <div class="card">
+        <div class="skeleton-line w40"></div>
+        <div class="skeleton-line w70"></div>
+      </div>
     </div>
 
     <template v-else-if="detail">
-      <div class="container">
+      <!-- 全宽图廊：仿淘宝「宝贝主图」，右上角计数、点开看大图 -->
+      <div class="gallery-bleed">
         <div class="gallery">
-          <van-swipe v-if="gallery.length" :autoplay="4000" :show-indicators="gallery.length > 1" indicator-color="#fff">
-            <van-swipe-item v-for="(url, idx) in gallery" :key="url + idx">
-              <img :src="url" :alt="`教材图片 ${idx + 1}`" @error="onImgError" />
+          <!-- 图片加载失败时这一层露出来，避免只剩一片空白 -->
+          <div class="gallery-fallback" aria-hidden="true">
+            <span class="empty-char">{{ firstChar }}</span>
+            <small>{{ gallery.length ? `${gallery.length} 张实拍图` : '暂无实拍图' }}</small>
+          </div>
+          <van-swipe
+            v-if="gallery.length"
+            :show-indicators="false"
+            :autoplay="0"
+            @change="galleryIndex = $event"
+            @click="previewGallery(galleryIndex)"
+          >
+            <van-swipe-item v-for="(url, idx) in gallery" :key="`${url}-${idx}`">
+              <img :src="url" :alt="`教材实拍图 ${idx + 1}`" @error="onImgError" @click="previewGallery(idx)" />
             </van-swipe-item>
           </van-swipe>
-          <div v-else class="gallery-fallback">
-            <span>{{ (listing?.title || '书').slice(0, 1) }}</span>
-            <small>卖家暂未上传图片</small>
+          <div v-else class="gallery-empty" @click="showToast('卖家还没有上传实拍图')">
+            <span class="empty-char">{{ firstChar }}</span>
+            <small>卖家还没有上传实拍图</small>
           </div>
-          <span v-if="listing?.status && listing.status !== 'ON_SALE'" class="sold-mask">
-            {{ listingStatusText(listing.status) }}
-          </span>
+
+          <button v-if="gallery.length > 1" class="counter" type="button" @click="previewGallery(galleryIndex)">
+            {{ galleryIndex + 1 }} / {{ gallery.length }}
+          </button>
+          <button v-if="listing?.videoUrl" class="video-chip" type="button" @click="videoPopup = true">
+            <van-icon name="play-circle-o" /> 展示视频
+          </button>
+          <span v-if="statusTip" class="status-veil">{{ statusTip }}</span>
         </div>
+      </div>
 
-        <section v-if="listing?.videoUrl" class="card video-card">
-          <h2 class="card-title">展示视频</h2>
-          <video :src="listing.videoUrl" controls playsinline preload="metadata" class="detail-video" />
-        </section>
-
-        <section class="card main-card">
+      <div class="container body">
+        <!-- 价格 + 标题 + 服务承诺 -->
+        <section class="card head-card">
           <div class="price-row">
-            <span class="price big">{{ money(listing?.price) }}</span>
-            <del v-if="listing?.originalPrice" class="origin">原价 {{ money(listing.originalPrice) }}</del>
-            <span v-if="condition" class="tag">{{ conditionText(condition) }}</span>
+            <div class="price-box">
+              <span class="cur">¥</span>
+              <span class="int">{{ priceInt }}</span>
+              <span class="dec">.{{ priceDec }}</span>
+              <span v-if="saving" class="save-tag">省 {{ money(saving) }}</span>
+            </div>
+            <div class="fame">
+              <span>{{ listing?.favoriteCount || 0 }} 人收藏</span>
+              <span>{{ listing?.viewCount || 0 }} 次浏览</span>
+            </div>
           </div>
+
+          <del v-if="listing?.originalPrice" class="origin">定价 {{ money(listing.originalPrice) }}</del>
+
           <h1 class="title">{{ listing?.title || textbook?.title || '未命名教材' }}</h1>
-          <div class="meta-row">
-            <span class="meta"><van-icon name="location-o" /> {{ listing?.dorm || '校内自提' }}</span>
-            <span v-if="listing?.publishedAt" class="meta">{{ relTime(listing.publishedAt) }}发布</span>
-            <span v-if="Number(listing?.viewCount) > 0" class="meta">{{ listing.viewCount }} 次浏览</span>
-          </div>
-          <p class="desc">{{ listing?.description || '卖家没有填写成色描述，可以下单后到自提点当面确认。' }}</p>
-        </section>
 
-        <section class="card seller-card">
-          <div class="seller" :class="{ clickable: seller?.id }" @click="openSeller">
-            <div class="avatar">
-              <img
-                v-if="seller?.avatar && !avatarFailed"
-                :src="seller.avatar"
-                alt="卖家头像"
-                @error="avatarFailed = true"
-              />
-              <span v-else>{{ (seller?.nickname || '同学').slice(0, 1) }}</span>
-            </div>
-            <div class="seller-main">
-              <div class="seller-name">
-                <strong>{{ seller?.nickname || '同校同学' }}</strong>
-                <span v-if="seller?.verifyState === 'VERIFIED'" class="tag">已认证</span>
-              </div>
-              <p class="muted">
-                {{ [seller?.college, seller?.dorm].filter(Boolean).join(' · ') || '校内同学' }}
-              </p>
-            </div>
-            <div class="credit">
-              <strong>{{ seller?.creditScore ?? '--' }}</strong>
-              <small>信用分</small>
-            </div>
-            <van-icon v-if="seller?.id" name="arrow" class="seller-arrow" />
+          <button class="service-row" type="button" @click="servicePopup = true">
+            <span v-for="s in services" :key="s" class="service-item">
+              <van-icon name="passed" /> {{ s }}
+            </span>
+            <van-icon name="arrow" class="service-arrow" />
+          </button>
+
+          <div class="tag-row">
+            <span class="cond-tag">{{ conditionText(condition) }}</span>
+            <span class="meta"><van-icon name="location-o" /> {{ listing?.dorm || '校内自提点' }}</span>
+            <span class="meta"><van-icon name="clock-o" /> {{ relTime(listing?.publishedAt) }}发布</span>
           </div>
         </section>
 
+        <!-- 品相与描述 -->
+        <section class="card">
+          <div class="between section-head">
+            <h2>品相与描述</h2>
+            <span class="muted">{{ gallery.length }} 张实拍</span>
+          </div>
+          <p class="desc">{{ listing?.description || '卖家没有填写补充描述，可以私信问问书的具体情况。' }}</p>
+          <button v-if="gallery.length" class="link-btn" type="button" @click="previewGallery(0)">
+            查看全部 {{ gallery.length }} 张实拍图 <van-icon name="arrow" />
+          </button>
+        </section>
+
+        <!-- 交易信息 -->
+        <section class="card info-card">
+          <div class="info-line">
+            <span class="label">自提点</span>
+            <span class="value">{{ listing?.dorm || '校内自提点' }}</span>
+          </div>
+          <div class="info-line">
+            <span class="label">交易方式</span>
+            <span class="value">约见 → 当面验书 → 卖家核销 → 担保放款</span>
+          </div>
+          <div class="info-line">
+            <span class="label">教材来源</span>
+            <span class="value">{{ sourceText }}</span>
+          </div>
+          <div class="info-line">
+            <span class="label">发布时间</span>
+            <span class="value">{{ shortDate(listing?.publishedAt) }}</span>
+          </div>
+        </section>
+
+        <!-- 教材参数（默认折叠 3 行） -->
         <section v-if="bookRows.length" class="card">
-          <h2 class="card-title">教材信息</h2>
-          <dl class="info-list">
-            <div v-for="row in bookRows" :key="row.label" class="info-row">
+          <div class="between section-head">
+            <h2>教材参数</h2>
+            <span class="muted">{{ course?.name || '未绑定课程' }}</span>
+          </div>
+          <dl class="param-list">
+            <div v-for="row in visibleRows" :key="row.label" class="param-row">
               <dt>{{ row.label }}</dt>
               <dd>{{ row.value }}</dd>
             </div>
-            <div v-if="course?.name" class="info-row">
-              <dt>课程</dt>
-              <dd>{{ course.name }}<span v-if="course.teacher" class="muted"> · {{ course.teacher }}</span></dd>
-            </div>
           </dl>
+          <button
+            v-if="bookRows.length > PARAM_PREVIEW"
+            class="link-btn expand"
+            type="button"
+            @click="paramsExpanded = !paramsExpanded"
+          >
+            {{ paramsExpanded ? '收起参数' : `展开全部 ${bookRows.length} 项` }}
+            <van-icon :name="paramsExpanded ? 'arrow-up' : 'arrow-down'" />
+          </button>
         </section>
 
         <PriceIndex v-if="pi" :data="pi" />
 
+        <!-- 卖家 -->
+        <section class="card seller-card">
+          <button class="seller-main" type="button" @click="openSeller">
+            <van-image
+              v-if="seller?.avatar && !avatarFailed"
+              round
+              width="48"
+              height="48"
+              :src="seller.avatar"
+              @error="avatarFailed = true"
+            />
+            <span v-else class="avatar-fallback">{{ (seller?.nickname || '同')[0] }}</span>
+            <span class="seller-info">
+              <span class="seller-name">
+                {{ seller?.nickname || '同校同学' }}
+                <span v-if="seller?.verifyState === 'VERIFIED'" class="mini-tag">已认证</span>
+              </span>
+              <span class="seller-sub">{{ seller?.college || '校内同学' }}</span>
+            </span>
+            <van-icon name="arrow" class="seller-arrow" />
+          </button>
+          <div class="seller-foot">
+            <span class="credit">
+              信用分 <strong>{{ seller?.creditScore ?? '--' }}</strong>
+              <span class="dot"></span>
+              {{ onSaleCount }} 本在售
+            </span>
+            <van-button size="small" round plain type="primary" @click="openSeller">进店看看</van-button>
+          </div>
+        </section>
+
+        <!-- 评价 -->
+        <section class="card review-card">
+          <div class="between section-head">
+            <h2>同学评价 <span class="muted">({{ reviewTotal }})</span></h2>
+            <span v-if="reviewTotal" class="avg"><van-icon name="star" /> {{ avgRating }}</span>
+          </div>
+
+          <div v-if="reviewLoading" class="popup-loading">
+            <van-loading size="22">正在加载评价</van-loading>
+          </div>
+          <ul v-else-if="reviews.length" class="review-list">
+            <li v-for="r in reviews" :key="r.id" class="review-item">
+              <div class="between">
+                <strong class="reviewer">{{ r.reviewerName }}</strong>
+                <span class="stars">{{ starText(r.rating) }}</span>
+              </div>
+              <p class="review-text">{{ r.content || '买家没有填写评价内容' }}</p>
+              <small class="muted">{{ r.createdAt ? relTime(r.createdAt) : '' }}</small>
+            </li>
+          </ul>
+          <EmptyState v-else text="卖家还没有收到评价" icon="💬" />
+          <button v-if="reviewTotal > reviews.length" class="link-btn" type="button" @click="openSeller">
+            查看全部 {{ reviewTotal }} 条评价 <van-icon name="arrow" />
+          </button>
+        </section>
+
+        <!-- 同款教材 -->
+        <section v-if="similar.length" class="card">
+          <div class="between section-head">
+            <h2>同款教材还有 {{ similar.length }} 本</h2>
+            <span class="muted">低价优先</span>
+          </div>
+          <div class="similar-scroll">
+            <button
+              v-for="s in similar"
+              :key="s.id"
+              class="mini-card"
+              type="button"
+              @click="router.push(`/listing/${s.id}`)"
+            >
+              <span class="mini-cover">
+                <img v-if="usableCover(s.coverUrl)" :src="s.coverUrl" alt="" @error="onImgError" />
+                <span v-else class="mini-char">{{ (s.title || '书')[0] }}</span>
+              </span>
+              <span class="mini-price">{{ money(s.price) }}</span>
+              <span class="mini-title">{{ s.title }}</span>
+              <span class="mini-cond">{{ conditionText(s.conditionLevel) }}</span>
+            </button>
+          </div>
+        </section>
+
         <p class="safe-tip">
           <van-icon name="shield-o" />
-          建议在自提点当面验书，确认无误后再核销；平台资金在核销前由担保交易托管。
+          平台建议在校内自提点当面验书、核对 ISBN 与品相后再核销；不要脱离平台私下转账。
         </p>
       </div>
 
+      <!-- 底部操作栏 -->
       <div class="action-bar">
         <div class="action-inner">
-          <button class="fav-btn" type="button" :class="{ on: favored }" @click="toggleFavorite">
+          <button class="bar-icon" type="button" :class="{ disabled: isOwner }" @click="openChat">
+            <van-icon name="chat-o" size="20" />
+            <span>私信</span>
+          </button>
+          <button class="bar-icon" type="button" :class="{ on: favored }" @click="toggleFavorite">
             <van-icon :name="favored ? 'star' : 'star-o'" size="20" />
             <span>{{ favored ? '已收藏' : '收藏' }}</span>
           </button>
 
           <template v-if="isOwner">
-            <span class="owner-tip">这是我发布的</span>
+            <span class="owner-tip">这是我发布的教材</span>
             <van-button
-              v-if="listing?.status === 'ON_SALE'"
-              size="small"
+              class="offline-btn"
               round
               plain
               type="danger"
               :loading="offlining"
+              :disabled="listing?.status !== 'ON_SALE'"
               @click="offline"
             >
-              下架
+              {{ listing?.status === 'ON_SALE' ? '下架' : '已下架' }}
             </van-button>
           </template>
           <template v-else>
-            <van-button
-              class="chat-btn"
-              size="small"
-              round
-              plain
-              icon="chat-o"
-              :loading="chatBusy"
-              @click="openChat"
-            >
-              聊一聊
-            </van-button>
             <van-button
               class="want-btn"
               round
@@ -135,18 +270,44 @@
               :disabled="listing?.status !== 'ON_SALE'"
               @click="openBuy"
             >
-              {{ listing?.status === 'ON_SALE' ? '我想要' : listingStatusText(listing?.status) }}
+              {{ wantText }}
             </van-button>
           </template>
         </div>
       </div>
 
-      <van-popup v-model:show="pointPopup" position="bottom" round :style="{ maxHeight: '78%' }">
-        <div class="popup">
-          <div class="popup-head between">
-            <strong>选择自提点</strong>
-            <van-icon name="cross" size="18" @click="pointPopup = false" />
+      <!-- 服务说明 -->
+      <van-popup v-model:show="servicePopup" round position="bottom" :style="{ maxHeight: '70%' }">
+        <div class="sheet">
+          <p class="sheet-title">平台服务</p>
+          <p class="muted sheet-sub">交易由平台担保：钱先不在卖家手里，核销后才结算。</p>
+          <ul class="promise-list">
+            <li v-for="p in promises" :key="p.title">
+              <strong>{{ p.title }}</strong>
+              <span class="muted">{{ p.desc }}</span>
+            </li>
+          </ul>
+          <div class="popup-foot">
+            <van-button block round type="primary" @click="servicePopup = false">知道了</van-button>
           </div>
+        </div>
+      </van-popup>
+
+      <!-- 展示视频 -->
+      <van-popup v-model:show="videoPopup" round position="bottom" :style="{ maxHeight: '80%' }">
+        <div class="sheet">
+          <p class="sheet-title">卖家展示视频</p>
+          <video v-if="listing?.videoUrl" class="detail-video" :src="listing.videoUrl" controls playsinline></video>
+          <div class="popup-foot">
+            <van-button block round @click="videoPopup = false">关闭</van-button>
+          </div>
+        </div>
+      </van-popup>
+
+      <!-- 下单：选自提点 -->
+      <van-popup v-model:show="pointPopup" round position="bottom" :style="{ maxHeight: '80%' }">
+        <div class="sheet">
+          <p class="sheet-title">选择面交 / 自提点</p>
           <p class="muted popup-hint">下单后请到该自提点与卖家当面验书，并出示核销码。</p>
 
           <div v-if="pointLoading" class="popup-loading">
@@ -204,12 +365,21 @@
 <script setup>
 import { computed, onMounted, ref } from 'vue'
 import { useRoute, useRouter } from 'vue-router'
-import { showConfirmDialog, showToast } from 'vant'
-import { catalogApi, conversationApi, listingApi, orderApi, pickupApi } from '@/api'
+import { showConfirmDialog, showImagePreview, showToast } from 'vant'
+import { catalogApi, conversationApi, listingApi, orderApi, pickupApi, socialApi } from '@/api'
 import { useUserStore } from '@/store/user'
-import { conditionText, listingStatusText, money, newRequestId, relTime } from '@/utils/format'
+import {
+  conditionText,
+  money,
+  newRequestId,
+  relTime,
+  shortDate,
+  usableCover
+} from '@/utils/format'
 import PriceIndex from '@/components/PriceIndex.vue'
 import EmptyState from '@/components/EmptyState.vue'
+
+const PARAM_PREVIEW = 3
 
 const route = useRoute()
 const router = useRouter()
@@ -221,6 +391,17 @@ const loading = ref(true)
 const loadError = ref('')
 const pi = ref(null)
 const avatarFailed = ref(false)
+
+const galleryIndex = ref(0)
+const videoPopup = ref(false)
+const servicePopup = ref(false)
+const paramsExpanded = ref(false)
+
+const reviews = ref([])
+const reviewTotal = ref(0)
+const reviewLoading = ref(false)
+const similar = ref([])
+const onSaleCount = ref(0)
 
 const pointPopup = ref(false)
 const points = ref([])
@@ -246,9 +427,45 @@ const isOwner = computed(
     Number(seller.value.id) === Number(store.userId)
 )
 
-function openSeller() {
-  if (seller.value?.id) router.push(`/user/${seller.value.id}`)
-}
+const services = ['担保交易', '当面验书', '7 天售后']
+
+const promises = [
+  { title: '担保交易', desc: '下单即锁定这本教材，确认收货（核销）后平台才把钱结算给卖家。' },
+  { title: '当面验书', desc: '在校内自提点见面，核对 ISBN、品相与照片是否一致，再决定是否核销。' },
+  { title: '7 天售后', desc: '核销后如发现与描述严重不符，可在订单里申请退货退款，平台介入判责。' }
+]
+
+const firstChar = computed(() => (listing.value?.title || textbook.value?.title || '书')[0])
+
+const priceValue = computed(() => Number(listing.value?.price ?? 0))
+const priceInt = computed(() => String(Math.floor(priceValue.value)))
+const priceDec = computed(() => priceValue.value.toFixed(2).split('.')[1] || '00')
+const saving = computed(() => {
+  const origin = Number(listing.value?.originalPrice ?? 0)
+  return origin > priceValue.value ? origin - priceValue.value : 0
+})
+
+const statusTip = computed(() => {
+  const s = listing.value?.status
+  if (!s || s === 'ON_SALE') return ''
+  if (s === 'LOCKED') return '已被下单锁定'
+  if (s === 'SOLD') return '已售出'
+  if (s === 'OFF_SHELF') return '卖家已下架'
+  return '暂不可交易'
+})
+
+const wantText = computed(() => {
+  const s = listing.value?.status
+  if (s === 'LOCKED') return '已被下单'
+  if (s === 'SOLD') return '已售出'
+  if (s === 'OFF_SHELF') return '已下架'
+  return '我想要'
+})
+
+const sourceText = computed(() => {
+  if (!course.value?.name) return '同学自行发布'
+  return `${course.value.name} 指定教材`
+})
 
 const gallery = computed(() => {
   const raw = detail.value?.images
@@ -272,6 +489,34 @@ const bookRows = computed(() => {
   ].filter((row) => row.value)
 })
 
+const visibleRows = computed(() =>
+  paramsExpanded.value ? bookRows.value : bookRows.value.slice(0, PARAM_PREVIEW)
+)
+
+const avgRating = computed(() => {
+  if (!reviews.value.length) return '--'
+  const sum = reviews.value.reduce((acc, r) => acc + Number(r.rating || 0), 0)
+  return (sum / reviews.value.length).toFixed(1)
+})
+
+function starText(rating) {
+  const n = Math.max(0, Math.min(5, Math.round(Number(rating) || 0)))
+  return '★'.repeat(n) + '☆'.repeat(5 - n)
+}
+
+function previewGallery(index) {
+  if (!gallery.value.length) return
+  showImagePreview({
+    images: gallery.value,
+    startPosition: index,
+    closeable: true
+  })
+}
+
+function openSeller() {
+  if (seller.value?.id) router.push(`/user/${seller.value.id}`)
+}
+
 function onImgError(e) {
   // 图片链接失效时隐藏，避免出现破图图标
   e.target.style.visibility = 'hidden'
@@ -293,8 +538,13 @@ async function load() {
   try {
     const res = await listingApi.detail(id)
     detail.value = res
+    galleryIndex.value = 0
     const bookId = res?.listing?.textbookId
+    const sellerId = res?.seller?.id
     if (bookId) loadPriceIndex(bookId)
+    loadReviews(sellerId)
+    loadSimilar(res?.listing)
+    loadSellerStats(sellerId)
   } catch {
     detail.value = null
     loadError.value = '教材不存在或已下架'
@@ -309,6 +559,52 @@ async function loadPriceIndex(bookId) {
   } catch {
     // 价格指数是锦上添花，失败不影响主流程
     pi.value = null
+  }
+}
+
+async function loadReviews(sellerId) {
+  if (!sellerId) return
+  reviewLoading.value = true
+  try {
+    const res = await socialApi.userReviews(sellerId, { page: 1, size: 3 })
+    reviews.value = res?.records || []
+    reviewTotal.value = Number(res?.total || 0)
+  } catch {
+    reviews.value = []
+    reviewTotal.value = 0
+  } finally {
+    reviewLoading.value = false
+  }
+}
+
+async function loadSimilar(current) {
+  if (!current) return
+  const clean = (rows) =>
+    (rows || [])
+      .filter((r) => Number(r.id) !== Number(id))
+      .filter((r) => r.status === 'ON_SALE')
+      .sort((a, b) => Number(a.price) - Number(b.price))
+  try {
+    if (current.textbookId) {
+      const res = await listingApi.search({ textbookId: current.textbookId, page: 1, size: 12 })
+      similar.value = clean(res?.records).slice(0, 8)
+    }
+    if (!similar.value.length && current.courseId) {
+      const res = await listingApi.search({ courseId: current.courseId, page: 1, size: 12 })
+      similar.value = clean(res?.records).slice(0, 8)
+    }
+  } catch {
+    similar.value = []
+  }
+}
+
+async function loadSellerStats(sellerId) {
+  if (!sellerId) return
+  try {
+    const res = await listingApi.search({ sellerId, page: 1, size: 50 })
+    onSaleCount.value = (res?.records || []).filter((r) => r.status === 'ON_SALE').length
+  } catch {
+    onSaleCount.value = 0
   }
 }
 
@@ -421,311 +717,683 @@ onMounted(load)
 
 <style scoped>
 .detail-page {
-  padding-bottom: 96px;
+  padding-bottom: 104px;
   background: var(--bg);
 }
+
+/* ---------- 骨架 ---------- */
 .loading-wrap {
   padding-top: 12px;
 }
-.loading-cover {
-  height: 240px;
-  border-radius: var(--radius);
+.skeleton-cover {
+  height: 260px;
+  border-radius: var(--radius-lg);
+  background: linear-gradient(100deg, #eef2ef 30%, #f7faf8 50%, #eef2ef 70%);
+  background-size: 200% 100%;
+  animation: shine 1.2s infinite linear;
 }
-.loading-line {
-  height: 16px;
-  margin-top: 16px;
-}
-.loading-line.short {
-  width: 50%;
-}
-.video-card {
+.skeleton-line {
+  height: 14px;
   margin-top: 12px;
+  border-radius: 7px;
+  background: #eef2ef;
 }
-.detail-video {
-  width: 100%;
-  border-radius: 10px;
-  background: #000;
+.w40 {
+  width: 40%;
+}
+.w60 {
+  width: 60%;
+}
+.w70 {
+  width: 70%;
+}
+.w80 {
+  width: 80%;
+}
+@keyframes shine {
+  from {
+    background-position: 120% 0;
+  }
+  to {
+    background-position: -60% 0;
+  }
+}
+
+/* ---------- 图廊 ---------- */
+.gallery-bleed {
+  margin: 0;
+}
+@media (min-width: 641px) {
+  .gallery-bleed {
+    max-width: 1160px;
+    margin: 10px auto 0;
+    padding: 0 12px;
+  }
+  .gallery-bleed .gallery {
+    border-radius: var(--radius-lg);
+    box-shadow: var(--shadow);
+  }
 }
 .gallery {
   position: relative;
-  margin-top: 10px;
-  border-radius: var(--radius-lg);
+  aspect-ratio: 1 / 1;
+  max-height: 460px;
   overflow: hidden;
-  background: linear-gradient(135deg, var(--brand-weak), #f6f8f7);
-  aspect-ratio: 4 / 3;
-  max-height: 360px;
-  box-shadow: var(--shadow);
+  background: linear-gradient(135deg, var(--brand-weak), #f2f6f3);
 }
 .gallery :deep(.van-swipe) {
+  position: relative;
+  z-index: 1;
+}
+.gallery :deep(.van-swipe),
+.gallery :deep(.van-swipe-item) {
   height: 100%;
 }
-.gallery :deep(img) {
+.gallery-fallback {
+  position: absolute;
+  inset: 0;
+  z-index: 0;
+  display: flex;
+  flex-direction: column;
+  align-items: center;
+  justify-content: center;
+  gap: 8px;
+  color: var(--muted);
+  font-size: 12px;
+}
+.gallery img {
   width: 100%;
   height: 100%;
   object-fit: cover;
+  display: block;
 }
-.gallery-fallback {
+.gallery-empty {
   height: 100%;
   display: flex;
   flex-direction: column;
   align-items: center;
   justify-content: center;
-  gap: 6px;
-  color: #7fb69b;
-  background: linear-gradient(135deg, var(--brand-weak), #f6f8f7);
-}
-.gallery-fallback span {
-  font-size: 58px;
-  font-weight: 800;
-  color: #4f9274;
-  letter-spacing: 2px;
-}
-.gallery-fallback small {
+  gap: 8px;
   color: var(--muted);
 }
-.sold-mask {
-  position: absolute;
-  inset: 0;
-  background: rgba(28, 34, 38, 0.45);
-  color: #fff;
-  font-size: 20px;
-  font-weight: 700;
+.empty-char {
+  width: 88px;
+  height: 88px;
+  border-radius: 24px;
   display: grid;
   place-items: center;
-  letter-spacing: 2px;
+  font-size: 34px;
+  font-weight: 800;
+  color: var(--brand);
+  background: #fff;
+  box-shadow: var(--shadow);
 }
-.main-card {
+.counter {
+  position: absolute;
+  right: 12px;
+  bottom: 12px;
+  z-index: 2;
+  padding: 3px 10px;
+  border: none;
+  border-radius: 999px;
+  font-size: 12px;
+  color: #fff;
+  background: rgba(12, 24, 18, 0.55);
+  backdrop-filter: blur(6px);
+}
+.video-chip {
+  position: absolute;
+  left: 12px;
+  bottom: 12px;
+  z-index: 2;
+  display: inline-flex;
+  align-items: center;
+  gap: 4px;
+  padding: 4px 10px;
+  border: none;
+  border-radius: 999px;
+  font-size: 12px;
+  color: #fff;
+  background: rgba(12, 24, 18, 0.55);
+  backdrop-filter: blur(6px);
+}
+.status-veil {
+  position: absolute;
+  inset: 0;
+  display: grid;
+  place-items: center;
+  font-size: 20px;
+  font-weight: 800;
+  letter-spacing: 2px;
+  color: #fff;
+  background: rgba(12, 24, 18, 0.44);
+  backdrop-filter: blur(1px);
+}
+
+/* ---------- 主体 ---------- */
+.body > .card,
+.body > :deep(.price-index) {
   margin-top: 12px;
+}
+.head-card {
+  margin-top: -18px;
+  padding-top: 18px;
+  border-radius: var(--radius-lg) var(--radius-lg) var(--radius-lg) var(--radius-lg);
+  position: relative;
 }
 .price-row {
   display: flex;
-  align-items: baseline;
-  gap: 8px;
-  flex-wrap: wrap;
+  align-items: flex-end;
+  justify-content: space-between;
+  gap: 10px;
 }
-.price.big {
-  font-size: 30px;
-  letter-spacing: -0.6px;
-  line-height: 1.1;
+.price-box {
+  display: flex;
+  align-items: baseline;
+  color: var(--accent);
+  font-weight: 800;
+  line-height: 1;
+}
+.price-box .cur {
+  font-size: 16px;
+}
+.price-box .int {
+  font-size: 34px;
+  letter-spacing: -0.5px;
+}
+.price-box .dec {
+  font-size: 18px;
+}
+.save-tag {
+  margin-left: 8px;
+  padding: 2px 8px;
+  border-radius: 6px;
+  font-size: 11px;
+  font-weight: 600;
+  color: #b23c12;
+  background: #fdece4;
+}
+.fame {
+  display: flex;
+  flex-direction: column;
+  align-items: flex-end;
+  gap: 2px;
+  font-size: 11px;
+  color: var(--muted);
 }
 .origin {
-  color: var(--muted);
+  display: block;
+  margin-top: 8px;
   font-size: 12px;
+  color: var(--muted);
 }
 .title {
-  margin: 10px 0 8px;
-  font-size: 19px;
-  line-height: 1.45;
+  margin: 8px 0 0;
+  font-size: 18px;
   font-weight: 700;
-  letter-spacing: 0.2px;
+  line-height: 1.42;
+  color: var(--ink);
+  display: -webkit-box;
+  -webkit-line-clamp: 2;
+  -webkit-box-orient: vertical;
+  overflow: hidden;
 }
-.meta-row {
+.service-row {
+  width: 100%;
+  margin-top: 12px;
+  padding: 0;
   display: flex;
   align-items: center;
-  flex-wrap: wrap;
   gap: 12px;
+  border: none;
+  background: none;
+  font-size: 12px;
+  color: var(--ink-2);
+  text-align: left;
+}
+.service-item {
+  display: inline-flex;
+  align-items: center;
+  gap: 3px;
+  white-space: nowrap;
+}
+.service-item :deep(.van-icon) {
+  color: var(--brand);
+  font-size: 13px;
+}
+.service-arrow {
+  margin-left: auto;
   color: var(--muted);
   font-size: 12px;
+}
+.tag-row {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 8px;
+  margin-top: 12px;
+}
+.cond-tag {
+  padding: 3px 10px;
+  border-radius: 8px;
+  font-size: 12px;
+  font-weight: 600;
+  color: #fff;
+  background: linear-gradient(120deg, var(--brand), var(--brand-2));
 }
 .meta {
   display: inline-flex;
   align-items: center;
   gap: 3px;
+  font-size: 12px;
+  color: var(--muted);
+}
+
+.section-head {
+  margin-bottom: 10px;
+}
+.section-head h2 {
+  margin: 0;
+  font-size: 15px;
+  font-weight: 700;
+  color: var(--ink);
+}
+.cond-line {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  margin-bottom: 8px;
 }
 .desc {
-  margin: 14px 0 0;
-  padding-top: 14px;
-  border-top: 1px dashed var(--line);
+  margin: 0;
+  font-size: 13.5px;
+  line-height: 1.72;
   color: var(--ink-2);
-  font-size: 14px;
-  line-height: 1.75;
   white-space: pre-wrap;
   word-break: break-word;
 }
-.seller-card {
-  margin-top: 12px;
+.link-btn {
+  margin-top: 10px;
+  padding: 0;
+  display: inline-flex;
+  align-items: center;
+  gap: 2px;
+  border: none;
+  background: none;
+  font-size: 12.5px;
+  color: var(--brand);
 }
-.seller {
+
+.info-card {
+  padding-top: 12px;
+  padding-bottom: 12px;
+}
+.info-line {
+  display: flex;
+  gap: 12px;
+  padding: 5px 0;
+  font-size: 13px;
+  line-height: 1.5;
+}
+.info-line .label {
+  flex: 0 0 62px;
+  color: var(--muted);
+}
+.info-line .value {
+  flex: 1;
+  min-width: 0;
+  color: var(--ink-2);
+}
+
+.param-list {
+  margin: 0;
+}
+.param-row {
+  display: flex;
+  gap: 12px;
+  padding: 6px 0;
+  font-size: 13px;
+  line-height: 1.5;
+  border-bottom: 1px dashed rgba(22, 32, 28, 0.06);
+}
+.param-row:last-child {
+  border-bottom: none;
+}
+.param-row dt {
+  flex: 0 0 62px;
+  color: var(--muted);
+}
+.param-row dd {
+  margin: 0;
+  flex: 1;
+  min-width: 0;
+  color: var(--ink-2);
+  word-break: break-word;
+}
+.expand {
+  margin-top: 4px;
+}
+
+/* ---------- 卖家 ---------- */
+.seller-main {
+  width: 100%;
   display: flex;
   align-items: center;
-  gap: 12px;
+  gap: 10px;
+  padding: 0;
+  border: none;
+  background: none;
+  text-align: left;
 }
-.seller.clickable {
-  cursor: pointer;
-}
-.seller-arrow {
-  color: var(--ink-3, #94a3b8);
-  font-size: 14px;
-}
-.avatar {
+.avatar-fallback {
+  flex: 0 0 48px;
   width: 48px;
   height: 48px;
   border-radius: 50%;
+  display: grid;
+  place-items: center;
+  font-size: 18px;
+  font-weight: 700;
+  color: var(--brand);
+  background: var(--brand-weak);
+}
+.seller-info {
+  flex: 1;
+  min-width: 0;
+  display: flex;
+  flex-direction: column;
+  gap: 3px;
+}
+.seller-name {
+  display: inline-flex;
+  align-items: center;
+  gap: 6px;
+  font-size: 15px;
+  font-weight: 700;
+  color: var(--ink);
+}
+.mini-tag {
+  padding: 1px 6px;
+  border-radius: 5px;
+  font-size: 10px;
+  font-weight: 600;
+  color: var(--brand);
+  background: var(--brand-weak);
+}
+.seller-sub {
+  font-size: 12px;
+  color: var(--muted);
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+.seller-arrow {
+  color: var(--muted);
+}
+.seller-foot {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 10px;
+  margin-top: 12px;
+  padding-top: 12px;
+  border-top: 1px solid var(--line);
+}
+.credit {
+  display: inline-flex;
+  align-items: center;
+  gap: 4px;
+  font-size: 12px;
+  color: var(--muted);
+}
+.credit strong {
+  font-size: 14px;
+  color: var(--brand);
+  font-variant-numeric: tabular-nums;
+}
+.credit .dot {
+  width: 3px;
+  height: 3px;
+  border-radius: 50%;
+  background: var(--line);
+}
+
+/* ---------- 评价 ---------- */
+.avg {
+  display: inline-flex;
+  align-items: center;
+  gap: 3px;
+  font-size: 13px;
+  font-weight: 700;
+  color: var(--accent);
+}
+.review-list {
+  margin: 0;
+  padding: 0;
+  list-style: none;
+  display: grid;
+  gap: 12px;
+}
+.review-item {
+  padding-bottom: 12px;
+  border-bottom: 1px dashed rgba(22, 32, 28, 0.08);
+}
+.review-item:last-child {
+  padding-bottom: 0;
+  border-bottom: none;
+}
+.reviewer {
+  font-size: 13px;
+  color: var(--ink);
+}
+.stars {
+  font-size: 12px;
+  letter-spacing: 1px;
+  color: #f0a72a;
+}
+.review-text {
+  margin: 6px 0 4px;
+  font-size: 13px;
+  line-height: 1.6;
+  color: var(--ink-2);
+  word-break: break-word;
+}
+
+/* ---------- 同款 ---------- */
+.similar-scroll {
+  display: flex;
+  gap: 10px;
+  overflow-x: auto;
+  padding-bottom: 4px;
+  scrollbar-width: none;
+}
+.similar-scroll::-webkit-scrollbar {
+  display: none;
+}
+.mini-card {
+  flex: 0 0 108px;
+  display: flex;
+  flex-direction: column;
+  gap: 4px;
+  padding: 0;
+  border: none;
+  background: none;
+  text-align: left;
+}
+.mini-cover {
+  width: 108px;
+  height: 108px;
+  border-radius: 12px;
   overflow: hidden;
   display: grid;
   place-items: center;
-  background: linear-gradient(135deg, #e3f1e9, #f2f7f4);
-  color: var(--brand);
-  font-size: 20px;
-  font-weight: 700;
-  flex: none;
-  box-shadow: 0 0 0 3px #fff, 0 2px 8px rgba(31, 106, 77, 0.16);
+  background: linear-gradient(135deg, var(--brand-weak), #f4f7f5);
 }
-.avatar img {
+.mini-cover img {
   width: 100%;
   height: 100%;
   object-fit: cover;
 }
-.seller-main {
-  flex: 1;
-  min-width: 0;
-}
-.seller-name {
-  display: flex;
-  align-items: center;
-  gap: 6px;
-}
-.seller-main p {
-  margin: 2px 0 0;
-}
-.credit {
-  text-align: center;
-  padding-left: 10px;
-  border-left: 1px solid var(--line);
-  flex: none;
-}
-.credit strong {
-  display: block;
+.mini-char {
+  font-size: 26px;
+  font-weight: 800;
   color: var(--brand);
-  font-size: 18px;
-  line-height: 1.2;
 }
-.credit small {
-  color: var(--muted);
-  font-size: 11px;
+.mini-price {
+  font-size: 14px;
+  font-weight: 800;
+  color: var(--accent);
 }
-.card-title {
-  margin: 0 0 10px;
-  font-size: 15px;
-}
-.info-list {
-  margin: 0;
-  display: grid;
-  gap: 8px;
-}
-.info-row {
-  display: flex;
-  gap: 12px;
-  font-size: 13px;
-  line-height: 1.5;
-}
-.info-row dt {
-  flex: none;
-  width: 56px;
-  color: var(--muted);
-}
-.info-row dd {
-  margin: 0;
-  flex: 1;
-  min-width: 0;
-  word-break: break-word;
-}
-.safe-tip {
-  margin: 16px 4px 0;
-  color: var(--muted);
+.mini-title {
   font-size: 12px;
-  line-height: 1.6;
+  line-height: 1.4;
+  color: var(--ink-2);
+  display: -webkit-box;
+  -webkit-line-clamp: 2;
+  -webkit-box-orient: vertical;
+  overflow: hidden;
+}
+.mini-cond {
+  font-size: 11px;
+  color: var(--muted);
+}
+
+.safe-tip {
   display: flex;
-  gap: 6px;
   align-items: flex-start;
+  gap: 6px;
+  margin: 14px 2px 0;
+  font-size: 11.5px;
+  line-height: 1.6;
+  color: var(--muted);
 }
 .safe-tip :deep(.van-icon) {
   margin-top: 2px;
   color: var(--brand);
 }
+
+/* ---------- 底部操作栏 ---------- */
 .action-bar {
   position: fixed;
   left: 0;
   right: 0;
   bottom: 0;
   z-index: 30;
-  background: rgba(255, 255, 255, 0.94);
-  backdrop-filter: saturate(160%) blur(14px);
-  border-top: 1px solid rgba(22, 32, 28, 0.06);
-  box-shadow: 0 -8px 24px -18px rgba(16, 32, 24, 0.5);
-  padding: 10px 12px calc(10px + env(safe-area-inset-bottom, 0px));
+  padding-bottom: env(safe-area-inset-bottom, 0px);
+  background: rgba(255, 255, 255, 0.92);
+  backdrop-filter: blur(12px);
+  box-shadow: 0 -6px 24px -16px rgba(16, 32, 24, 0.4);
 }
 .action-inner {
-  max-width: 1120px;
+  width: 100%;
+  max-width: 1160px;
   margin: 0 auto;
+  padding: 8px 12px;
   display: flex;
   align-items: center;
   gap: 12px;
 }
-.fav-btn {
-  border: 0;
-  background: none;
-  color: var(--muted);
+.bar-icon {
+  flex: 0 0 auto;
+  min-width: 44px;
   display: flex;
   flex-direction: column;
   align-items: center;
   gap: 2px;
-  font-size: 11px;
-  padding: 0 6px;
-  cursor: pointer;
+  padding: 2px 0;
+  border: none;
+  background: none;
+  font-size: 10.5px;
+  color: var(--ink-2);
 }
-.fav-btn.on {
-  color: #e5a000;
+.bar-icon.on {
+  color: var(--accent);
+}
+.bar-icon.disabled {
+  opacity: 0.45;
 }
 .owner-tip {
   flex: 1;
   text-align: right;
+  font-size: 12px;
   color: var(--muted);
-  font-size: 13px;
+}
+.offline-btn {
+  flex: 0 0 108px;
+  height: 42px;
 }
 .want-btn {
   flex: 1;
   height: 44px;
   font-size: 15px;
-  font-weight: 600;
-  letter-spacing: 0.5px;
+  font-weight: 700;
+  letter-spacing: 1px;
+  background: linear-gradient(120deg, var(--brand), var(--brand-2)) !important;
+  border-color: transparent !important;
+  box-shadow: 0 10px 22px -12px rgba(31, 106, 77, 0.9);
 }
-.chat-btn {
-  flex: none;
-  height: 44px;
-  padding: 0 14px;
+
+/* ---------- 弹层 ---------- */
+.sheet {
+  padding: 18px 16px calc(16px + env(safe-area-inset-bottom, 0px));
 }
-.popup {
-  padding: 16px 14px calc(14px + env(safe-area-inset-bottom, 0px));
-  display: flex;
-  flex-direction: column;
-  max-height: 78vh;
-}
-.popup-head {
+.sheet-title {
+  margin: 0 0 4px;
   font-size: 16px;
+  font-weight: 700;
+  color: var(--ink);
+  text-align: center;
+}
+.sheet-sub {
+  margin: 0 0 12px;
+  font-size: 12px;
+  text-align: center;
 }
 .popup-hint {
-  margin: 6px 0 12px;
+  margin: 0 0 12px;
+  font-size: 12px;
 }
 .popup-loading {
-  padding: 32px 0;
+  padding: 24px 0;
   display: grid;
   place-items: center;
 }
-.point-list {
-  overflow-y: auto;
+.promise-list {
+  margin: 0;
+  padding: 0;
+  list-style: none;
   display: grid;
-  gap: 8px;
-  padding: 2px;
+  gap: 12px;
+}
+.promise-list li {
+  display: flex;
+  flex-direction: column;
+  gap: 3px;
+  font-size: 13px;
+  line-height: 1.6;
+}
+.promise-list strong {
+  color: var(--ink);
+}
+.detail-video {
+  width: 100%;
+  margin-top: 8px;
+  border-radius: 12px;
+  background: #000;
+}
+.point-list {
+  display: grid;
+  gap: 10px;
 }
 .point-item {
   display: flex;
   align-items: center;
   gap: 10px;
+  padding: 12px;
   border: 1px solid var(--line);
-  border-radius: 12px;
-  padding: 10px 12px;
-  cursor: pointer;
+  border-radius: var(--radius);
+  background: #fff;
+  transition: border-color 0.18s ease, background 0.18s ease;
 }
 .point-item.active {
   border-color: var(--brand);
@@ -736,22 +1404,72 @@ onMounted(load)
   min-width: 0;
 }
 .point-main p {
-  margin: 2px 0 0;
+  margin: 4px 0 0;
   font-size: 12px;
 }
-.hours {
+.point-main .hours {
   display: flex;
   align-items: center;
   gap: 3px;
 }
 .popup-foot {
-  padding-top: 12px;
+  margin-top: 16px;
 }
 .empty-wrap {
-  margin-top: 16px;
-  padding: 0;
+  margin-top: 12px;
 }
-.empty-wrap :deep(.empty) {
-  padding: 42px 16px;
+
+@media (min-width: 641px) {
+  .gallery-bleed {
+    margin: 10px 0 0;
+    border-radius: var(--radius-lg);
+    overflow: hidden;
+    box-shadow: var(--shadow);
+  }
+  .head-card {
+    margin-top: 12px;
+  }
+}
+
+/* 桌面端：左图右文的双栏，和淘宝电脑版一致 */
+@media (min-width: 961px) {
+  .detail-page {
+    display: grid;
+    grid-template-columns: minmax(0, 430px) minmax(0, 1fr);
+    column-gap: 20px;
+    align-items: start;
+    max-width: 1160px;
+    margin: 0 auto;
+    padding: 0 12px 104px;
+  }
+  /* 导航栏占位与加载/空态横跨两栏 */
+  .detail-page > .van-nav-bar--fixed,
+  .detail-page > .container:not(.body) {
+    grid-column: 1 / -1;
+  }
+  .gallery-bleed {
+    grid-column: 1;
+    max-width: none;
+    margin: 12px 0 0;
+    padding: 0;
+    position: sticky;
+    top: 60px;
+  }
+  .gallery-bleed .gallery {
+    max-height: none;
+    aspect-ratio: 1 / 1;
+  }
+  .body {
+    grid-column: 2;
+    max-width: none;
+    margin: 12px 0 0;
+    padding: 0;
+  }
+  .head-card {
+    margin-top: 0;
+  }
+  .want-btn {
+    flex: 0 0 240px;
+  }
 }
 </style>

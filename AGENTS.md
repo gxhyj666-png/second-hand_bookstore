@@ -115,6 +115,8 @@ python tools/md2docx.py
 
 13. **发布商品必须 7 张照片、视频可选**：`ListingService.REQUIRED_IMAGES = 7`（封面、封底、版权页 + 4 张内页），`ListingService.publish` 过滤空白 URL 后不足 7 张直接 `40000`，报错写成「请上传 7 张教材照片（…），当前 N 张」；封面取第一张。理由：校园二手书纠纷八成来自「品相描述不符」，照片是唯一的验货凭据，靠前端提示挡不住；内页正好覆盖书名页、目录、笔记、磨损四个争议点。视频是加分项不做硬性要求。前端 `web/src/views/PublishView.vue` 的 `PHOTO_SLOTS` 四个内页位都标 `required`，`submit()` 先判数量再提交；`smoke.ps1`/`e2e-trade.ps1`/`flows.mjs` 与两个单测都备了 `SEVEN_PHOTOS` 常量。
 
+14. **教材详情页按淘宝「宝贝详情」的信息架构排**：`web/src/views/ListingDetailView.vue` 的顺序是「全宽图廊（1:1 + `1/7` 计数 + `showImagePreview` 大图）→ 价格/标题/服务承诺 → 品相与描述 → 交易信息 → 教材参数（默认 3 行可展开）→ 价格指数 → 卖家卡 → 同学评价 → 同款教材推荐 → 底部私信/收藏 + 我想要」。理由：二手书是"看品相才敢下单"的品类，淘宝那套顺序（图 → 价 → 承诺 → 参数 → 卖家 → 评价）已经被验证能降低决策成本，比自己拍脑袋的排布更稳；配色仍走本项目墨绿 token，不照搬淘宝橙。桌面端 ≥961px 用 `display:grid` 变「左图 sticky + 右信息流」双栏，手机仍是单列。**新增角标/浮层要显式给 `z-index`**：`.van-swipe` 自带 `z-index:1`，会盖住绝对定位的「1/7」计数与视频角标，必须给这两者 `z-index:2`。
+
 ## 8. 踩坑清单（都是实际踩过的，别再踩）
 
 | 现象 | 原因 / 修法 |
@@ -172,7 +174,7 @@ python tools/md2docx.py
 - **前端每个可点元素都必须有响应**（硬规则，2026-11-28 起）：开发过程中，页面上**每一个按钮、超链接、可点卡片/图标/单元格**都必须绑定点击行为并真的产生结果（跳页、弹层/抽屉、发起请求、Toast/确认框），**禁止留"占位按钮"或点了没反应的死链接**。
   - 新增交互三选一：①跳路由（`router.push`，目标路径必须在 `web/src/router/index.js` / `admin/src/router/index.js` 里存在）②弹层（`showDialog` / `van-popup` / `el-dialog`，必须能关闭）③调接口（成功与失败都要有反馈：Toast / `ElMessage` / 空态）。
   - 只做展示的元素**不要**写成按钮外观（用 `<span>`/`<div class="tag">`），避免用户误以为可点。
-  - 提交前端改动前必须跑 `node tools/check-clicks.mjs`，**必须以"0 个问题"通过**；它静态扫描 `web/src`、`admin/src` 下所有 `.vue`，报告三类问题：A 按钮/链接没有任何点击绑定、B `@click` 调用了未定义的函数、C `router.push` 指向不存在的路由（当前基线：57 个 `.vue` / 216 个可点元素 / 0 问题）。
+  - 提交前端改动前必须跑 `node tools/check-clicks.mjs`，**必须以"0 个问题"通过**；它静态扫描 `web/src`、`admin/src` 下所有 `.vue`，报告三类问题：A 按钮/链接没有任何点击绑定、B `@click` 调用了未定义的函数、C `router.push` 指向不存在的路由（当前基线：58 个 `.vue` / 229 个可点元素 / 0 问题）。
   - 改了页面结构或路由后，还要跑一次实机检查（后端 8088 + 前端 dev server 在跑）：`node tools/check-clicks.mjs --live`（默认查 web 5174）与 `node tools/check-clicks.mjs --live --app=admin --url=http://localhost:5173`。它会用无头 Edge 逐条打开路由表里的路径，报告**白屏 / 控制台异常 / 已登录却被踢回登录页**；当前基线：web 28 条、admin 13 条全部正常；权限页（如用学生账号打开 `/operator`）会被识别为"无权限（当前账号跳过）"，不算异常。
   - 关键流程（登录、下单、支付、核销、退款、商户上下架、运营兑换）的按钮，除静态检查外还要用无头 Edge 真的点一遍并读 DOM 结果：点完必须读一个可核对的结果（`.van-toast` 文案 / `location.hash` / 列表条数 / 状态标签），不能只看"页面能打开"。登录和页面地址可用 `--account` / `--password` / `--url` 指定。2026-11-28 实测通过：订单页「售后」筛选（5→4 张卡）、我的发布「下架」确认弹窗 + Toast「已下架」、商户工作台指标格跳 `/merchant/orders`、查看店铺主页跳 `/shop/1`、商户底部导航 5 个 tab 跳结算页，全程 0 控制台异常。
   - 大改版或多页同时改动时，用 `node tools/check-clicks.mjs --clicks` 逐按钮真点（`Input.dispatchMouseEvent` 走真实坐标，能抓到「被装饰层/固定栏压住」这类只有手机上暴露的问题）：`--url= --api= --account= --password= --logintype= --limit= --routes=`，破坏性文案自动跳过，文件选择器算响应，loading 蒙层会等消失，被守卫踢回登录页的路由标记跳过。**2026-11-30 基线**：线上 web 118 次点击 / 0 个没反应、商户账号 69 / 0、后台 27 / 0；本地演示数据 139 / 0。`--clicks` 不通过时必须逐条复验再判定，误报常见于「只改 active class」「打开系统文件选择器」这两类。
