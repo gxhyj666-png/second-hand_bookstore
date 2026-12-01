@@ -147,6 +147,8 @@ class IsbnServiceTest {
         assertEquals("9780306406157", saved.getIsbn13());
         assertEquals("Error-correction Coding for Digital Communications", saved.getTitle());
         assertEquals("ENABLED", saved.getStatus());
+        // 不依赖 DDL 的中文 DEFAULT（线上曾写成乱码），入库时显式给分类
+        assertEquals("通识", saved.getCategory());
         assertEquals("第 2 版", saved.getEdition());
         assertEquals(2001, saved.getPublishYear());
         assertEquals(0, new java.math.BigDecimal("88.00").compareTo(saved.getPrice()));

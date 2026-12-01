@@ -143,6 +143,9 @@ public class IsbnService {
         book.setPrice(toDecimal(res.get("price")));
         book.setCoverUrl(blankToNull(text(res.get("coverUrl"))));
         book.setPublishYear(yearOf(text(res.get("pubDate"))));
+        // 分类第三方不给，显式写「通识」：不依赖 DDL 里的中文 DEFAULT——线上 MySQL 建库时
+        // 那个默认值曾被非 utf8mb4 客户端写成了乱码（`å…¬å…±è¯¾`），显式写入才稳。
+        book.setCategory("通识");
         book.setStatus("ENABLED");
         try {
             textbookMapper.insert(book);

@@ -75,6 +75,12 @@ UPDATE sys_user SET role='MERCHANT' WHERE merchant_id > 0 AND role IN ('STUDENT'
 UPDATE sys_upgrade_code SET status='REVOKED', remark='商户进阶码已停用'
   WHERE target_role='MERCHANT' AND status='UNUSED';
 SQL
+  # 教材分类：DDL 里的中文 DEFAULT 在容器初始化时按非 utf8mb4 客户端导入过，默认值成了乱码
+  # （`å…¬å…±è¯¾`）；这里用 utf8mb4 连接重设默认值并修回历史乱码行（幂等）。
+  docker exec -i tl-mysql mysql --default-character-set=utf8mb4 -uroot -proot textbook_loop >/dev/null 2>&1 <<'SQL' || fail E_DB_MIGRATE "教材分类默认值修复失败"
+ALTER TABLE sys_textbook MODIFY COLUMN category VARCHAR(32) NOT NULL DEFAULT '通识' COMMENT '公共课/专业基础/专业核心/通识';
+UPDATE sys_textbook SET category='通识' WHERE category NOT IN ('公共课','专业基础','专业核心','通识');
+SQL
 fi
 
 echo "[5/8] 构建并启动容器（含前端，约 5-10 分钟）"

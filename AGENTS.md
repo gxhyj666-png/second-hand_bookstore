@@ -136,6 +136,7 @@ python tools/md2docx.py
 | 打开选择器立刻报 `TypeError: Cannot use 'in' operator to search for 'children' in 文本` | Vant 4 的 `van-picker` 只接受 `{ text, value }` 对象数组（内部 `getColumnsType` 做 `'children' in firstColumn`，字符串会抛错）。别传 `['管理学院', ...]`，统一 `list.map((x) => ({ text: x, value: x }))`，`@confirm` 取 `selectedValues[0]` |
 | 接口报 `50000 服务器内部错误：NullPointerException`，栈里是 `ImmutableCollections$ListN.indexOf` | `List.of(...).contains(null)` 会抛 NPE（不可变集合拒绝 null 查询）。凡是 `CONDITIONS.contains(condition)` 这类校验，必须先 `condition == null` 判断再 contains（`ListingService.publish` 曾因此把「缺品相」变成 50000，2026-12-01 修） |
 | ISBN 查询「两个不同的号识别出同一本书」 | 云市场「ISBN 标准书号查询」对不存在的号**不报错**，而是模糊匹配回落成同一本（实测 `1234567890` / `1234567899` 都返回 `9781234567897`《Share That Knowledge!》）。`service/IsbnService.java` 现在先自己校验（13 位算 EAN-13 校验位；10 位校验 ISBN-10 并换算成 13 位，末位可 X），再查本地教材库 → 第三方；上游返回的 ISBN 与请求不一致时按「未收录」返回并提示手填，绝不把别的书塞进发布表单（2026-12-01 修，`IsbnServiceTest` 12 条钉住）；识别到库外新书时 `POST /v1/textbooks/from-isbn` 按 ISBN 幂等落成教材库条目再发布 |
+| MySQL 里中文 DEFAULT 变乱码（`å…¬å…±è¯¾`） | `db/schema.sql` 的 `DEFAULT '公共课'` 在容器初始化时按非 utf8mb4 客户端导入，默认值本身存成了乱码，新建行不写该列就带上乱码。修法：代码里显式写值（`IsbnService` 入库固定 `category='通识'`），部署脚本用 `mysql --default-character-set=utf8mb4` 重设默认值并修历史行（2026-12-01 踩到） |
 
 ## 9. 当前状态（详见 docs/09）
 
