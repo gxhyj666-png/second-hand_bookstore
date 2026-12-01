@@ -537,6 +537,12 @@ const buyerToken = buyerLogin.token;
 const seller = { user: newUser.user, token: newToken };
 const sellerToken = newToken;
 
+await expectFail(
+  '卖家不能购买自己发布的商品（应 40000）',
+  () => api('POST', '/v1/orders', { token: sellerToken, body: { listingId: listing.id, pointId: 0, requestId: `FLOW-SELF-${uniq()}` } }),
+  /40000[\s\S]*不能购买自己发布的商品/
+);
+
 await step('下单（幂等：同一 requestId 返回同一订单）', async () => {
   const requestId = `FLOW-IDEMP-${uniq()}`;
   const a = await api('POST', '/v1/orders', { token: buyerToken, body: { listingId: listing.id, pointId: 0, requestId } });

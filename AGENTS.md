@@ -55,7 +55,7 @@ powershell -NoProfile -ExecutionPolicy Bypass -File tools\reset-dev.ps1
 powershell -NoProfile -ExecutionPolicy Bypass -File tools\smoke.ps1        # 17 项主链路
 powershell -NoProfile -ExecutionPolicy Bypass -File tools\e2e-trade.ps1    # 23 项纠纷/私信/商户链路
 
-# 全模块业务流程验证（101 项断言，覆盖 14 段链路；需要 mock 后端，见 §11）
+# 全模块业务流程验证（102 项断言，覆盖 14 段链路；需要 mock 后端，见 §11）
 node tools\flows.mjs --base=http://127.0.0.1:8090
 
 # 构建
@@ -152,7 +152,7 @@ powershell -NoProfile -ExecutionPolicy Bypass -File tools\gen-demo-media.ps1
 
 - **已交付**：后端 38 表 / 146 个 Java 文件 / 134 个接口、web 35 个视图、admin 页面、`docs/01–13`、Word 版、部署脚本与 ECS 手册、Spug 真实短信、阿里云二要素实名、ISBN 双通道、一键环境配置与 IDEA `.run` 配置。
 - **学校字典**：`server/src/main/java/com/textbook/loop/common/SchoolCatalog.java` 内置桂林航天工业学院 11 个二级学院 / 41 个本科专业；年级按入学年份（`2023级`），可选区间 = 当年及往前 `yearSpan-1` 年（本科四年制 4 个年份、专科三年制 3 个，`app.school-level=UNDERGRADUATE|JUNIOR` 切换），`AuthService.updateProfile` 归一化并校验，越界 `40000`；资料页已去掉「宿舍」。
-- **验证基线**：`tools/smoke.ps1` 17/17、`tools/e2e-trade.ps1` 23/23、`tools/flows.mjs` **101/101**（14 段全链路）、`.\mvnw.cmd -B test` **40/40**（OrderFlowTest 7 + ListingFlowTest 9 + SchoolCatalogTest 6 + VerifyFlowTest 6 + IsbnServiceTest 12）；后端编译与两端 `pnpm build` 均通过。
+- **验证基线**：`tools/smoke.ps1` 17/17、`tools/e2e-trade.ps1` 23/23、`tools/flows.mjs` **102/102**（14 段全链路）、`.\mvnw.cmd -B test` **41/41**（OrderFlowTest 8 + ListingFlowTest 9 + SchoolCatalogTest 6 + VerifyFlowTest 6 + IsbnServiceTest 12）；后端编译与两端 `pnpm build` 均通过。
 - **未做**：287 份问卷回收、图片上 OSS、小程序口径收口、微信支付（按 m04487 搁置）。**线上已可访问**：`https://114-55-1-139.sslip.io`（HTTP 301 到 HTTPS，证书到期 2027-02-28，续期 `bash /opt/renew-cert.sh`）、后台 `http://114.55.1.139:8080`；安全组已放行 22/80/443/8080/8088；ECS 弹性公网 IP `114.55.1.139` 固定，`tools/update-server.ps1` 默认先试这个地址。系统测试章节（`docs/12`，53 条用例）、并发压测（`tools/perf`，实测 TPS 1057–1159、20 并发抢单成功 1 单）、四张论文图（`docs/13` + `docs/img`）、图片落盘（`FileController`）、admin 关 mock 均已完成（2026-11-28）。
 
 ## 10. 角色与身份口径（2026-11-28 作者确认，改之前先看）
@@ -176,8 +176,8 @@ powershell -NoProfile -ExecutionPolicy Bypass -File tools\gen-demo-media.ps1
 - **严格以任务书为边界**：开发范围以 `docs/11-任务书与选题表对照验证.md` 里那份任务书为准——**11 个功能模块 / 5 类角色（学生·团长·商户·运营·管理员）/ 任务书 37 张表（实现含 `sys_user_role` 共 38 张）**。任务书之外的新模块（支付渠道、社交动态、优惠券、竞价推广位、积分商城之类）**先问再决定**，不许"顺手加功能"。
 - **先读后写**：动任何接口前先看对应 `controller` + `service`，别按记忆猜字段名（实体是生成物，以 `db/schema.sql` 为准）。
 - **改表流程**：`db/schema.sql` → `node tools/gen-entities.js` → `node tools/gen-h2-schema.js` → 删本地 `data/` → 重启。
-- **验证要求**：改后端必须 `.\mvnw.cmd -q -DskipTests compile` 通过；改接口必须跑 `smoke.ps1` / `e2e-trade.ps1`；改前端必须 `pnpm build` 通过；**动了 Service 层交易/商品/认证/ISBN 状态机，再加跑 `.\mvnw.cmd -B test`（当前 40 条：`OrderFlowTest` 7 + `ListingFlowTest` 9 + `SchoolCatalogTest` 6 + `VerifyFlowTest` 6 + `IsbnServiceTest` 12，H2 内存库不碰 `data/`，约 35 秒）**。**不许说"应该能跑"**。
-  - **全链路回归**：改动横跨多个模块（订单 + 认证 + 商户 + 后台）时，起一个 mock 实例再跑 `node tools\flows.mjs --base=http://127.0.0.1:8090`（101 条断言）。不能直接打 8088：本机 gitignored 的 `application-market-local.yml` 会把实名切成阿里云、ISBN 切成云市场，新账号实名必失败。启动命令（独立库 `data_flow/`、独立端口 8090、三个 provider 全 mock）写在 `docs/09` §5，跑完删 `data_flow/`。
+- **验证要求**：改后端必须 `.\mvnw.cmd -q -DskipTests compile` 通过；改接口必须跑 `smoke.ps1` / `e2e-trade.ps1`；改前端必须 `pnpm build` 通过；**动了 Service 层交易/商品/认证/ISBN 状态机，再加跑 `.\mvnw.cmd -B test`（当前 41 条：`OrderFlowTest` 8 + `ListingFlowTest` 9 + `SchoolCatalogTest` 6 + `VerifyFlowTest` 6 + `IsbnServiceTest` 12，H2 内存库不碰 `data/`，约 35 秒）**。**不许说"应该能跑"**。
+  - **全链路回归**：改动横跨多个模块（订单 + 认证 + 商户 + 后台）时，起一个 mock 实例再跑 `node tools\flows.mjs --base=http://127.0.0.1:8090`（102 条断言）。不能直接打 8088：本机 gitignored 的 `application-market-local.yml` 会把实名切成阿里云、ISBN 切成云市场，新账号实名必失败。启动命令（独立库 `data_flow/`、独立端口 8090、三个 provider 全 mock）写在 `docs/09` §5，跑完删 `data_flow/`。
 - **前端每个可点元素都必须有响应**（硬规则，2026-11-28 起）：开发过程中，页面上**每一个按钮、超链接、可点卡片/图标/单元格**都必须绑定点击行为并真的产生结果（跳页、弹层/抽屉、发起请求、Toast/确认框），**禁止留"占位按钮"或点了没反应的死链接**。
   - 新增交互三选一：①跳路由（`router.push`，目标路径必须在 `web/src/router/index.js` / `admin/src/router/index.js` 里存在）②弹层（`showDialog` / `van-popup` / `el-dialog`，必须能关闭）③调接口（成功与失败都要有反馈：Toast / `ElMessage` / 空态）。
   - 只做展示的元素**不要**写成按钮外观（用 `<span>`/`<div class="tag">`），避免用户误以为可点。

@@ -95,6 +95,26 @@ class OrderFlowTest {
     }
 
     @Test
+    @DisplayName("卖家不能购买自己发布的商品：直接 40000，商品仍可被别人下单")
+    void sellerCannotBuyOwnListing() {
+        BizListing listing = freshListing();
+
+        BizException ex = assertThrows(BizException.class,
+                () -> orderService.create(SELLER, listing.getId(), null, "ut-self-buy"));
+        assertEquals(40000, ex.getCode());
+        assertTrue(ex.getMessage().contains("不能购买自己发布的商品"), ex.getMessage());
+
+        // 商品没被锁、也没留下脏订单
+        assertEquals("ON_SALE", listingMapper.selectById(listing.getId()).getStatus());
+        assertEquals(0, ordersMapper.selectCount(new LambdaQueryWrapper<BizOrders>()
+                .eq(BizOrders::getListingId, listing.getId())));
+
+        // 别人照常能买
+        BizOrders buyerOrder = orderService.create(BUYER, listing.getId(), null, "ut-self-buy-2");
+        assertEquals("PENDING_PAY", buyerOrder.getStatus());
+    }
+
+    @Test
     @DisplayName("幂等：同一 requestId 重复下单返回同一张订单，不会重复扣库存")
     void sameRequestIdReturnsSameOrder() {
         BizListing listing = freshListing();
