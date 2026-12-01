@@ -57,6 +57,10 @@ services:
       ALIYUN_MARKET_APPCODE: ${ALIYUN_MARKET_APPCODE:-}
       # 2C4G 上给 JVM 划一条明确的线，避免和 MySQL 抢内存
       JAVA_TOOL_OPTIONS: "-Xmx512m -Xss256k -XX:MaxMetaspaceSize=192m"
+      # 上传的图片/视频落在宿主机 /opt/uploads，重建容器不丢（默认 ./uploads 在容器里，会被删掉）
+      APP_UPLOAD_DIR: /data/uploads
+    volumes:
+      - /opt/uploads:/data/uploads
     ports:
       - "8088:8088"
     mem_limit: 768m

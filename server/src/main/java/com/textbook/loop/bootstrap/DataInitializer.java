@@ -25,11 +25,14 @@ public class DataInitializer implements CommandLineRunner {
 
     private final JdbcTemplate jdbc;
     private final BCryptPasswordEncoder encoder = new BCryptPasswordEncoder();
+    /** 上传文件落盘目录（与 FileController 同源），用来判断库里记录的图片是否还在 */
+    private final java.nio.file.Path uploadRoot;
     /** 演示商品序号，用于挑选 demo/books/<序号>/ 下那套实拍图 */
     private int listingSeq = 0;
 
-    public DataInitializer(JdbcTemplate jdbc) {
+    public DataInitializer(JdbcTemplate jdbc, com.textbook.loop.config.AppProps props) {
         this.jdbc = jdbc;
+        this.uploadRoot = java.nio.file.Paths.get(props.getUploadDir()).toAbsolutePath().normalize();
     }
 
     @Override
@@ -276,11 +279,15 @@ public class DataInitializer implements CommandLineRunner {
             List<Long> ids = jdbc.queryForList("select id from biz_listing order by id", Long.class);
             int patched = 0;
             for (Long id : ids) {
-                Integer withImage = jdbc.queryForObject(
-                        "select count(*) from biz_listing_image where listing_id=? and url<>''", Integer.class, id);
-                boolean hasCover = jdbc.queryForObject(
-                        "select count(*) from biz_listing where id=? and cover_url<>''", Integer.class, id) > 0;
-                if (withImage != null && withImage >= 7 && hasCover) {
+                // 只数「库里记着、磁盘上也真的还在」的图：容器重建会丢掉 ./uploads 下的
+                // 上传文件（没挂卷时），这类行看着有 7 条其实全是 404，必须一起修
+                List<String> urls = jdbc.queryForList(
+                        "select url from biz_listing_image where listing_id=? order by sort_no", String.class, id);
+                long alive = urls.stream().filter(DataInitializer::notBlank).filter(this::mediaExists).count();
+                List<String> covers = jdbc.queryForList(
+                        "select cover_url from biz_listing where id=?", String.class, id);
+                boolean hasCover = !covers.isEmpty() && mediaExists(covers.get(0));
+                if (alive >= 7 && hasCover) {
                     continue;
                 }
                 String[] images = demoImages((int) ((id - 1) % 10) + 1);
@@ -348,5 +355,32 @@ public class DataInitializer implements CommandLineRunner {
             return "/api" + m.group(1);
         }
         return s;
+    }
+
+    private static boolean notBlank(String s) {
+        return s != null && !s.isBlank();
+    }
+
+    /**
+     * 判断库里记的媒体地址还能不能用：
+     * <ul>
+     *   <li>空 → 不可用</li>
+     *   <li>上传文件（{@code /api/v1/files/<月>/<名>} 或 {@code /v1/files/...}）→ 查上传目录里有没有这个文件，
+     *       容器重建把 ./uploads 丢过一次，数据库还留着 7 条指向空气的记录</li>
+     *   <li>其它（demo/books/...、http 外链）→ 视为可用，由前端兜底</li>
+     * </ul>
+     */
+    private boolean mediaExists(String url) {
+        if (!notBlank(url)) {
+            return false;
+        }
+        String s = url.trim();
+        java.util.regex.Matcher m = java.util.regex.Pattern
+                .compile("^(?:https?://[^/]+)?/(?:api/)?v1/files/(\\d{6})/([A-Za-z0-9]+\\.[A-Za-z0-9]+)$")
+                .matcher(s);
+        if (!m.matches()) {
+            return true;
+        }
+        return java.nio.file.Files.isRegularFile(uploadRoot.resolve(m.group(1)).resolve(m.group(2)));
     }
 }

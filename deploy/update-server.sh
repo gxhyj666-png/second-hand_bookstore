@@ -84,6 +84,8 @@ SQL
 fi
 
 echo "[5/8] 构建并启动容器（含前端，约 5-10 分钟）"
+# 上传的图片/视频挂在宿主机 /opt/uploads，容器重建不会丢
+mkdir -p /opt/uploads || fail E_BUILD "创建 /opt/uploads 失败"
 docker compose up -d --build >/dev/null 2>&1 || fail E_BUILD "docker compose up --build 失败"
 
 echo "[6/8] 等后端健康"
