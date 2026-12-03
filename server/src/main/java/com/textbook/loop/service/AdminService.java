@@ -1,13 +1,16 @@
 package com.textbook.loop.service;
 
 import com.baomidou.mybatisplus.core.conditions.query.LambdaQueryWrapper;
+import com.baomidou.mybatisplus.core.conditions.query.QueryWrapper;
 import com.baomidou.mybatisplus.extension.plugins.pagination.Page;
 import com.textbook.loop.common.BizException;
 import com.textbook.loop.common.PageResult;
+import com.textbook.loop.domain.BizCommission;
 import com.textbook.loop.domain.BizGroupBuy;
 import com.textbook.loop.domain.BizListing;
 import com.textbook.loop.domain.BizOrders;
 import com.textbook.loop.domain.BizReview;
+import com.textbook.loop.domain.BizSettlement;
 import com.textbook.loop.domain.BizTicket;
 import com.textbook.loop.domain.StatDaily;
 import com.textbook.loop.domain.SysAdminLog;
@@ -15,10 +18,12 @@ import com.textbook.loop.domain.SysCourse;
 import com.textbook.loop.domain.SysCourseTextbook;
 import com.textbook.loop.domain.SysTextbook;
 import com.textbook.loop.domain.SysUser;
+import com.textbook.loop.mapper.BizCommissionMapper;
 import com.textbook.loop.mapper.BizGroupBuyMapper;
 import com.textbook.loop.mapper.BizListingMapper;
 import com.textbook.loop.mapper.BizOrdersMapper;
 import com.textbook.loop.mapper.BizReviewMapper;
+import com.textbook.loop.mapper.BizSettlementMapper;
 import com.textbook.loop.mapper.BizTicketMapper;
 import com.textbook.loop.mapper.BizTrackEventMapper;
 import com.textbook.loop.mapper.StatDailyMapper;
@@ -59,13 +64,16 @@ public class AdminService {
     private final SysAdminLogMapper adminLogMapper;
     private final SysCourseTextbookMapper courseTextbookMapper;
     private final SysCourseMapper courseMapper;
+    private final BizSettlementMapper settlementMapper;
+    private final BizCommissionMapper commissionMapper;
 
     public AdminService(SysUserMapper userMapper, BizListingMapper listingMapper, BizOrdersMapper ordersMapper,
                         SysTextbookMapper textbookMapper, BizTicketMapper ticketMapper,
                         BizGroupBuyMapper groupBuyMapper, BizReviewMapper reviewMapper,
                         BizTrackEventMapper trackMapper, StatDailyMapper statMapper,
                         SysAdminLogMapper adminLogMapper, SysCourseTextbookMapper courseTextbookMapper,
-                        SysCourseMapper courseMapper) {
+                        SysCourseMapper courseMapper, BizSettlementMapper settlementMapper,
+                        BizCommissionMapper commissionMapper) {
         this.userMapper = userMapper;
         this.listingMapper = listingMapper;
         this.ordersMapper = ordersMapper;
@@ -78,6 +86,8 @@ public class AdminService {
         this.adminLogMapper = adminLogMapper;
         this.courseTextbookMapper = courseTextbookMapper;
         this.courseMapper = courseMapper;
+        this.settlementMapper = settlementMapper;
+        this.commissionMapper = commissionMapper;
     }
 
     public Map<String, Object> dashboard() {
@@ -103,6 +113,14 @@ public class AdminService {
         m.put("onSaleCount", listingCount);
         m.put("orderCount", orderCount);
         m.put("gmv", gmv);
+        // 平台收入口径：服务费（结算成功才计入）− 推广提成（待结算 + 已结算，退款已置 CANCELLED）
+        BigDecimal platformFee = firstDecimal(settlementMapper.selectObjs(new QueryWrapper<BizSettlement>()
+                .select("COALESCE(SUM(commission), 0)").eq("status", "DONE")));
+        BigDecimal promoterCommission = firstDecimal(commissionMapper.selectObjs(new QueryWrapper<BizCommission>()
+                .select("COALESCE(SUM(amount), 0)").in("status", "PENDING", "SETTLED")));
+        m.put("platformFee", platformFee);
+        m.put("promoterCommission", promoterCommission);
+        m.put("netRevenue", platformFee.subtract(promoterCommission));
         m.put("pendingTickets", pendingTickets);
         m.put("openGroups", openGroups);
         m.put("pendingListings", pendingListings);
@@ -110,6 +128,15 @@ public class AdminService {
         m.put("funnel", funnel());
         m.put("conditionDist", conditionDist());
         return m;
+    }
+
+    /** `selectObjs` 的 SUM 结果可能是 BigDecimal / Long / String，统一转成金额。 */
+    private static BigDecimal firstDecimal(List<Object> values) {
+        if (values == null || values.isEmpty() || values.get(0) == null) {
+            return BigDecimal.ZERO;
+        }
+        Object v = values.get(0);
+        return v instanceof BigDecimal bd ? bd : new BigDecimal(v.toString());
     }
 
     private List<Map<String, Object>> series() {

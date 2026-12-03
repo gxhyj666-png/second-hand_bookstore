@@ -5,8 +5,11 @@ import com.baomidou.mybatisplus.core.conditions.update.LambdaUpdateWrapper;
 import com.textbook.loop.common.BizException;
 import com.textbook.loop.domain.BizListing;
 import com.textbook.loop.domain.BizOrders;
+import com.textbook.loop.domain.BizRefund;
+import com.textbook.loop.domain.BizSettlement;
 import com.textbook.loop.mapper.BizListingMapper;
 import com.textbook.loop.mapper.BizOrdersMapper;
+import com.textbook.loop.mapper.BizSettlementMapper;
 import org.junit.jupiter.api.DisplayName;
 import org.junit.jupiter.api.Test;
 import org.springframework.beans.factory.annotation.Autowired;
@@ -57,6 +60,9 @@ class OrderFlowTest {
 
     @Autowired
     private BizOrdersMapper ordersMapper;
+
+    @Autowired
+    private BizSettlementMapper settlementMapper;
 
     /** 发布强制 7 张照片（封面/封底/版权页/内页 1-4）。 */
     private static final List<String> SEVEN_PHOTOS = List.of(
@@ -189,6 +195,50 @@ class OrderFlowTest {
         int second = bizCode(() -> orderService.applyRefund(BUYER, created.getOrderNo(),
                 "再申请一次", "ut-evidence.jpg", "RETURN"));
         assertEquals(40900, second);
+    }
+
+    @Test
+    @DisplayName("平台抽成：按成交额 5% 收服务费，结算给卖家 = 金额 − 服务费")
+    void platformFeeIsCollectedOnSettlement() {
+        BizListing listing = freshListing(); // 18.00
+        BizOrders created = orderService.create(BUYER, listing.getId(), null, "ut-fee");
+        // 下单时就按当前费率落库，避免核销时费率变化影响已成交订单
+        assertEquals(new BigDecimal("0.90"), created.getCommission());
+
+        orderService.pay(BUYER, created.getOrderNo(), "MOCK");
+        String code = String.valueOf(orderService.verifyCode(created.getOrderNo(), BUYER).get("code"));
+        BizOrders done = orderService.verify(SELLER, created.getOrderNo(), code, "ut-sign.jpg");
+
+        assertEquals(new BigDecimal("0.90"), done.getCommission());
+        BizSettlement settlement = settlementMapper.selectOne(new LambdaQueryWrapper<BizSettlement>()
+                .eq(BizSettlement::getOrderId, done.getId()));
+        assertNotNull(settlement);
+        assertEquals("DONE", settlement.getStatus());
+        assertEquals(new BigDecimal("0.90"), settlement.getCommission());
+        assertEquals(new BigDecimal("17.10"), settlement.getAmount());
+    }
+
+    @Test
+    @DisplayName("退款冲正：已结算订单退款后结算行变 FAILED，看板不再计这笔服务费")
+    void refundReversesPlatformFee() {
+        BizListing listing = freshListing();
+        BizOrders created = orderService.create(BUYER, listing.getId(), null, "ut-fee-refund");
+        orderService.pay(BUYER, created.getOrderNo(), "MOCK");
+        String code = String.valueOf(orderService.verifyCode(created.getOrderNo(), BUYER).get("code"));
+        BizOrders done = orderService.verify(SELLER, created.getOrderNo(), code, "ut-sign.jpg");
+        assertEquals("COMPLETED", done.getStatus());
+
+        BizRefund refund = orderService.applyRefund(BUYER, created.getOrderNo(), "书页缺失", "ut-evidence.jpg",
+                "REFUND_ONLY");
+        orderService.agreeRefund(SELLER, refund.getId());
+        assertEquals("REFUNDED", ordersMapper.selectById(done.getId()).getStatus());
+
+        BizSettlement settlement = settlementMapper.selectOne(new LambdaQueryWrapper<BizSettlement>()
+                .eq(BizSettlement::getOrderId, done.getId()));
+        assertNotNull(settlement);
+        assertEquals("FAILED", settlement.getStatus());
+        // 原始服务费金额仍保留在结算行里，便于对账追溯
+        assertEquals(new BigDecimal("0.90"), settlement.getCommission());
     }
 
     @Test

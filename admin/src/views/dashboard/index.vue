@@ -67,6 +67,9 @@ const data = reactive({
   onSaleCount: 0,
   orderCount: 0,
   gmv: 0,
+  platformFee: 0,
+  promoterCommission: 0,
+  netRevenue: 0,
   pendingTickets: 0,
   openGroups: 0,
   pendingListings: 0,
@@ -92,6 +95,9 @@ const statCards = computed(() => [
     bg: '#e9f4ee'
   },
   { label: '订单总数', value: data.orderCount || 0, icon: 'Tickets', color: '#e08a3c', bg: '#fdf3e7' },
+  { label: '平台服务费', value: Number(data.platformFee || 0).toFixed(2), prefix: '¥', icon: 'Wallet', color: '#1f6a4d', bg: '#e9f4ee' },
+  { label: '推广提成支出', value: Number(data.promoterCommission || 0).toFixed(2), prefix: '¥', icon: 'Share', color: '#e08a3c', bg: '#fdf3e7' },
+  { label: '平台净收入', value: Number(data.netRevenue || 0).toFixed(2), prefix: '¥', icon: 'TrendCharts', color: '#0ea5a4', bg: '#e6f7f6' },
   { label: '在售商品', value: data.onSaleCount || 0, icon: 'Goods', color: '#0ea5a4', bg: '#e6f7f6' },
   { label: '注册用户', value: data.userCount || 0, icon: 'UserFilled', color: '#a05ac0', bg: '#f7ecfb' }
 ])
@@ -211,6 +217,9 @@ onMounted(async () => {
       data[key] = Number(res[key] || 0)
     }
     data.gmv = Number(res.gmv || 0)
+    data.platformFee = Number(res.platformFee || 0)
+    data.promoterCommission = Number(res.promoterCommission || 0)
+    data.netRevenue = Number(res.netRevenue || 0)
     data.series = res.series || []
     data.funnel = res.funnel || []
     data.conditionDist = res.conditionDist || []

@@ -154,6 +154,11 @@ async function completeOrder(buyerToken, sellerToken, listingId) {
     body: { code: code.code, signPhotoUrl: 'demo/sign-flow.jpg' },
   });
   if (done.status !== 'COMPLETED') throw new Error(`订单未完成：${done.status}`);
+  // 平台服务费：下单时按 5% 落库，核销完成后金额不变
+  const expectedFee = Math.round(Number(order.amount) * 0.05 * 100) / 100;
+  if (Number(done.commission) !== expectedFee) {
+    throw new Error(`平台服务费应为 ¥${expectedFee}（${order.amount} × 5%），实际 ¥${done.commission}`);
+  }
   return done;
 }
 
@@ -998,9 +1003,15 @@ section('12 管理后台（看板 / 审核 / 仲裁 / 字典 / 进阶码）');
 const admin = await smsLogin('13800000001');
 const adminToken = admin.token;
 
-await step('数据看板', async () => {
+await step('数据看板（GMV / 平台服务费 / 推广提成 / 净收入）', async () => {
   const d = await api('GET', '/v1/admin/dashboard', { token: adminToken });
-  return `GMV=${d.gmv ?? d.totalGmv} 订单=${d.orders ?? d.totalOrders} 在售=${d.onSale} 用户=${d.users ?? d.totalUsers}`;
+  if (d.platformFee == null || d.netRevenue == null) throw new Error('看板缺少 platformFee / netRevenue 字段');
+  const net = Number(d.platformFee) - Number(d.promoterCommission);
+  if (Math.abs(Number(d.netRevenue) - net) > 0.001) {
+    throw new Error(`净收入对不上：${d.netRevenue} ≠ ${d.platformFee} - ${d.promoterCommission}`);
+  }
+  if (Number(d.platformFee) <= 0) throw new Error('平台服务费应大于 0（本轮已跑过多笔成交）');
+  return `GMV=${d.gmv} 服务费=${d.platformFee} 提成=${d.promoterCommission} 净收入=${d.netRevenue}`;
 });
 
 await step('用户管理：列表 / 认证 / 冻结 / 解冻', async () => {

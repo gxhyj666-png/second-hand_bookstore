@@ -122,6 +122,8 @@ powershell -NoProfile -ExecutionPolicy Bypass -File tools\gen-demo-media.ps1
 
 15. **新发布商品默认「未上架」，卖家自己核对后再上架**：`ListingService.publish` 落库就写 `status='OFFLINE'`，`online()` 只接受 `OFFLINE → ON_SALE` 并刷新 `published_at`（否则「最新」排序会把它压到底部）；`PUT /v1/listings/{id}` 支持整表单编辑（教材 / 课程 / 售价 / 品相 / 描述 / 交易地点 / 7 张照片整组替换 / 视频），`images != null` 才算整表单（`null` 走旧的只改标量路径，供「改价」用），照片不足 7 张同样 `40000`，`LOCKED`/`SOLD` 状态拒绝编辑（`40900 交易中或已售出的商品不可编辑`）。理由：7 张照片和价格是最容易写错的两处，先落到「我的发布」给卖家一次自查，避免半成品直接进检索、也避免买家看到后又被改价；编辑入口在「我的发布」（每张卡的「编辑」）和详情页（自己的商品）都有，前端 `web/src/views/PublishView.vue` 用查询参数 `?id=` 复用同一套表单。
 
+16. **平台服务费按成交价 5% 计提，核销时结算**：费率 `app.commission-rate`（`config/AppProps.java` 默认 `0.05`，`application.yml` 同名键可覆盖）。`OrderService.create` 下单时就算好并写 `biz_orders.commission`（`platformFee()` 四舍五入到分），核销完成时写 `biz_settlement`：`commission = 费率 × 金额`、`amount = 金额 − commission`、`status='DONE'`（`settlementFee()` 对历史订单按当前费率兜底）。退款走 `markRefunded()` 把该结算行置 `FAILED`（金额保留便于对账），后台看板按 `status='DONE'` 汇总，并新增 `platformFee / promoterCommission / netRevenue` 三个指标（净收入 = 服务费 − 推广提成）。理由：平台要能回答"怎么赚钱"，但费率必须可配、历史单据必须可追溯，所以金额一律落库而不是渲染时现算；运营 1% 推广提成是**支出**，不能和服务费混在同一个字段里。
+
 ## 8. 踩坑清单（都是实际踩过的，别再踩）
 
 | 现象 | 原因 / 修法 |
@@ -152,7 +154,7 @@ powershell -NoProfile -ExecutionPolicy Bypass -File tools\gen-demo-media.ps1
 
 - **已交付**：后端 38 表 / 146 个 Java 文件 / 134 个接口、web 35 个视图、admin 页面、`docs/01–13`、Word 版、部署脚本与 ECS 手册、Spug 真实短信、阿里云二要素实名、ISBN 双通道、一键环境配置与 IDEA `.run` 配置。
 - **学校字典**：`server/src/main/java/com/textbook/loop/common/SchoolCatalog.java` 内置桂林航天工业学院 11 个二级学院 / 41 个本科专业；年级按入学年份（`2023级`），可选区间 = 当年及往前 `yearSpan-1` 年（本科四年制 4 个年份、专科三年制 3 个，`app.school-level=UNDERGRADUATE|JUNIOR` 切换），`AuthService.updateProfile` 归一化并校验，越界 `40000`；资料页已去掉「宿舍」。
-- **验证基线**：`tools/smoke.ps1` 17/17、`tools/e2e-trade.ps1` 23/23、`tools/flows.mjs` **102/102**（14 段全链路）、`.\mvnw.cmd -B test` **41/41**（OrderFlowTest 8 + ListingFlowTest 9 + SchoolCatalogTest 6 + VerifyFlowTest 6 + IsbnServiceTest 12）；后端编译与两端 `pnpm build` 均通过。
+- **验证基线**：`tools/smoke.ps1` 17/17、`tools/e2e-trade.ps1` 23/23、`tools/flows.mjs` **102/102**（14 段全链路）、`.\mvnw.cmd -B test` **43/43**（OrderFlowTest 10 + ListingFlowTest 9 + SchoolCatalogTest 6 + VerifyFlowTest 6 + IsbnServiceTest 12）；后端编译与两端 `pnpm build` 均通过。
 - **未做**：287 份问卷回收、图片上 OSS、小程序口径收口、微信支付（按 m04487 搁置）。**线上已可访问**：`https://114-55-1-139.sslip.io`（HTTP 301 到 HTTPS，证书到期 2027-02-28，续期 `bash /opt/renew-cert.sh`）、后台 `http://114.55.1.139:8080`；安全组已放行 22/80/443/8080/8088；ECS 弹性公网 IP `114.55.1.139` 固定，`tools/update-server.ps1` 默认先试这个地址。系统测试章节（`docs/12`，53 条用例）、并发压测（`tools/perf`，实测 TPS 1057–1159、20 并发抢单成功 1 单）、四张论文图（`docs/13` + `docs/img`）、图片落盘（`FileController`）、admin 关 mock 均已完成（2026-11-28）。
 
 ## 10. 角色与身份口径（2026-11-28 作者确认，改之前先看）
@@ -176,7 +178,7 @@ powershell -NoProfile -ExecutionPolicy Bypass -File tools\gen-demo-media.ps1
 - **严格以任务书为边界**：开发范围以 `docs/11-任务书与选题表对照验证.md` 里那份任务书为准——**11 个功能模块 / 5 类角色（学生·团长·商户·运营·管理员）/ 任务书 37 张表（实现含 `sys_user_role` 共 38 张）**。任务书之外的新模块（支付渠道、社交动态、优惠券、竞价推广位、积分商城之类）**先问再决定**，不许"顺手加功能"。
 - **先读后写**：动任何接口前先看对应 `controller` + `service`，别按记忆猜字段名（实体是生成物，以 `db/schema.sql` 为准）。
 - **改表流程**：`db/schema.sql` → `node tools/gen-entities.js` → `node tools/gen-h2-schema.js` → 删本地 `data/` → 重启。
-- **验证要求**：改后端必须 `.\mvnw.cmd -q -DskipTests compile` 通过；改接口必须跑 `smoke.ps1` / `e2e-trade.ps1`；改前端必须 `pnpm build` 通过；**动了 Service 层交易/商品/认证/ISBN 状态机，再加跑 `.\mvnw.cmd -B test`（当前 41 条：`OrderFlowTest` 8 + `ListingFlowTest` 9 + `SchoolCatalogTest` 6 + `VerifyFlowTest` 6 + `IsbnServiceTest` 12，H2 内存库不碰 `data/`，约 35 秒）**。**不许说"应该能跑"**。
+- **验证要求**：改后端必须 `.\mvnw.cmd -q -DskipTests compile` 通过；改接口必须跑 `smoke.ps1` / `e2e-trade.ps1`；改前端必须 `pnpm build` 通过；**动了 Service 层交易/商品/认证/ISBN 状态机，再加跑 `.\mvnw.cmd -B test`（当前 43 条：`OrderFlowTest` 10 + `ListingFlowTest` 9 + `SchoolCatalogTest` 6 + `VerifyFlowTest` 6 + `IsbnServiceTest` 12，H2 内存库不碰 `data/`，约 40 秒）**。**不许说"应该能跑"**。
   - **全链路回归**：改动横跨多个模块（订单 + 认证 + 商户 + 后台）时，起一个 mock 实例再跑 `node tools\flows.mjs --base=http://127.0.0.1:8090`（102 条断言）。不能直接打 8088：本机 gitignored 的 `application-market-local.yml` 会把实名切成阿里云、ISBN 切成云市场，新账号实名必失败。启动命令（独立库 `data_flow/`、独立端口 8090、三个 provider 全 mock）写在 `docs/09` §5，跑完删 `data_flow/`。
 - **前端每个可点元素都必须有响应**（硬规则，2026-11-28 起）：开发过程中，页面上**每一个按钮、超链接、可点卡片/图标/单元格**都必须绑定点击行为并真的产生结果（跳页、弹层/抽屉、发起请求、Toast/确认框），**禁止留"占位按钮"或点了没反应的死链接**。
   - 新增交互三选一：①跳路由（`router.push`，目标路径必须在 `web/src/router/index.js` / `admin/src/router/index.js` 里存在）②弹层（`showDialog` / `van-popup` / `el-dialog`，必须能关闭）③调接口（成功与失败都要有反馈：Toast / `ElMessage` / 空态）。

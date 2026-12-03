@@ -146,7 +146,8 @@ public class OrderService {
             order.setMeetPlace("");
         }
         order.setAmount(listing.getPrice());
-        order.setCommission(java.math.BigDecimal.ZERO);
+        // 平台服务费在成交时收取，下单时就按当前费率算好并落库，核销时直接用这个数（费率事后调整不影响已下单的订单）
+        order.setCommission(platformFee(listing.getPrice()));
         order.setStatus("PENDING_PAY");
         order.setVerifyCode("");
         order.setPayChannel("");
@@ -336,6 +337,8 @@ public class OrderService {
             throw BizException.conflict("核销码不正确");
         }
         LocalDateTime now = LocalDateTime.now();
+        BigDecimal fee = settlementFee(order);
+        order.setCommission(fee);
         order.setStatus("COMPLETED");
         order.setCompletedAt(now);
         order.setSignAt(now);
@@ -361,8 +364,9 @@ public class OrderService {
         settlement.setOrderId(order.getId());
         settlement.setOrderNo(order.getOrderNo());
         settlement.setSellerId(order.getSellerId());
-        settlement.setAmount(order.getAmount());
-        settlement.setCommission(java.math.BigDecimal.ZERO);
+        // 结算给卖家 = 订单金额 − 平台服务费；两笔都落库，费率调整后历史单据仍能对上账
+        settlement.setAmount(order.getAmount().subtract(fee));
+        settlement.setCommission(fee);
         settlement.setStatus("DONE");
         settlement.setSettleAt(now);
         settlementMapper.insert(settlement);
@@ -373,6 +377,27 @@ public class OrderService {
         noticeService.push(order.getBuyerId(), "ORDER", "交易完成",
                 "订单 " + orderNo + " 已完成，记得互相评价。", "ORDER", order.getId());
         return order;
+    }
+
+    /**
+     * 平台服务费 = 订单金额 × app.commission-rate（默认 5%），四舍五入到分。
+     * 单独抽出来是为了「下单时记一次、核销时按同一条公式兜底」两处用同一个口径。
+     */
+    private BigDecimal platformFee(BigDecimal amount) {
+        if (amount == null || amount.compareTo(BigDecimal.ZERO) <= 0) {
+            return BigDecimal.ZERO;
+        }
+        BigDecimal rate = BigDecimal.valueOf(props.getCommissionRate()).setScale(4, RoundingMode.HALF_UP);
+        return amount.multiply(rate).setScale(2, RoundingMode.HALF_UP);
+    }
+
+    /** 核销时结算用的服务费：优先用下单时落库的金额，历史订单（记为 0）按当前费率补算。 */
+    private BigDecimal settlementFee(BizOrders order) {
+        BigDecimal recorded = order.getCommission();
+        if (recorded != null && recorded.compareTo(BigDecimal.ZERO) > 0) {
+            return recorded;
+        }
+        return platformFee(order.getAmount());
     }
 
     /** 下线买家完成交易后，按成交额给运营计提推广提成（同一订单只记一次）。 */
@@ -789,6 +814,11 @@ public class OrderService {
     private void markRefunded(BizOrders order, String note) {
         order.setStatus("REFUNDED");
         ordersMapper.updateById(order);
+        // 退款成功要把平台服务费冲正：结算行改成 FAILED，看板按 DONE 汇总时自然不计入
+        settlementMapper.update(null, new LambdaUpdateWrapper<BizSettlement>()
+                .eq(BizSettlement::getOrderId, order.getId())
+                .eq(BizSettlement::getStatus, "DONE")
+                .set(BizSettlement::getStatus, "FAILED"));
         commissionMapper.update(null, new LambdaUpdateWrapper<BizCommission>()
                 .eq(BizCommission::getOrderId, order.getId())
                 .eq(BizCommission::getStatus, "PENDING")
