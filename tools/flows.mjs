@@ -1008,6 +1008,73 @@ await expectFail(
   /40000[\s\S]*至少上传 1 张实拍图/
 );
 
+await step('商户编辑未上架商品：改价 + 换图 + 换视频', async () => {
+  const list = await api('GET', '/v1/merchant/listings?status=OFFLINE&page=1&size=50', { token: bizToken });
+  const rows = list.records || list;
+  const target = rows.find((x) => /流程批量书/.test(x.title));
+  if (!target) throw new Error('没有找到未上架的批量书');
+  const newImages = ['demo/books/3/cover.jpg', 'demo/books/3/back.jpg'];
+  await api('PUT', `/v1/merchant/listings/${target.id}`, {
+    token: bizToken,
+    body: {
+      title: `${target.title} 已编辑`,
+      price: 7.77,
+      originalPrice: 40,
+      conditionLevel: 'FAIR',
+      description: '编辑后的描述：书角有磨损',
+      dorm: '梅园 9 栋',
+      images: newImages,
+      videoUrl: '/demo/books/3/intro.mp4',
+    },
+  });
+  const d = await api('GET', `/v1/listings/${target.id}`);
+  if (Number(d.listing.price) !== 7.77) throw new Error('编辑改价没生效');
+  if (d.listing.conditionLevel !== 'FAIR') throw new Error('品相没更新');
+  if (d.listing.description !== '编辑后的描述：书角有磨损') throw new Error('描述没更新');
+  if ((d.images || []).length !== newImages.length) throw new Error(`图片应整组替换为 ${newImages.length} 张`);
+  if (d.listing.videoUrl !== '/demo/books/3/intro.mp4') throw new Error('视频没保存');
+  if (d.listing.status !== 'OFFLINE') throw new Error('编辑后应仍是未上架');
+  return `价格=${d.listing.price} 图=${d.images.length} 状态=${d.listing.status}`;
+});
+
+await expectFail(
+  '编辑在售商品应 40900（必须先下架）',
+  async () => {
+    const r = await api('POST', '/v1/merchant/listings/batch', {
+      token: bizToken,
+      body: {
+        listings: [{
+          title: `在售待编辑 ${Date.now()}`, price: 6.6, conditionLevel: 'GOOD',
+          images: ['demo/books/1/cover.jpg'], videoUrl: '',
+        }],
+      },
+    });
+    const id = r.listingIds[0];
+    return api('PUT', `/v1/merchant/listings/${id}`, {
+      token: bizToken,
+      body: { title: '不该改成', price: 6.6, conditionLevel: 'GOOD', images: ['demo/books/1/cover.jpg'] },
+    });
+  },
+  /40900[\s\S]*未上架/
+);
+
+await expectFail(
+  '编辑时一张图都没有应 40000',
+  async () => {
+    const r = await api('POST', '/v1/merchant/listings/batch', {
+      token: bizToken,
+      body: { listings: [{ title: `无图编辑 ${Date.now()}`, price: 6.6, conditionLevel: 'GOOD', images: ['demo/books/2/cover.jpg'] }] },
+    });
+    const id = r.listingIds[0];
+    await api('POST', '/v1/merchant/listings/offline', { token: bizToken, body: { listingIds: [id] } });
+    return api('PUT', `/v1/merchant/listings/${id}`, {
+      token: bizToken,
+      body: { title: '无图编辑', price: 6.6, conditionLevel: 'GOOD', images: [] },
+    });
+  },
+  /40000[\s\S]*至少上传 1 张实拍图/
+);
+
 await step('商户订单与结算列表', async () => {
   const orders = await api('GET', '/v1/merchant/orders?page=1&size=10', { token: bizToken });
   const settle = await api('GET', '/v1/merchant/settlements?page=1&size=10', { token: bizToken });

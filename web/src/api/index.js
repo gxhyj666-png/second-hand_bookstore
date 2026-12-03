@@ -104,6 +104,7 @@ export const merchantApi = {
   dashboard: () => request.get('/v1/merchant/dashboard'),
   listings: (params) => request.get('/v1/merchant/listings', { params }),
   toggle: (id, online) => request.post(`/v1/merchant/listings/${id}/toggle`, { online }),
+  update: (id, draft) => request.put(`/v1/merchant/listings/${id}`, draft),
   price: (listingIds, value, mode) => request.post('/v1/merchant/listings/price', { listingIds, value, mode }),
   orders: (params) => request.get('/v1/merchant/orders', { params }),
   settlements: (params) => request.get('/v1/merchant/settlements', { params })

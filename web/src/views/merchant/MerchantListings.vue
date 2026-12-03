@@ -61,6 +61,13 @@
           type="primary"
           @click="toggle(item, true)"
         >上架</van-button>
+        <van-button
+          v-if="item.status === 'OFFLINE'"
+          size="mini"
+          round
+          plain
+          @click="router.push(`/merchant/listings/${item.id}/edit`)"
+        >编辑</van-button>
         <van-button size="mini" round plain @click="openPrice(item)">改价</van-button>
       </div>
     </div>

@@ -12,6 +12,7 @@ import com.textbook.loop.dto.TokenView;
 import org.springframework.web.bind.annotation.GetMapping;
 import org.springframework.web.bind.annotation.PathVariable;
 import org.springframework.web.bind.annotation.PostMapping;
+import org.springframework.web.bind.annotation.PutMapping;
 import org.springframework.web.bind.annotation.RequestBody;
 import org.springframework.web.bind.annotation.RequestParam;
 import org.springframework.web.bind.annotation.RequestMapping;
@@ -159,6 +160,13 @@ public class ExtController {
     @PostMapping("/merchant/listings/offline")
     public ApiResponse<Map<String, Object>> merchantOffline(@RequestBody OfflineReq req) {
         return ApiResponse.ok(merchantService.batchOffline(UserContext.requireUserId(), req.listingIds()));
+    }
+
+    /** 编辑未上架商品（整表单：图片整组替换、视频可选，价格也在这里改）。 */
+    @PutMapping("/merchant/listings/{id}")
+    public ApiResponse<Map<String, Object>> merchantUpdate(@PathVariable Long id,
+                                                           @RequestBody MerchantService.Draft draft) {
+        return ApiResponse.ok(merchantService.updateListing(UserContext.requireUserId(), id, draft));
     }
 
     // ---------------- 商户工作台（P3：商品 / 订单 / 数据 / 结算） ----------------

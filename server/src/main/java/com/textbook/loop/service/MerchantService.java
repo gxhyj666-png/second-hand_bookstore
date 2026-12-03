@@ -198,6 +198,65 @@ public class MerchantService {
         return map;
     }
 
+    /**
+     * 编辑已发布的商品：只有<b>未上架（OFFLINE）</b>的商品能改，图片整组替换、视频可选。
+     * 「改价」是另一条独立入口（{@link #batchPrice}），这里改价只是顺带支持，不替代改价。
+     */
+    @Transactional
+    public Map<String, Object> updateListing(Long userId, Long listingId, Draft d) {
+        requireApproved(userId);
+        if (d == null) {
+            throw BizException.badRequest("请填写商品信息");
+        }
+        BizListing l = listingMapper.selectById(listingId);
+        if (l == null || !userId.equals(l.getSellerId())) {
+            throw BizException.notFound("商品不存在或不属于你");
+        }
+        if (!"OFFLINE".equals(l.getStatus())) {
+            throw BizException.conflict("只有未上架的商品可以编辑，请先下架再改");
+        }
+        if (d.title() != null && !d.title().isBlank()) {
+            l.setTitle(d.title().trim());
+        }
+        if (d.price() == null || d.price().compareTo(BigDecimal.ZERO) <= 0) {
+            throw BizException.badRequest("价格必须大于 0");
+        }
+        l.setPrice(d.price());
+        l.setOriginalPrice(d.originalPrice() == null || d.originalPrice().compareTo(BigDecimal.ZERO) < 0
+                ? BigDecimal.ZERO : d.originalPrice());
+        if (d.conditionLevel() != null && !d.conditionLevel().isBlank()) {
+            l.setConditionLevel(d.conditionLevel());
+        }
+        l.setDescription(d.description() == null ? "" : d.description());
+        if (d.dorm() != null && !d.dorm().isBlank()) {
+            l.setDorm(d.dorm().trim());
+        }
+        l.setVideoUrl(d.videoUrl() == null ? "" : d.videoUrl().trim());
+        if (d.textbookId() != null && d.textbookId() > 0) {
+            l.setTextbookId(d.textbookId());
+        }
+        if (d.courseId() != null && d.courseId() >= 0) {
+            l.setCourseId(d.courseId());
+        }
+        List<String> images = cleanImages(d.images());
+        if (images.isEmpty() && d.coverUrl() != null && !d.coverUrl().isBlank()) {
+            images = List.of(d.coverUrl().trim());
+        }
+        if (images.isEmpty()) {
+            throw BizException.badRequest("请至少上传 1 张实拍图");
+        }
+        l.setCoverUrl(images.get(0));
+        l.setImageCount(images.size());
+        listingMapper.updateById(l);
+        imageMapper.delete(new LambdaQueryWrapper<BizListingImage>()
+                .eq(BizListingImage::getListingId, listingId));
+        insertImages(listingId, images);
+        Map<String, Object> map = new HashMap<>();
+        map.put("id", listingId);
+        map.put("status", l.getStatus());
+        return map;
+    }
+
     /** 批量上架时逐张落实拍图，顺序即前端展示顺序，封面取第一张。 */
     private void insertImages(Long listingId, List<String> images) {
         int sort = 0;

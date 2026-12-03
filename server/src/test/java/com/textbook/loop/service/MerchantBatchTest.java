@@ -102,4 +102,63 @@ class MerchantBatchTest {
         assertEquals(1, saved.getImageCount());
         assertEquals(1, imagesOf(saved.getId()).size());
     }
+
+    private Long publishedThenOffline() {
+        Map<String, Object> res = merchantService.batchPublish(MERCHANT_USER,
+                List.of(draft("待编辑的书", List.of("demo/books/3/cover.jpg"), "")));
+        Long id = ((List<Long>) res.get("listingIds")).get(0);
+        merchantService.toggleListing(MERCHANT_USER, id, false);
+        return id;
+    }
+
+    @Test
+    @DisplayName("编辑未上架商品：价格、品相、描述、多图与视频整组替换，状态仍是 OFFLINE")
+    void editOfflineListingReplacesFieldsAndPhotos() {
+        Long id = publishedThenOffline();
+
+        MerchantService.Draft edit = new MerchantService.Draft("改过名的书", null, null,
+                new BigDecimal("12.30"), new BigDecimal("50.00"), "FAIR", "改过描述：有笔记",
+                null, null, "梅园 2 栋", List.of("demo/books/4/cover.jpg", "demo/books/4/p1.jpg", "demo/books/4/p2.jpg"),
+                "/api/v1/files/202612/new-intro.mp4");
+        merchantService.updateListing(MERCHANT_USER, id, edit);
+
+        BizListing saved = listingMapper.selectById(id);
+        assertEquals("改过名的书", saved.getTitle());
+        assertEquals(0, new BigDecimal("12.30").compareTo(saved.getPrice()));
+        assertEquals("FAIR", saved.getConditionLevel());
+        assertEquals("改过描述：有笔记", saved.getDescription());
+        assertEquals("梅园 2 栋", saved.getDorm());
+        assertEquals("demo/books/4/cover.jpg", saved.getCoverUrl());
+        assertEquals(3, saved.getImageCount());
+        assertEquals("/api/v1/files/202612/new-intro.mp4", saved.getVideoUrl());
+        assertEquals("OFFLINE", saved.getStatus());
+
+        List<BizListingImage> rows = imagesOf(id);
+        assertEquals(3, rows.size());
+        assertEquals("demo/books/4/p1.jpg", rows.get(1).getUrl());
+        assertEquals(1, rows.get(1).getSortNo());
+    }
+
+    @Test
+    @DisplayName("编辑在售商品被拒：40900，提示先下架")
+    void editOnSaleListingIsRejected() {
+        Map<String, Object> res = merchantService.batchPublish(MERCHANT_USER,
+                List.of(draft("在售的书", List.of("demo/books/5/cover.jpg"), "")));
+        Long id = ((List<Long>) res.get("listingIds")).get(0);
+
+        BizException ex = assertThrows(BizException.class, () -> merchantService.updateListing(MERCHANT_USER, id,
+                draft("在售的书改名", List.of("demo/books/5/cover.jpg"), "")));
+        assertEquals(40900, ex.getCode());
+        assertTrue(ex.getMessage().contains("未上架"));
+    }
+
+    @Test
+    @DisplayName("编辑时一张图都没有：40000")
+    void editRequiresAtLeastOnePhoto() {
+        Long id = publishedThenOffline();
+        BizException ex = assertThrows(BizException.class, () -> merchantService.updateListing(MERCHANT_USER, id,
+                draft("没图改名", List.of(), "")));
+        assertEquals(40000, ex.getCode());
+        assertTrue(ex.getMessage().contains("至少上传 1 张实拍图"));
+    }
 }

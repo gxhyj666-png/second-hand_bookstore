@@ -26,6 +26,7 @@ const routes = [
   { path: '/merchant', name: 'merchant', component: () => import('@/views/MerchantApplyView.vue'), meta: { title: '商户中心', auth: true } },
   { path: '/merchant/workbench', name: 'merchantWorkbench', component: () => import('@/views/merchant/MerchantHome.vue'), meta: { title: '商户工作台', auth: true } },
   { path: '/merchant/listings', name: 'merchantListings', component: () => import('@/views/merchant/MerchantListings.vue'), meta: { title: '商品管理', auth: true } },
+  { path: '/merchant/listings/:id/edit', name: 'merchantListingEdit', component: () => import('@/views/merchant/MerchantListingEdit.vue'), meta: { title: '编辑商品', auth: true } },
   { path: '/merchant/orders', name: 'merchantOrders', component: () => import('@/views/merchant/MerchantOrders.vue'), meta: { title: '商户订单', auth: true } },
   { path: '/merchant/settlements', name: 'merchantSettlements', component: () => import('@/views/merchant/MerchantSettlements.vue'), meta: { title: '结算与佣金', auth: true } },
   { path: '/shop/:id', name: 'shop', component: () => import('@/views/ShopView.vue'), meta: { title: '店铺主页' } },
