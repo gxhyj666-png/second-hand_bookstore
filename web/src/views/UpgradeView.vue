@@ -22,6 +22,20 @@
         <p class="muted tip">一个进阶码只能使用一次，进阶后运营入口立即生效。</p>
       </section>
 
+      <section v-if="promo" class="card">
+        <h2 class="card-title">推广关系</h2>
+        <p v-if="bound" class="muted">你已绑定推广员{{ promoterName ? `「${promoterName}」` : '' }}，之后每笔成交都会给 TA 记 1% 提成。</p>
+        <template v-else>
+          <p class="muted">
+            邀请你的人是 <strong>{{ promoterName || '运营人员' }}</strong>（推广码 <strong>{{ promo }}</strong>）。
+            绑定后你的每笔成交都会给 TA 记 1% 提成，推广关系只能绑定一次。
+          </p>
+          <van-button block round type="primary" class="submit" :loading="binding" @click="bindPromo">
+            立即绑定推广码
+          </van-button>
+        </template>
+      </section>
+
       <section class="card">
         <h2 class="card-title">演示进阶码</h2>
         <p class="muted">
@@ -41,16 +55,50 @@
 </template>
 
 <script setup>
-import { reactive, ref } from 'vue'
-import { useRouter } from 'vue-router'
+import { onMounted, reactive, ref } from 'vue'
+import { useRoute, useRouter } from 'vue-router'
 import { showToast } from 'vant'
-import { upgradeApi } from '@/api'
+import { promotionApi, upgradeApi } from '@/api'
 import { useUserStore } from '@/store/user'
 
+const route = useRoute()
 const router = useRouter()
 const store = useUserStore()
 const submitting = ref(false)
 const form = reactive({ code: '' })
+
+const promo = typeof route.query.promo === 'string' ? route.query.promo.trim().toUpperCase() : ''
+const promoterName = ref('')
+const binding = ref(false)
+const bound = ref(false)
+
+onMounted(async () => {
+  if (!promo) return
+  try {
+    const info = await promotionApi.lookup(promo)
+    promoterName.value = info?.promoterNickname || ''
+  } catch {
+    // 推广码已失效：仍保留卡片，点绑定时会拿到明确提示
+  }
+})
+
+async function bindPromo() {
+  if (binding.value) return
+  if (!store.isLogin) {
+    router.push({ path: '/login', query: { promo } })
+    return
+  }
+  binding.value = true
+  try {
+    await promotionApi.bind(promo)
+    bound.value = true
+    showToast('已绑定推广员')
+  } catch {
+    // 请求层已经提示（已绑定过会 40900）
+  } finally {
+    binding.value = false
+  }
+}
 
 async function submit() {
   if (submitting.value) return

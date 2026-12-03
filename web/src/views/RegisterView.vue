@@ -62,10 +62,12 @@
 
 <script setup>
 import { reactive, ref } from 'vue'
-import { useRouter } from 'vue-router'
-import { showToast } from 'vant'
+import { useRoute, useRouter } from 'vue-router'
+import { showConfirmDialog, showToast } from 'vant'
 import { useUserStore } from '@/store/user'
+import { promotionApi } from '@/api'
 
+const route = useRoute()
 const router = useRouter()
 const store = useUserStore()
 
@@ -99,11 +101,31 @@ async function submit() {
       // 用户信息拉取失败不阻塞注册结果
     }
     showToast('注册成功，欢迎加入')
+    await maybeBindPromo()
     router.replace('/home')
   } catch {
     // 请求层已经提示
   } finally {
     loading.value = false
+  }
+}
+
+/** 从运营分享链接（?promo=CODE）进来时，注册成功后问一次要不要绑定推广关系。 */
+async function maybeBindPromo() {
+  const promo = typeof route.query.promo === 'string' ? route.query.promo.trim() : ''
+  if (!promo) return
+  try {
+    const info = await promotionApi.lookup(promo)
+    await showConfirmDialog({
+      title: '绑定推广员',
+      message: `推广码 ${info.promoCode} 来自「${info.promoterNickname || '运营人员'}」。绑定后你的每笔成交都会给 TA 记 1% 提成，推广关系只能绑定一次。`,
+      confirmButtonText: '绑定',
+      cancelButtonText: '先不绑'
+    })
+    await promotionApi.bind(promo)
+    showToast('已绑定推广员')
+  } catch {
+    // 用户点「先不绑」或码失效：不阻断注册
   }
 }
 </script>

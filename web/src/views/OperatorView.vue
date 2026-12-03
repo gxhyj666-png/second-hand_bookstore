@@ -20,7 +20,7 @@
           <van-button size="small" round plain type="primary" @click="copyCode">复制推广码</van-button>
           <van-button size="small" round plain @click="copyLink">复制推广链接</van-button>
         </div>
-        <p class="muted tip-line">把推广码或链接发给同学，对方注册后自动成为你的下线。</p>
+        <p class="muted tip-line">把推广码或链接发给同学，对方注册或登录时确认绑定，就会成为你的下线，每笔成交给你记 1%。</p>
       </section>
 
       <section class="grid metrics">
@@ -39,6 +39,14 @@
         <div class="metric">
           <span class="muted">累计提成</span>
           <strong>{{ money(overview.commissionTotal || 0) }}</strong>
+        </div>
+        <div class="metric">
+          <span class="muted">待结算</span>
+          <strong class="warn-text">{{ money(overview.commissionPending || 0) }}</strong>
+        </div>
+        <div class="metric">
+          <span class="muted">已结算</span>
+          <strong>{{ money(overview.commissionSettled || 0) }}</strong>
         </div>
       </section>
 
@@ -60,6 +68,15 @@
         </van-tab>
 
         <van-tab title="提成明细">
+          <div class="chips">
+            <span
+              v-for="opt in COMMISSION_TABS"
+              :key="opt.value"
+              class="chip"
+              :class="{ on: commissionStatus === opt.value }"
+              @click="pickCommissionStatus(opt.value)"
+            >{{ opt.label }}</span>
+          </div>
           <div class="list">
             <p v-if="!commissions.length" class="muted empty">暂无提成，下线完成交易后自动计提。</p>
             <div v-for="c in commissions" :key="c.id" class="row">
@@ -133,6 +150,12 @@ const complaints = ref([])
 const offlineList = ref([])
 
 const COMMISSION_STATUS = { PENDING: '待结算', SETTLED: '已结算', CANCELLED: '已取消' }
+const COMMISSION_TABS = [
+  { label: '全部', value: '' },
+  { label: '待结算', value: 'PENDING' },
+  { label: '已结算', value: 'SETTLED' }
+]
+const commissionStatus = ref('')
 const VERIFY_TYPE = { ID_CARD: '身份证核实', STUDENT: '学生证核实', MERCHANT: '商户资质核实' }
 
 const recordsOf = (res) => (Array.isArray(res) ? res : res?.records || [])
@@ -150,7 +173,15 @@ async function loadInvitees() {
 }
 
 async function loadCommissions() {
-  commissions.value = recordsOf(await operatorApi.commissions({ page: 1, size: 50 }))
+  const params = { page: 1, size: 50 }
+  if (commissionStatus.value) params.status = commissionStatus.value
+  commissions.value = recordsOf(await operatorApi.commissions(params))
+}
+
+function pickCommissionStatus(value) {
+  if (commissionStatus.value === value) return
+  commissionStatus.value = value
+  loadCommissions()
 }
 
 async function loadComplaints() {
@@ -177,7 +208,8 @@ async function copyCode() {
 }
 
 async function copyLink() {
-  const link = `${location.origin}${location.pathname}#/upgrade?promo=${overview.value.promoCode || ''}`
+  // 分享链接带 promo 参数：同学打开后注册/登录时会问一次是否绑定推广关系
+  const link = `${location.origin}${location.pathname}#/register?promo=${overview.value.promoCode || ''}`
   try {
     await navigator.clipboard.writeText(link)
     showToast('推广链接已复制')
@@ -296,6 +328,27 @@ onMounted(() => {
   margin-top: 8px;
 }
 .amount {
+  color: var(--brand);
+  font-weight: 600;
+}
+.warn-text {
+  color: #c9761a;
+}
+.chips {
+  display: flex;
+  gap: 8px;
+  padding: 10px 0 2px;
+}
+.chip {
+  padding: 5px 12px;
+  border-radius: 999px;
+  background: #eef2ef;
+  color: var(--ink-2);
+  font-size: 12px;
+  cursor: pointer;
+}
+.chip.on {
+  background: var(--brand-weak);
   color: var(--brand);
   font-weight: 600;
 }

@@ -37,6 +37,18 @@ public class OperatorController {
         return ApiResponse.ok(operatorService.bind(UserContext.requireUserId(), req.promoCode()));
     }
 
+    /** 公开查询推广码（注册/登录页在绑定前展示「由谁推广」，不需要登录）。 */
+    @GetMapping("/promotion/{code}")
+    public ApiResponse<Map<String, Object>> lookup(@PathVariable String code) {
+        return ApiResponse.ok(operatorService.lookupByCode(code));
+    }
+
+    /** 当前用户已绑定的推广关系，前端据此避免重复绑定。 */
+    @GetMapping("/promotion/mine")
+    public ApiResponse<Map<String, Object>> mine() {
+        return ApiResponse.ok(operatorService.mine(UserContext.requireUserId()));
+    }
+
     @GetMapping("/operator/overview")
     public ApiResponse<Map<String, Object>> overview() {
         LoginUser user = requireOperator();

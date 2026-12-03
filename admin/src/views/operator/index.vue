@@ -12,7 +12,7 @@
       <div class="toolbar">
         <el-button type="primary" @click="load">刷新</el-button>
         <div class="spacer"></div>
-        <span class="muted">下线订单核销完成后按成交额 1% 计提提成（app.promoter-rate 可调）</span>
+        <span class="muted">下线订单核销完成后按成交额 1% 计提提成（app.promoter-rate 可调）；「结算」只把流水从待结算改成已结算，打款线下完成</span>
       </div>
 
       <el-table v-if="rows.length" :data="rows" v-loading="loading" row-key="userId" border>
@@ -34,8 +34,27 @@
         <el-table-column label="累计提成" width="130" align="right">
           <template #default="{ row }">¥{{ Number(row.commissionTotal || 0).toFixed(2) }}</template>
         </el-table-column>
+        <el-table-column label="待结算" width="130" align="right">
+          <template #default="{ row }">
+            <span :class="{ pending: Number(row.commissionPending || 0) > 0 }">
+              ¥{{ Number(row.commissionPending || 0).toFixed(2) }}
+            </span>
+          </template>
+        </el-table-column>
         <el-table-column prop="creditScore" label="信誉分" width="100" align="center" />
         <el-table-column prop="createdAt" label="注册时间" width="180" />
+        <el-table-column label="操作" width="110" fixed="right">
+          <template #default="{ row }">
+            <el-button
+              size="small"
+              type="primary"
+              plain
+              :loading="settlingId === row.userId"
+              :disabled="Number(row.commissionPending || 0) <= 0"
+              @click="settle(row)"
+            >结算</el-button>
+          </template>
+        </el-table-column>
       </el-table>
 
       <el-empty v-if="!loading && !rows.length" description="暂无运营人员，可先在进阶码管理生成运营码" :image-size="72" />
@@ -57,13 +76,15 @@
 
 <script setup>
 import { onMounted, ref } from 'vue'
-import { getOperators } from '@/api/modules'
+import { ElMessage, ElMessageBox } from 'element-plus'
+import { getOperators, settleOperator } from '@/api/modules'
 
 const loading = ref(false)
 const rows = ref([])
 const total = ref(0)
 const page = ref(1)
 const size = ref(10)
+const settlingId = ref(null)
 
 async function load() {
   loading.value = true
@@ -75,6 +96,29 @@ async function load() {
     // 请求层已经提示
   } finally {
     loading.value = false
+  }
+}
+
+async function settle(row) {
+  const amount = Number(row.commissionPending || 0).toFixed(2)
+  try {
+    await ElMessageBox.confirm(
+      `确认结算「${row.nickname}」名下待结算提成 ¥${amount}？结算只把流水标记为已结算，打款仍由线下完成。`,
+      '结算提成',
+      { confirmButtonText: '确认结算', cancelButtonText: '取消', type: 'warning' }
+    )
+  } catch {
+    return
+  }
+  settlingId.value = row.userId
+  try {
+    const res = await settleOperator(row.userId)
+    ElMessage.success(`已结算 ${res?.settled || 0} 笔，合计 ¥${Number(res?.amount || 0).toFixed(2)}`)
+    await load()
+  } catch {
+    // 请求层已经提示
+  } finally {
+    settlingId.value = null
   }
 }
 
@@ -93,6 +137,10 @@ onMounted(load)
 .mono {
   font-family: var(--font-mono, monospace);
   letter-spacing: 1px;
+}
+.pending {
+  color: #c9761a;
+  font-weight: 600;
 }
 .pager {
   display: flex;

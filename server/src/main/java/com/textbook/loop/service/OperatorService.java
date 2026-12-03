@@ -1,6 +1,7 @@
 package com.textbook.loop.service;
 
 import com.baomidou.mybatisplus.core.conditions.query.LambdaQueryWrapper;
+import com.baomidou.mybatisplus.core.conditions.update.LambdaUpdateWrapper;
 import com.baomidou.mybatisplus.extension.plugins.pagination.Page;
 import com.textbook.loop.common.BizException;
 import com.textbook.loop.common.PageResult;
@@ -148,6 +149,74 @@ public class OperatorService {
         map.put("promoterId", promoter.getId());
         map.put("promoterNickname", promoter.getNickname());
         map.put("boundAt", p.getBoundAt());
+        return map;
+    }
+
+    /** 公开查询推广码对应的运营，用于注册/登录页在绑定前显示「由谁推广」。 */
+    public Map<String, Object> lookupByCode(String promoCode) {
+        if (promoCode == null || promoCode.isBlank()) {
+            throw BizException.badRequest("请填写推广码");
+        }
+        String code = promoCode.trim().toUpperCase();
+        SysUser promoter = userMapper.selectOne(new LambdaQueryWrapper<SysUser>()
+                .eq(SysUser::getPromoCode, code).last("limit 1"));
+        if (promoter == null || !roleService.has(promoter, "OPERATOR")) {
+            throw BizException.notFound("推广码无效");
+        }
+        Map<String, Object> map = new LinkedHashMap<>();
+        map.put("valid", true);
+        map.put("promoterId", promoter.getId());
+        map.put("promoterNickname", promoter.getNickname());
+        map.put("promoCode", code);
+        return map;
+    }
+
+    /** 当前用户是否已绑定推广关系（登录页/注册页拿到 ?promo= 后先判断，避免重复调用 bind）。 */
+    public Map<String, Object> mine(Long inviteeId) {
+        BizPromotion p = promotionMapper.selectOne(new LambdaQueryWrapper<BizPromotion>()
+                .eq(BizPromotion::getInviteeId, inviteeId).last("limit 1"));
+        Map<String, Object> map = new LinkedHashMap<>();
+        if (p == null) {
+            map.put("bound", false);
+            return map;
+        }
+        SysUser promoter = userMapper.selectById(p.getPromoterId());
+        map.put("bound", true);
+        map.put("promoterId", p.getPromoterId());
+        map.put("promoterNickname", promoter == null ? null : promoter.getNickname());
+        map.put("promoCode", p.getPromoCode());
+        map.put("boundAt", p.getBoundAt());
+        return map;
+    }
+
+    /** 运营提成结算：把某个运营名下所有 PENDING 提成置为 SETTLED（管理员操作，打款仍线下完成）。 */
+    @Transactional
+    public Map<String, Object> settlePending(Long promoterId) {
+        SysUser promoter = userMapper.selectById(promoterId);
+        if (promoter == null) {
+            throw BizException.notFound("运营人员不存在");
+        }
+        List<BizCommission> pending = commissionMapper.selectList(new LambdaQueryWrapper<BizCommission>()
+                .eq(BizCommission::getPromoterId, promoterId)
+                .eq(BizCommission::getStatus, "PENDING"));
+        BigDecimal total = BigDecimal.ZERO;
+        for (BizCommission c : pending) {
+            total = total.add(c.getAmount() == null ? BigDecimal.ZERO : c.getAmount());
+        }
+        if (pending.isEmpty()) {
+            throw BizException.conflict("没有待结算的提成");
+        }
+        commissionMapper.update(null, new LambdaUpdateWrapper<BizCommission>()
+                .eq(BizCommission::getPromoterId, promoterId)
+                .eq(BizCommission::getStatus, "PENDING")
+                .set(BizCommission::getStatus, "SETTLED")
+                .set(BizCommission::getSettleAt, LocalDateTime.now()));
+
+        Map<String, Object> map = new LinkedHashMap<>();
+        map.put("promoterId", promoterId);
+        map.put("promoterNickname", promoter.getNickname());
+        map.put("settled", pending.size());
+        map.put("amount", total);
         return map;
     }
 
@@ -321,6 +390,10 @@ public class OperatorService {
                     .ne(BizCommission::getStatus, "CANCELLED"));
             BigDecimal total = list.stream().map(BizCommission::getAmount)
                     .filter(a -> a != null).reduce(BigDecimal.ZERO, BigDecimal::add);
+            BigDecimal pending = list.stream()
+                    .filter(c -> "PENDING".equals(c.getStatus()))
+                    .map(BizCommission::getAmount)
+                    .filter(a -> a != null).reduce(BigDecimal.ZERO, BigDecimal::add);
             Map<String, Object> row = new LinkedHashMap<>();
             row.put("userId", u.getId());
             row.put("nickname", u.getNickname());
@@ -329,6 +402,7 @@ public class OperatorService {
             row.put("creditScore", u.getCreditScore());
             row.put("inviteeCount", invitees);
             row.put("commissionTotal", total);
+            row.put("commissionPending", pending);
             row.put("createdAt", u.getCreatedAt());
             rows.add(row);
         }

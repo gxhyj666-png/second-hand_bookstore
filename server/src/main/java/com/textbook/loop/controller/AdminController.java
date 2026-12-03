@@ -254,4 +254,11 @@ public class AdminController {
         UserContext.requireAdmin();
         return ApiResponse.ok(operatorService.operators(page, size));
     }
+
+    /** 结算某个运营名下所有待结算提成（打款仍线下完成，这里只改流水状态）。 */
+    @PostMapping("/operators/{id}/settle")
+    public ApiResponse<Map<String, Object>> settleOperator(@PathVariable Long id) {
+        UserContext.requireAdmin();
+        return ApiResponse.ok(operatorService.settlePending(id));
+    }
 }

@@ -1035,6 +1035,52 @@ await step('推广码绑定下线', async () => {
   return `邀请下线=${inv.total} 人`;
 });
 
+await step('推广码公开查询（无需登录）', async () => {
+  const info = await api('GET', '/v1/promotion/YUN001');
+  if (!info.valid || info.promoCode !== 'YUN001') throw new Error('推广码查询结果不对');
+  return `推广码=${info.promoCode} 运营=${info.promoterNickname}`;
+});
+
+await expectFail('无效推广码应 40400', () => api('GET', '/v1/promotion/NOPE99'), /40400/);
+
+await step('推广关系：未绑定 → 绑定 → 重复绑定/绑自己/无效码都被拒', async () => {
+  const op = await smsLogin('13800000005');
+  const ov = await api('GET', '/v1/operator/overview', { token: op.token });
+  const mineBefore = await api('GET', '/v1/promotion/mine', { token: newUser.token }).catch((e) => e);
+  if (!(mineBefore instanceof Error) && mineBefore.bound) {
+    return '该测试账号已绑定过推广关系，跳过';
+  }
+  const bound = await api('POST', '/v1/promotion/bind', { token: newUser.token, body: { promoCode: ov.promoCode } });
+  if (bound.promoterId == null) throw new Error('绑定没有返回推广员 id');
+  const mine = await api('GET', '/v1/promotion/mine', { token: newUser.token });
+  if (!mine.bound || mine.promoCode !== ov.promoCode) throw new Error('绑定后 mine 未体现推广关系');
+
+  await expectFail('重复绑定应 40900', () => api('POST', '/v1/promotion/bind', { token: newUser.token, body: { promoCode: ov.promoCode } }), /40900/);
+  await expectFail('绑定自己的推广码应 40900', () => api('POST', '/v1/promotion/bind', { token: op.token, body: { promoCode: ov.promoCode } }), /40900/);
+  await expectFail('无效推广码绑定应 40400', () => api('POST', '/v1/promotion/bind', { token: sellerToken, body: { promoCode: 'NOPE99' } }), /40400/);
+  return `绑定成功 下线人数=${(await api('GET', '/v1/operator/invitees?page=1&size=20', { token: op.token })).total}`;
+});
+
+await step('管理员结算运营提成：待结算清零，重复结算 40900', async () => {
+  const adminEarly = await smsLogin('13800000001');
+  const list = await api('GET', '/v1/admin/operators?page=1&size=20', { token: adminEarly.token });
+  const rows = list.records || list;
+  const target = rows.find((r) => Number(r.commissionPending || 0) > 0);
+  if (!target) {
+    // 没有待结算也必须走一遍错误分支：重复结算应 40900
+    const first = rows[0];
+    await expectFail('无待结算提成时结算应 40900', () => api('POST', `/v1/admin/operators/${first.userId}/settle`, { token: adminEarly.token }), /40900/);
+    return `当前没有待结算提成（${rows.length} 位运营），已校验 40900`;
+  }
+  const settled = await api('POST', `/v1/admin/operators/${target.userId}/settle`, { token: adminEarly.token });
+  if (!(Number(settled.settled) > 0)) throw new Error('结算笔数应大于 0');
+  await expectFail('重复结算应 40900', () => api('POST', `/v1/admin/operators/${target.userId}/settle`, { token: adminEarly.token }), /40900/);
+  const after = await api('GET', '/v1/admin/operators?page=1&size=20', { token: adminEarly.token });
+  const row = (after.records || after).find((r) => r.userId === target.userId);
+  if (Number(row.commissionPending || 0) !== 0) throw new Error('结算后仍有待结算金额');
+  return `${target.nickname} 结算 ${settled.settled} 笔 ¥${settled.amount}`;
+});
+
 // ---------------------------------------------------------------- 12 后台
 section('12 管理后台（看板 / 审核 / 仲裁 / 字典 / 进阶码）');
 const admin = await smsLogin('13800000001');

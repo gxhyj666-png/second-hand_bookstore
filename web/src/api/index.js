@@ -201,7 +201,11 @@ export const operatorApi = {
 
 /** 推广关系绑定（普通用户填运营推广码） */
 export const promotionApi = {
-  bind: (promoCode) => request.post('/v1/promotion/bind', { promoCode })
+  bind: (promoCode) => request.post('/v1/promotion/bind', { promoCode }),
+  /** 公开查询推广码由哪位运营持有（绑定前展示；无需登录） */
+  lookup: (code) => request.get(`/v1/promotion/${encodeURIComponent(code)}`),
+  /** 当前用户已绑定的推广关系 */
+  mine: () => request.get('/v1/promotion/mine')
 }
 
 /** 线下认证材料提交 */

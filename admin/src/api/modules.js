@@ -102,3 +102,8 @@ export function revokeUpgradeCode(id) {
 export function getOperators(params) {
   return request.get('/v1/admin/operators', { params })
 }
+
+/** 结算某个运营名下的待结算提成（只改流水状态，打款线下完成） */
+export function settleOperator(id) {
+  return request.post(`/v1/admin/operators/${id}/settle`)
+}

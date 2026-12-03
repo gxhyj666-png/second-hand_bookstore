@@ -143,8 +143,9 @@
 <script setup>
 import { onBeforeUnmount, ref } from 'vue'
 import { useRoute, useRouter } from 'vue-router'
-import { showToast } from 'vant'
+import { showConfirmDialog, showToast } from 'vant'
 import { useUserStore } from '@/store/user'
+import { promotionApi } from '@/api'
 
 const route = useRoute()
 const router = useRouter()
@@ -247,6 +248,7 @@ async function submit() {
       await store.smsLogin(p, code.value.trim(), identity.value)
       showToast('登录成功')
       stopCountdown()
+      await maybeBindPromo()
       router.replace(afterLoginTarget())
     } catch {
       // 请求层已经提示，保留输入方便重试
@@ -263,6 +265,7 @@ async function submit() {
   try {
     await store.login(acc, password.value, identity.value)
     showToast('登录成功')
+    await maybeBindPromo()
     router.replace(afterLoginTarget())
   } catch {
     // 请求层已经提示，保留输入方便重试
@@ -277,6 +280,33 @@ function afterLoginTarget() {
     return store.user?.merchantId ? '/merchant/workbench' : '/merchant'
   }
   return redirectTarget()
+}
+
+/**
+ * 从运营分享的链接（?promo=CODE）进来时，登录/注册成功后就地问一句要不要绑定推广关系。
+ * 只绑一次、不能绑自己、已绑定过会 40900，这些错误都静默掉，绝不影响登录本身。
+ */
+async function maybeBindPromo() {
+  const promo = typeof route.query.promo === 'string' ? route.query.promo.trim() : ''
+  if (!promo) return
+  try {
+    const mine = await promotionApi.mine()
+    if (mine?.bound) {
+      showToast('你已绑定过推广员')
+      return
+    }
+    const info = await promotionApi.lookup(promo)
+    await showConfirmDialog({
+      title: '绑定推广员',
+      message: `推广码 ${info.promoCode} 来自「${info.promoterNickname || '运营人员'}」。绑定后你的每笔成交都会给 TA 记 1% 提成，推广关系只能绑定一次。`,
+      confirmButtonText: '绑定',
+      cancelButtonText: '先不绑'
+    })
+    await promotionApi.bind(promo)
+    showToast('已绑定推广员')
+  } catch {
+    // 用户点「先不绑」、码已失效、或已绑定过：都不阻断登录
+  }
 }
 
 onBeforeUnmount(stopCountdown)
