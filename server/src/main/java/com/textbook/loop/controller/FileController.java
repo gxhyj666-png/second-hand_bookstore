@@ -65,6 +65,15 @@ public class FileController {
         if (video != "video".equalsIgnoreCase(kind)) {
             throw BizException.badRequest(video ? "视频请以 kind=video 上传" : "图片请以 kind=image 上传");
         }
+        // 限制写在这里而不是只靠 nginx/Spring：手机随手拍的视频常见几十 MB，
+        // 超过 nginx 的 body 上限会在网关层直接 413（前端只能显示「网络异常」），
+        // 所以网关放宽到 120MB，真正的业务上限由这里给出可读的中文提示。
+        long limit = video ? 100L * 1024 * 1024 : 10L * 1024 * 1024;
+        if (file.getSize() > limit) {
+            throw BizException.badRequest(video
+                    ? "视频不能超过 100MB，请压缩或截短后再上传"
+                    : "图片不能超过 10MB，请压缩后再上传");
+        }
 
         String month = LocalDate.now().format(MONTH_FMT);
         Path dir = root.resolve(month);

@@ -176,11 +176,15 @@ export const healthApi = () => request.get('/v1/health')
 
 /** 存储：图片与视频统一上传，返回可访问 URL */
 export const fileApi = {
+  /**
+   * 上传图片/视频。视频动辄几十 MB，默认 20s 超时会在手机上直接断，
+   * 所以单独给 5 分钟；真正的体积上限由后端按 kind 判定（视频 100MB、图片 10MB）。
+   */
   upload: (file, kind = 'image') => {
     const form = new FormData()
     form.append('file', file)
     form.append('kind', kind)
-    return request.post('/v1/files/upload', form)
+    return request.post('/v1/files/upload', form, { timeout: 300000 })
   }
 }
 

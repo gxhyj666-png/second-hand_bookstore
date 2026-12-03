@@ -332,7 +332,12 @@ async function onImagesPicked(e) {
   uploadingImages.value = imageTarget.value
   try {
     let added = 0
+    let skipped = 0
     for (const file of files) {
+      if (file.size > 10 * 1024 * 1024) {
+        skipped += 1
+        continue
+      }
       const res = await fileApi.upload(file, 'image')
       const url = res?.url || res?.path
       if (url) {
@@ -340,6 +345,7 @@ async function onImagesPicked(e) {
         added += 1
       }
     }
+    if (skipped) showToast(`有 ${skipped} 张图片超过 10MB 已跳过，请压缩后再传`)
     if (added) showToast(`已上传 ${added} 张图片`)
   } catch {
     // 请求层已经提示
@@ -353,6 +359,10 @@ async function onVideoPicked(e) {
   e.target.value = ''
   const row = drafts.value[videoTarget.value]
   if (!row || !file) return
+  // 后端与 nginx 都允许到 100MB，先在本地拦一次，省得传几分钟才失败
+  if (file.size > 100 * 1024 * 1024) {
+    return showToast('视频不能超过 100MB，请压缩或截短后再上传')
+  }
   uploadingVideo.value = videoTarget.value
   try {
     const res = await fileApi.upload(file, 'video')
@@ -444,6 +454,9 @@ async function submitApply() {
 
 async function submitBatch() {
   if (batching.value) return
+  if (uploadingImages.value >= 0 || uploadingVideo.value >= 0) {
+    return showToast('图片或视频还在上传，请等上传完成再提交')
+  }
   if (!drafts.value.length) return showToast('请先添加要上架的教材')
   const payload = []
   for (let i = 0; i < drafts.value.length; i += 1) {

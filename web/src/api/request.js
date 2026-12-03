@@ -46,7 +46,8 @@ request.interceptors.response.use(
     }
     const msg =
       err?.response?.data?.message ||
-      (err.code === 'ECONNABORTED' ? '请求超时，请检查后端是否启动' : '网络异常，请稍后重试')
+      (status === 413 ? '文件太大，视频请控制在 100MB、图片 10MB 以内' : null) ||
+      (err.code === 'ECONNABORTED' ? '上传超时了，视频大时请换 Wi-Fi 或压缩后再试' : '网络异常，请稍后重试')
     showToast(msg)
     return Promise.reject(err)
   }

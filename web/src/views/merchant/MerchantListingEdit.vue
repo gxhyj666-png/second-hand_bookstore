@@ -156,7 +156,12 @@ async function onImagesPicked(e) {
   uploadingImages.value = true
   try {
     let added = 0
+    let skipped = 0
     for (const file of files) {
+      if (file.size > 10 * 1024 * 1024) {
+        skipped += 1
+        continue
+      }
       const res = await fileApi.upload(file, 'image')
       const url = res?.url || res?.path
       if (url) {
@@ -164,7 +169,8 @@ async function onImagesPicked(e) {
         added += 1
       }
     }
-    if (added) showToast(`已上传 ${added} 张图片`)
+    if (skipped) showToast(`有 ${skipped} 张图片超过 10MB 已跳过，请压缩后再传`)
+    else if (added) showToast(`已上传 ${added} 张图片`)
   } catch {
     // 请求层已经提示
   } finally {
@@ -176,6 +182,9 @@ async function onVideoPicked(e) {
   const file = e.target.files?.[0]
   e.target.value = ''
   if (!file) return
+  if (file.size > 100 * 1024 * 1024) {
+    return showToast('视频不能超过 100MB，请压缩或截短后再上传')
+  }
   uploadingVideo.value = true
   try {
     const res = await fileApi.upload(file, 'video')
@@ -231,6 +240,9 @@ async function load() {
 }
 
 async function save() {
+  if (uploadingImages.value || uploadingVideo.value) {
+    return showToast('图片或视频还在上传，请等上传完成再保存')
+  }
   if (saving.value) return
   const title = form.title.trim()
   const price = Number(form.price)

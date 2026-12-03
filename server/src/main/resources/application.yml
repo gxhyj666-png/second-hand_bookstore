@@ -17,8 +17,9 @@ spring:
       charset: UTF-8
       force: true
     multipart:
-      max-file-size: 30MB
-      max-request-size: 40MB
+      # 商品介绍视频允许到 100MB，请求体留余量；真实限制在 FileController 里按 kind 判定
+      max-file-size: 100MB
+      max-request-size: 120MB
   mvc:
     problemdetails:
       enabled: false

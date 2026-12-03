@@ -35,6 +35,16 @@ public class GlobalExceptionHandler {
         return ApiResponse.fail(40000, "请求体格式错误");
     }
 
+    /**
+     * 上传文件超过 Spring 的 max-file-size（100MB）时，容器会在这层就抛异常，
+     * 走不到 FileController 的业务提示。这里翻译成人话，否则前端只能显示
+     * 50000「服务器内部错误：MaxUploadSizeExceededException」。
+     */
+    @ExceptionHandler(org.springframework.web.multipart.MaxUploadSizeExceededException.class)
+    public ApiResponse<Void> handleTooLarge(org.springframework.web.multipart.MaxUploadSizeExceededException e) {
+        return ApiResponse.fail(40000, "文件太大：视频不能超过 100MB、图片不能超过 10MB，请压缩后再上传");
+    }
+
     @ExceptionHandler(Exception.class)
     public ApiResponse<Void> handleOther(Exception e) {
         log.error("unhandled exception", e);
