@@ -43,8 +43,7 @@
       </div>
 
       <div v-else class="auth-actions">
-        <van-button round type="primary" @click="router.push('/login')">登录</van-button>
-        <van-button round plain class="ghost-btn" @click="router.push('/register')">注册</van-button>
+        <van-button round type="primary" @click="router.push('/login')">验证码登录 / 自动注册</van-button>
       </div>
     </header>
 

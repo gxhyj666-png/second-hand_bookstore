@@ -69,11 +69,6 @@ export const useUserStore = defineStore('user', {
       if (user) localStorage.setItem(USER_KEY, JSON.stringify(user))
       else localStorage.removeItem(USER_KEY)
     },
-    async register(payload) {
-      const data = await authApi.register(payload)
-      if (data?.token) this.setSession(data)
-      return data
-    },
     setToken(token) {
       this.token = token || ''
       if (token) localStorage.setItem(TOKEN_KEY, token)

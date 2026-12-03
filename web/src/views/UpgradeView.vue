@@ -87,8 +87,7 @@ async function bindPromo() {
   if (!store.isLogin) {
     router.push({ path: '/login', query: { promo } })
     return
-  }
-  binding.value = true
+  }  binding.value = true
   try {
     await promotionApi.bind(promo)
     bound.value = true

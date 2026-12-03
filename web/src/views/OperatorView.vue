@@ -20,7 +20,7 @@
           <van-button size="small" round plain type="primary" @click="copyCode">复制推广码</van-button>
           <van-button size="small" round plain @click="copyLink">复制推广链接</van-button>
         </div>
-        <p class="muted tip-line">把推广码或链接发给同学，对方注册或登录时确认绑定，就会成为你的下线，每笔成交给你记 1%。</p>
+        <p class="muted tip-line">把推广码或链接发给同学，对方用手机号验证码登录（未注册会自动建号）时确认绑定，就会成为你的下线，每笔成交给你记 1%。</p>
       </section>
 
       <section class="grid metrics">
@@ -208,8 +208,8 @@ async function copyCode() {
 }
 
 async function copyLink() {
-  // 分享链接带 promo 参数：同学打开后注册/登录时会问一次是否绑定推广关系
-  const link = `${location.origin}${location.pathname}#/register?promo=${overview.value.promoCode || ''}`
+  // 分享链接带 promo 参数：同学打开后是「验证码登录/自动注册」页，登录成功时问一次是否绑定推广关系
+  const link = `${location.origin}${location.pathname}#/login?promo=${overview.value.promoCode || ''}`
   try {
     await navigator.clipboard.writeText(link)
     showToast('推广链接已复制')

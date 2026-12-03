@@ -114,8 +114,7 @@
           登录
         </van-button>
         <p class="to-register">
-          还没有账号？
-          <span class="link" @click="goRegister">去注册</span>
+          未注册的手机号不用单独注册：验证码登录后会直接创建账号。
         </p>
       </div>
 
@@ -183,10 +182,6 @@ function fillDemo(role) {
   account.value = DEMO[role]
   password.value = '123456'
   identity.value = role === 'seller' ? 'MERCHANT' : 'STUDENT'
-}
-
-function goRegister() {
-  router.push({ path: '/register', query: route.query })
 }
 
 function redirectTarget() {

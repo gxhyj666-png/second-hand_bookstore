@@ -2,7 +2,7 @@ import request from './request'
 
 /** 认证 */
 export const authApi = {
-  register: (data) => request.post('/v1/auth/register', data),
+  // 注册页已下架：未注册手机号走 smsLogin 自动建号，前端不再调用 /v1/auth/register
   login: (data) => request.post('/v1/auth/login', data), // { account, password, loginType? 'STUDENT' | 'MERCHANT' }
   smsCode: (data) => request.post('/v1/auth/sms-code', data), // { phone, purpose? 'LOGIN' | 'BIND_PHONE' }
   smsLogin: (data) => request.post('/v1/auth/sms-login', data), // { phone, code, loginType? 'STUDENT' | 'MERCHANT' }
