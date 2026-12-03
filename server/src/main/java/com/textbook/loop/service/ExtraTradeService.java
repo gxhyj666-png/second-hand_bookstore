@@ -23,15 +23,17 @@ public class ExtraTradeService {
     private final BizConversationMapper conversationMapper;
     private final BizMessageMapper messageMapper;
     private final SysUserMapper userMapper;
+    private final BizOrdersMapper ordersMapper;
 
     public ExtraTradeService(BizListingMapper listingMapper, BizListingPhotoMapper photoMapper,
                              BizConversationMapper conversationMapper, BizMessageMapper messageMapper,
-                             SysUserMapper userMapper) {
+                             SysUserMapper userMapper, BizOrdersMapper ordersMapper) {
         this.listingMapper = listingMapper;
         this.photoMapper = photoMapper;
         this.conversationMapper = conversationMapper;
         this.messageMapper = messageMapper;
         this.userMapper = userMapper;
+        this.ordersMapper = ordersMapper;
     }
 
     // ------------------------------------------------------------------ 照片
@@ -125,6 +127,43 @@ public class ExtraTradeService {
             conv.setListingId(listingId);
             conv.setBuyerId(buyerId);
             conv.setSellerId(listing.getSellerId());
+            conv.setLastMessage("");
+            conv.setLastAt(LocalDateTime.now());
+            conv.setBuyerUnread(0);
+            conv.setSellerUnread(0);
+            conversationMapper.insert(conv);
+        }
+        return conv;
+    }
+
+    /**
+     * 从订单打开与对方的会话：买家点了找卖家，卖家点了找买家。
+     * 会话仍是「该商品 + 该买家 + 该卖家」这一条，所以买卖双方看到的是同一个聊天窗口。
+     */
+    @Transactional
+    public BizConversation openConversationByOrder(Long userId, String orderNo) {
+        if (orderNo == null || orderNo.isBlank()) {
+            throw BizException.badRequest("请传入订单号");
+        }
+        BizOrders order = ordersMapper.selectOne(new LambdaQueryWrapper<BizOrders>()
+                .eq(BizOrders::getOrderNo, orderNo.trim())
+                .last("limit 1"));
+        if (order == null) {
+            throw BizException.notFound("订单不存在");
+        }
+        if (!order.getBuyerId().equals(userId) && !order.getSellerId().equals(userId)) {
+            throw BizException.forbidden("无权查看该订单");
+        }
+        BizConversation conv = conversationMapper.selectOne(new LambdaQueryWrapper<BizConversation>()
+                .eq(BizConversation::getListingId, order.getListingId())
+                .eq(BizConversation::getBuyerId, order.getBuyerId())
+                .eq(BizConversation::getSellerId, order.getSellerId())
+                .last("limit 1"));
+        if (conv == null) {
+            conv = new BizConversation();
+            conv.setListingId(order.getListingId());
+            conv.setBuyerId(order.getBuyerId());
+            conv.setSellerId(order.getSellerId());
             conv.setLastMessage("");
             conv.setLastAt(LocalDateTime.now());
             conv.setBuyerUnread(0);

@@ -743,6 +743,7 @@ await step('仅退款：卖家同意即原路退回', async () => {
 // ---------------------------------------------------------------- 7 沟通
 section('7 私信 / 通知 / 工单');
 let conv = null;
+let convByOrder = null;
 await step('发起会话并互发消息', async () => {
   conv = await api('POST', '/v1/conversations', { token: buyerToken, body: { listingId: listing.id } });
   await api('POST', `/v1/conversations/${conv.id}/messages`, { token: buyerToken, body: { type: 'TEXT', content: '流程测试：书还在吗', extra: '' } });
@@ -762,6 +763,42 @@ await step('会话列表（买家 / 卖家都能看到）', async () => {
   if (!sRows.some((x) => (x.conversation?.id ?? x.id) === conv.id)) throw new Error('卖家会话列表缺少该会话');
   return `买家 ${bRows.length} / 卖家 ${sRows.length}`;
 });
+
+await step('卖家从订单详情「联系对方」进与买家的会话（不能出现「与自己聊天」）', async () => {
+  const sc = await api('POST', '/v1/conversations/by-order', {
+    token: sellerToken,
+    body: { orderNo: orderA.orderNo },
+  });
+  if (sc.sellerId !== newUser.user.id) throw new Error('会话卖家不对');
+  if (sc.buyerId !== buyerLogin.user.id) throw new Error('会话买家不对');
+  if (sc.listingId !== orderA.listingId) throw new Error(`会话应绑定订单商品 ${orderA.listingId}，实际 ${sc.listingId}`);
+  convByOrder = sc;
+  return `orderNo=${orderA.orderNo} convId=${sc.id}`;
+});
+
+await step('买家从订单详情也进同一个会话', async () => {
+  const bc = await api('POST', '/v1/conversations/by-order', {
+    token: buyerToken,
+    body: { orderNo: orderA.orderNo },
+  });
+  if (bc.id !== convByOrder.id) throw new Error(`买家应进同一会话 ${convByOrder.id}，实际 ${bc.id}`);
+  return `convId=${bc.id}`;
+});
+
+await expectFail('第三方不能按别人的订单开会话（40300）', async () => {
+  const third = (await api('POST', '/v1/auth/login', { body: { account: '13800000004', password: '123456' } })).token;
+  await api('POST', '/v1/conversations/by-order', {
+    token: third,
+    body: { orderNo: orderA.orderNo },
+  });
+}, /40300|无权查看该订单/);
+
+await expectFail('订单号不存在时应 40400', async () => {
+  await api('POST', '/v1/conversations/by-order', {
+    token: buyerToken,
+    body: { orderNo: 'TB00000000000000000000' },
+  });
+}, /40400|订单不存在/);
 
 await step('通知：列表 / 未读数 / 已读', async () => {
   const page = await api('GET', '/v1/notices?page=1&size=10', { token: buyerToken });

@@ -55,7 +55,7 @@ powershell -NoProfile -ExecutionPolicy Bypass -File tools\reset-dev.ps1
 powershell -NoProfile -ExecutionPolicy Bypass -File tools\smoke.ps1        # 17 项主链路
 powershell -NoProfile -ExecutionPolicy Bypass -File tools\e2e-trade.ps1    # 23 项纠纷/私信/商户链路
 
-# 全模块业务流程验证（102 项断言，覆盖 14 段链路；需要 mock 后端，见 §11）
+# 全模块业务流程验证（106 项断言，覆盖 14 段链路；需要 mock 后端，见 §11）
 node tools\flows.mjs --base=http://127.0.0.1:8090
 
 # 构建
@@ -149,12 +149,13 @@ powershell -NoProfile -ExecutionPolicy Bypass -File tools\gen-demo-media.ps1
 | MySQL 里中文 DEFAULT 变乱码（`å…¬å…±è¯¾`） | `db/schema.sql` 的 `DEFAULT '公共课'` 在容器初始化时按非 utf8mb4 客户端导入，默认值本身存成了乱码，新建行不写该列就带上乱码。修法：代码里显式写值（`IsbnService` 入库固定 `category='通识'`），部署脚本用 `mysql --default-character-set=utf8mb4` 重设默认值并修历史行（2026-12-01 踩到） |
 | 线上商品图一片空白、"7 张实拍图"点开也没图、视频弹「视频播放失败」 | 三件事叠在一起：①演示数据 `listing()` 写成 `cover_url=""` + 3 条空图，仓库里也没有对应图片文件；②`FileController.upload` 用 `ServletUriComponentsBuilder` 拼绝对地址，线上得到 `http://域名/v1/files/...` 而 Nginx 只反代 `/api/`，上传的图/视频必然 404；③`usableCover()` 只放行 `http(s)://` 与 `/` 开头，把 `demo/books/1/cover.jpg` 判成无图。修法：`tools/gen-demo-media.ps1` 生成 82 张演示图到 `web/public/demo/`、上传接口返回 `/api/v1/files/<月>/<名>`、新增 `format.js` 的 `mediaUrl()` 统一清洗地址（2026-12-01 修） |
 | 图片接口返回 200，但浏览器显示破图 / 详情页永远「暂无实拍图」 | 先看 `Content-Type`：如果是 `application/json` 而内容 `{"code":40400,"message":"文件不存在"}`，说明**文件已经不在磁盘上**——上传默认落容器内 `./uploads`，`docker compose up --build` 重建容器就整目录删除（数据库里还留着 7 条指向空气的记录，前端每张都 onerror 被剔除）。修法：compose 里 `APP_UPLOAD_DIR=/data/uploads` + `volumes: /opt/uploads:/data/uploads`，部署脚本 `mkdir -p /opt/uploads`；`DataInitializer.migrateListingMedia()` 按「磁盘上真的还在」（`mediaExists()`）计数，不足 7 张自动换成演示图（2026-12-01 修） |
+| 卖家在「我卖出的」订单详情点「联系对方」，弹「不能与自己聊天，可先去商品详情页预览」，进不了和买家的对话 | 订单详情原来复用商品详情的开会话入口 `POST /v1/conversations {listingId}`，而 `ExtraTradeService.openConversation` 是拿 `listingId` 推「买家=当前用户、卖家=listing 的卖家」，卖家自己点就成了"自己是买家"，直接撞 `40000`。修法：新增 `POST /v1/conversations/by-order {orderNo}`（`ExtraTradeService.openConversationByOrder`，按订单的 `buyer_id/seller_id/listing_id` 找或建会话，非当事人 `40300 无权查看该订单`、订单不存在 `40400`），`web/src/views/OrderDetailView.vue` 的 `openChat()` 改用它——买卖双方进的是同一条会话；商品详情页的「私信」仍走 listing 入口，自己的商品才有「不能与自己聊天」这条限制（2026-12-03 修） |
 
 ## 9. 当前状态（详见 docs/09）
 
 - **已交付**：后端 38 表 / 146 个 Java 文件 / 134 个接口、web 35 个视图、admin 页面、`docs/01–13`、Word 版、部署脚本与 ECS 手册、Spug 真实短信、阿里云二要素实名、ISBN 双通道、一键环境配置与 IDEA `.run` 配置。
 - **学校字典**：`server/src/main/java/com/textbook/loop/common/SchoolCatalog.java` 内置桂林航天工业学院 11 个二级学院 / 41 个本科专业；年级按入学年份（`2023级`），可选区间 = 当年及往前 `yearSpan-1` 年（本科四年制 4 个年份、专科三年制 3 个，`app.school-level=UNDERGRADUATE|JUNIOR` 切换），`AuthService.updateProfile` 归一化并校验，越界 `40000`；资料页已去掉「宿舍」。
-- **验证基线**：`tools/smoke.ps1` 17/17、`tools/e2e-trade.ps1` 23/23、`tools/flows.mjs` **102/102**（14 段全链路）、`.\mvnw.cmd -B test` **43/43**（OrderFlowTest 10 + ListingFlowTest 9 + SchoolCatalogTest 6 + VerifyFlowTest 6 + IsbnServiceTest 12）；后端编译与两端 `pnpm build` 均通过。
+- **验证基线**：`tools/smoke.ps1` 17/17、`tools/e2e-trade.ps1` 23/23、`tools/flows.mjs` **106/106**（14 段全链路）、`.\mvnw.cmd -B test` **43/43**（OrderFlowTest 10 + ListingFlowTest 9 + SchoolCatalogTest 6 + VerifyFlowTest 6 + IsbnServiceTest 12）；后端编译与两端 `pnpm build` 均通过。
 - **未做**：287 份问卷回收、图片上 OSS、小程序口径收口、微信支付（按 m04487 搁置）。**线上已可访问**：`https://114-55-1-139.sslip.io`（HTTP 301 到 HTTPS，证书到期 2027-02-28，续期 `bash /opt/renew-cert.sh`）、后台 `http://114.55.1.139:8080`；安全组已放行 22/80/443/8080/8088；ECS 弹性公网 IP `114.55.1.139` 固定，`tools/update-server.ps1` 默认先试这个地址。系统测试章节（`docs/12`，53 条用例）、并发压测（`tools/perf`，实测 TPS 1057–1159、20 并发抢单成功 1 单）、四张论文图（`docs/13` + `docs/img`）、图片落盘（`FileController`）、admin 关 mock 均已完成（2026-11-28）。
 
 ## 10. 角色与身份口径（2026-11-28 作者确认，改之前先看）
@@ -179,7 +180,7 @@ powershell -NoProfile -ExecutionPolicy Bypass -File tools\gen-demo-media.ps1
 - **先读后写**：动任何接口前先看对应 `controller` + `service`，别按记忆猜字段名（实体是生成物，以 `db/schema.sql` 为准）。
 - **改表流程**：`db/schema.sql` → `node tools/gen-entities.js` → `node tools/gen-h2-schema.js` → 删本地 `data/` → 重启。
 - **验证要求**：改后端必须 `.\mvnw.cmd -q -DskipTests compile` 通过；改接口必须跑 `smoke.ps1` / `e2e-trade.ps1`；改前端必须 `pnpm build` 通过；**动了 Service 层交易/商品/认证/ISBN 状态机，再加跑 `.\mvnw.cmd -B test`（当前 43 条：`OrderFlowTest` 10 + `ListingFlowTest` 9 + `SchoolCatalogTest` 6 + `VerifyFlowTest` 6 + `IsbnServiceTest` 12，H2 内存库不碰 `data/`，约 40 秒）**。**不许说"应该能跑"**。
-  - **全链路回归**：改动横跨多个模块（订单 + 认证 + 商户 + 后台）时，起一个 mock 实例再跑 `node tools\flows.mjs --base=http://127.0.0.1:8090`（102 条断言）。不能直接打 8088：本机 gitignored 的 `application-market-local.yml` 会把实名切成阿里云、ISBN 切成云市场，新账号实名必失败。启动命令（独立库 `data_flow/`、独立端口 8090、三个 provider 全 mock）写在 `docs/09` §5，跑完删 `data_flow/`。
+  - **全链路回归**：改动横跨多个模块（订单 + 认证 + 商户 + 后台）时，起一个 mock 实例再跑 `node tools\flows.mjs --base=http://127.0.0.1:8090`（106 条断言）。不能直接打 8088：本机 gitignored 的 `application-market-local.yml` 会把实名切成阿里云、ISBN 切成云市场，新账号实名必失败。启动命令（独立库 `data_flow/`、独立端口 8090、三个 provider 全 mock）写在 `docs/09` §5，跑完删 `data_flow/`。
 - **前端每个可点元素都必须有响应**（硬规则，2026-11-28 起）：开发过程中，页面上**每一个按钮、超链接、可点卡片/图标/单元格**都必须绑定点击行为并真的产生结果（跳页、弹层/抽屉、发起请求、Toast/确认框），**禁止留"占位按钮"或点了没反应的死链接**。
   - 新增交互三选一：①跳路由（`router.push`，目标路径必须在 `web/src/router/index.js` / `admin/src/router/index.js` 里存在）②弹层（`showDialog` / `van-popup` / `el-dialog`，必须能关闭）③调接口（成功与失败都要有反馈：Toast / `ElMessage` / 空态）。
   - 只做展示的元素**不要**写成按钮外观（用 `<span>`/`<div class="tag">`），避免用户误以为可点。

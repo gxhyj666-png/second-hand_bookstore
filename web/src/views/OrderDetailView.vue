@@ -760,7 +760,8 @@ function scrollToVerify() {
 async function openChat() {
   if (!store.isLogin) return router.push({ path: '/login', query: { redirect: route.fullPath } })
   try {
-    const c = await conversationApi.create(order.value.listingId)
+    // 按订单打开会话：买家点了找卖家，卖家点了找买家；不要用 listingId，卖家自己点会撞「不能与自己聊天」
+    const c = await conversationApi.createByOrder(order.value.orderNo)
     if (c?.id) router.push({ path: `/chat/${c.id}`, query: { listingId: order.value.listingId } })
   } catch {
     // 请求层已经提示

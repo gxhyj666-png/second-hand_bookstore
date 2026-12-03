@@ -31,6 +31,9 @@ public class ExtraTradeController {
     public record OpenConvReq(Long listingId) {
     }
 
+    public record OpenConvByOrderReq(String orderNo) {
+    }
+
     public record SendReq(String type, String content, String extra) {
     }
 
@@ -51,6 +54,12 @@ public class ExtraTradeController {
     @PostMapping("/conversations")
     public ApiResponse<BizConversation> open(@RequestBody OpenConvReq req) {
         return ApiResponse.ok(extraTradeService.openConversation(UserContext.requireUserId(), req.listingId()));
+    }
+
+    /** 订单详情里的「联系对方」：买家找卖家、卖家找买家，都走这个入口。 */
+    @PostMapping("/conversations/by-order")
+    public ApiResponse<BizConversation> openByOrder(@RequestBody OpenConvByOrderReq req) {
+        return ApiResponse.ok(extraTradeService.openConversationByOrder(UserContext.requireUserId(), req.orderNo()));
     }
 
     @GetMapping("/conversations")

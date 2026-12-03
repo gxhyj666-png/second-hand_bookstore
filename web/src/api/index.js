@@ -87,6 +87,7 @@ export const orderApi = {
 /** 私信 */
 export const conversationApi = {
   create: (listingId) => request.post('/v1/conversations', { listingId }),
+  createByOrder: (orderNo) => request.post('/v1/conversations/by-order', { orderNo }),
   list: (params) => request.get('/v1/conversations', { params }),
   messages: (id, afterId = 0) => request.get(`/v1/conversations/${id}/messages`, { params: { afterId } }),
   send: (id, data) => request.post(`/v1/conversations/${id}/messages`, data) // { type, content, extra }
