@@ -956,25 +956,57 @@ await step('商户统计 / 工作台', async () => {
   return `店铺=${s.shopName ?? d.shop?.shopName} 在售=${d.onSale ?? s.onSale} 今日订单=${d.todayOrders}`;
 });
 
-await step('商户批量上架 2 件 + 批量改价 + 批量下架', async () => {
+await step('商户批量上架 2 件（多图 + 视频）+ 批量改价 + 批量下架', async () => {
   const tag = new Date().toISOString().slice(11, 19);
+  const photosA = ['demo/books/1/cover.jpg', 'demo/books/1/back.jpg', 'demo/books/1/p1.jpg'];
+  const photosB = ['demo/books/2/cover.jpg', 'demo/books/2/back.jpg', 'demo/books/2/p1.jpg', 'demo/books/2/p2.jpg'];
   const r = await api('POST', '/v1/merchant/listings/batch', {
     token: bizToken,
     body: {
       listings: [
-        { title: `流程批量书 A ${tag}`, textbookId: textbook.id, courseId: course.id, price: 9.9, originalPrice: 45.0, conditionLevel: 'GOOD', description: 'A', coverUrl: 'demo/a.jpg', imageCount: 1, dorm: '1-101' },
-        { title: `流程批量书 B ${tag}`, textbookId: textbook.id, courseId: course.id, price: 12.9, originalPrice: 52.0, conditionLevel: 'LIKE_NEW', description: 'B', coverUrl: 'demo/b.jpg', imageCount: 1, dorm: '1-102' },
+        {
+          title: `流程批量书 A ${tag}`, textbookId: textbook.id, courseId: course.id, price: 9.9,
+          originalPrice: 45.0, conditionLevel: 'GOOD', description: 'A',
+          images: photosA, videoUrl: '/demo/books/1/intro.mp4', dorm: '1-101',
+        },
+        {
+          title: `流程批量书 B ${tag}`, textbookId: textbook.id, courseId: course.id, price: 12.9,
+          originalPrice: 52.0, conditionLevel: 'LIKE_NEW', description: 'B',
+          images: photosB, videoUrl: '', dorm: '1-102',
+        },
       ],
     },
   });
   if (r.count !== 2) throw new Error(`批量上架数量：${r.count}`);
   const list = await api('GET', '/v1/merchant/listings?page=1&size=20', { token: bizToken });
   const rows = list.records || list;
-  const ids = rows.filter((x) => /流程批量书/.test(x.title)).map((x) => x.id).slice(0, 2);
+  const mine = rows.filter((x) => /流程批量书/.test(x.title)).slice(0, 2);
+  const ids = mine.map((x) => x.id);
+  const idA = mine.find((x) => /A /.test(x.title) || /A$/.test(x.title))?.id || mine[0].id;
+  const idB = ids.find((id) => id !== idA);
+
+  const detailA = await api('GET', `/v1/listings/${idA}`);
+  const detailB = await api('GET', `/v1/listings/${idB}`);
+  const imgsA = (detailA.images || []).length;
+  const imgsB = (detailB.images || []).length;
+  if (imgsA !== photosA.length) throw new Error(`A 详情实拍图应为 ${photosA.length} 张，实际 ${imgsA}`);
+  if (imgsB !== photosB.length) throw new Error(`B 详情实拍图应为 ${photosB.length} 张，实际 ${imgsB}`);
+  if (detailA.listing?.videoUrl !== '/demo/books/1/intro.mp4') throw new Error('A 的视频没有保存');
+  if (detailA.listing?.coverUrl !== photosA[0]) throw new Error('封面应取第一张图');
+
   const price = await api('POST', '/v1/merchant/listings/price', { token: bizToken, body: { listingIds: ids, value: -5, mode: 'PERCENT' } });
   const off = await api('POST', '/v1/merchant/listings/offline', { token: bizToken, body: { listingIds: ids } });
-  return `上架=${r.count} 改价=${price.count} 下架=${off.count}`;
+  return `上架=${r.count} 图 A=${imgsA}/B=${imgsB} 视频=已存 改价=${price.count} 下架=${off.count}`;
 });
+
+await expectFail(
+  '批量上架一张图都没有应 40000',
+  () => api('POST', '/v1/merchant/listings/batch', {
+    token: bizToken,
+    body: { listings: [{ title: '无图批量书', price: 5, conditionLevel: 'GOOD', images: [] }] },
+  }),
+  /40000[\s\S]*至少上传 1 张实拍图/
+);
 
 await step('商户订单与结算列表', async () => {
   const orders = await api('GET', '/v1/merchant/orders?page=1&size=10', { token: bizToken });

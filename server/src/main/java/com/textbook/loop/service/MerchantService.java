@@ -6,12 +6,14 @@ import com.baomidou.mybatisplus.extension.plugins.pagination.Page;
 import com.textbook.loop.common.BizException;
 import com.textbook.loop.common.PageResult;
 import com.textbook.loop.domain.BizListing;
+import com.textbook.loop.domain.BizListingImage;
 import com.textbook.loop.domain.BizOrders;
 import com.textbook.loop.domain.BizReview;
 import com.textbook.loop.domain.BizSettlement;
 import com.textbook.loop.domain.SysMerchant;
 import com.textbook.loop.domain.SysUser;
 import com.textbook.loop.mapper.BizListingMapper;
+import com.textbook.loop.mapper.BizListingImageMapper;
 import com.textbook.loop.mapper.BizOrdersMapper;
 import com.textbook.loop.mapper.BizReviewMapper;
 import com.textbook.loop.mapper.BizSettlementMapper;
@@ -42,18 +44,21 @@ public class MerchantService {
     private final SysMerchantMapper merchantMapper;
     private final SysUserMapper userMapper;
     private final BizListingMapper listingMapper;
+    private final BizListingImageMapper imageMapper;
     private final BizOrdersMapper ordersMapper;
     private final BizSettlementMapper settlementMapper;
     private final BizReviewMapper reviewMapper;
     private final NoticeService noticeService;
 
     public MerchantService(SysMerchantMapper merchantMapper, SysUserMapper userMapper,
-                           BizListingMapper listingMapper, BizOrdersMapper ordersMapper,
+                           BizListingMapper listingMapper, BizListingImageMapper imageMapper,
+                           BizOrdersMapper ordersMapper,
                            BizSettlementMapper settlementMapper, BizReviewMapper reviewMapper,
                            NoticeService noticeService) {
         this.merchantMapper = merchantMapper;
         this.userMapper = userMapper;
         this.listingMapper = listingMapper;
+        this.imageMapper = imageMapper;
         this.ordersMapper = ordersMapper;
         this.settlementMapper = settlementMapper;
         this.reviewMapper = reviewMapper;
@@ -155,6 +160,14 @@ public class MerchantService {
             if (d.price() == null || d.price().compareTo(BigDecimal.ZERO) <= 0) {
                 throw BizException.badRequest("价格必须大于 0：" + d.title());
             }
+            // 图片不限张数：前端可以一直追加；老版本只传 coverUrl 的也兼容成一张
+            List<String> images = cleanImages(d.images());
+            if (images.isEmpty() && d.coverUrl() != null && !d.coverUrl().isBlank()) {
+                images = List.of(d.coverUrl().trim());
+            }
+            if (images.isEmpty()) {
+                throw BizException.badRequest("第 " + (ids.size() + 1) + " 本至少上传 1 张实拍图：" + d.title());
+            }
             BizListing l = new BizListing();
             l.setSellerId(userId);
             l.setMerchantId(merchant.getId());
@@ -165,14 +178,16 @@ public class MerchantService {
             l.setOriginalPrice(d.originalPrice() == null ? BigDecimal.ZERO : d.originalPrice());
             l.setConditionLevel(d.conditionLevel() == null ? "GOOD" : d.conditionLevel());
             l.setDescription(d.description() == null ? "" : d.description());
-            l.setCoverUrl(d.coverUrl() == null ? "" : d.coverUrl());
-            l.setImageCount(d.imageCount() == null ? 0 : d.imageCount());
+            l.setCoverUrl(images.get(0));
+            l.setImageCount(images.size());
+            l.setVideoUrl(d.videoUrl() == null ? "" : d.videoUrl().trim());
             l.setDorm(d.dorm() == null ? "商户仓库" : d.dorm());
             l.setStatus("ON_SALE");
             l.setViewCount(0);
             l.setFavoriteCount(0);
             l.setPublishedAt(LocalDateTime.now());
             listingMapper.insert(l);
+            insertImages(l.getId(), images);
             ids.add(l.getId());
         }
         merchant.setListingCount((int) countOnSale(merchant.getId()));
@@ -181,6 +196,29 @@ public class MerchantService {
         map.put("count", ids.size());
         map.put("listingIds", ids);
         return map;
+    }
+
+    /** 批量上架时逐张落实拍图，顺序即前端展示顺序，封面取第一张。 */
+    private void insertImages(Long listingId, List<String> images) {
+        int sort = 0;
+        for (String url : images) {
+            BizListingImage img = new BizListingImage();
+            img.setListingId(listingId);
+            img.setUrl(url);
+            img.setSortNo(sort++);
+            img.setCreatedAt(LocalDateTime.now());
+            imageMapper.insert(img);
+        }
+    }
+
+    private static List<String> cleanImages(List<String> images) {
+        if (images == null) {
+            return List.of();
+        }
+        return images.stream()
+                .filter(u -> u != null && !u.isBlank())
+                .map(String::trim)
+                .collect(Collectors.toList());
     }
 
     @Transactional
@@ -590,9 +628,9 @@ public class MerchantService {
         return m;
     }
 
-    /** 批量上传的单条图书信息。 */
+    /** 批量上传的单条图书信息：图片不限张数（images 顺序即展示顺序），视频可选。 */
     public record Draft(String title, Long textbookId, Long courseId, BigDecimal price, BigDecimal originalPrice,
                         String conditionLevel, String description, String coverUrl, Integer imageCount,
-                        String dorm) {
+                        String dorm, List<String> images, String videoUrl) {
     }
 }

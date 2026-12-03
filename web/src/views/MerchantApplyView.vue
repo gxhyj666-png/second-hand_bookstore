@@ -100,7 +100,6 @@
           <van-field v-model="row.textbookId" type="number" label="教材 ID" placeholder="选填" />
           <van-field v-model="row.courseId" type="number" label="课程 ID" placeholder="选填" />
           <van-field v-model="row.dorm" label="取书地点" maxlength="40" placeholder="选填" />
-          <van-field v-model="row.imageCount" type="number" label="图片数量" placeholder="0" />
           <van-field
             v-model="row.description"
             type="textarea"
@@ -110,10 +109,54 @@
             label="描述"
             placeholder="选填"
           />
-          <div class="draft-cover">
-            <DemoUploader v-model="row.coverUrl" label="封面" :file-key="`merchant-${idx}`" />
+          <div class="draft-media">
+            <div class="between media-head">
+              <span class="muted small">实拍图（{{ row.images.length }} 张，第一张作封面）</span>
+              <span class="muted small">可一直加，数量不限</span>
+            </div>
+            <div class="media-grid">
+              <div v-for="(url, imgIdx) in row.images" :key="`${url}-${imgIdx}`" class="media-cell">
+                <img :src="mediaUrl(url)" alt="" @error="row.images.splice(imgIdx, 1)" />
+                <span v-if="imgIdx === 0" class="cover-tag">封面</span>
+                <button type="button" class="media-del" @click="row.images.splice(imgIdx, 1)">
+                  <van-icon name="cross" size="12" />
+                </button>
+              </div>
+              <button
+                type="button"
+                class="media-add"
+                :disabled="uploadingImages === idx"
+                @click="pickImages(idx)"
+              >
+                <van-icon :name="uploadingImages === idx ? 'replay' : 'plus'" size="18" />
+                <span>{{ uploadingImages === idx ? '上传中…' : '上传图片' }}</span>
+              </button>
+            </div>
+            <div class="draft-video">
+              <span class="muted small">介绍视频（选填，一个）</span>
+              <div v-if="row.videoUrl" class="video-cell">
+                <video :src="mediaUrl(row.videoUrl)" muted playsinline preload="metadata" />
+                <button type="button" class="media-del" @click="row.videoUrl = ''">
+                  <van-icon name="cross" size="12" />
+                </button>
+              </div>
+              <button
+                v-else
+                type="button"
+                class="media-add video-add"
+                :disabled="uploadingVideo === idx"
+                @click="pickVideo(idx)"
+              >
+                <van-icon name="video-o" size="18" />
+                <span>{{ uploadingVideo === idx ? '上传中…' : '上传视频' }}</span>
+              </button>
+            </div>
           </div>
         </div>
+
+        <!-- 复用同一个隐藏 input：选中哪一本就传哪一本，避免每本都挂一个 input -->
+        <input ref="imgInput" type="file" accept="image/*" multiple class="sr-file" @change="onImagesPicked" />
+        <input ref="videoInput" type="file" accept="video/*" class="sr-file" @change="onVideoPicked" />
 
         <van-button size="small" round plain type="primary" icon="plus" @click="addDraft">添加一本</van-button>
 
@@ -186,8 +229,8 @@
 import { computed, onMounted, reactive, ref } from 'vue'
 import { useRouter } from 'vue-router'
 import { showToast } from 'vant'
-import { listingApi, merchantApi } from '@/api'
-import { CONDITION_OPTIONS, conditionText, money } from '@/utils/format'
+import { fileApi, listingApi, merchantApi } from '@/api'
+import { CONDITION_OPTIONS, conditionText, mediaUrl, money } from '@/utils/format'
 import DemoUploader from '@/components/DemoUploader.vue'
 import EmptyState from '@/components/EmptyState.vue'
 import { useUserStore } from '@/store/user'
@@ -256,9 +299,72 @@ function newDraft() {
     textbookId: '',
     courseId: '',
     description: '',
-    coverUrl: '',
-    imageCount: '',
+    images: [],
+    videoUrl: '',
     dorm: ''
+  }
+}
+
+/** 隐藏 input 复用：记录这次点的是哪一本，选完文件回填对应草稿 */
+const imgInput = ref(null)
+const videoInput = ref(null)
+const imageTarget = ref(-1)
+const videoTarget = ref(-1)
+const uploadingImages = ref(-1)
+const uploadingVideo = ref(-1)
+
+function pickImages(idx) {
+  imageTarget.value = idx
+  imgInput.value?.click()
+}
+
+function pickVideo(idx) {
+  videoTarget.value = idx
+  videoInput.value?.click()
+}
+
+/** 多选上传：一次选了 N 张就按顺序追加到这一本的 images，第一张自动成为封面 */
+async function onImagesPicked(e) {
+  const files = Array.from(e.target.files || [])
+  e.target.value = ''
+  const row = drafts.value[imageTarget.value]
+  if (!row || !files.length) return
+  uploadingImages.value = imageTarget.value
+  try {
+    let added = 0
+    for (const file of files) {
+      const res = await fileApi.upload(file, 'image')
+      const url = res?.url || res?.path
+      if (url) {
+        row.images.push(url)
+        added += 1
+      }
+    }
+    if (added) showToast(`已上传 ${added} 张图片`)
+  } catch {
+    // 请求层已经提示
+  } finally {
+    uploadingImages.value = -1
+  }
+}
+
+async function onVideoPicked(e) {
+  const file = e.target.files?.[0]
+  e.target.value = ''
+  const row = drafts.value[videoTarget.value]
+  if (!row || !file) return
+  uploadingVideo.value = videoTarget.value
+  try {
+    const res = await fileApi.upload(file, 'video')
+    const url = res?.url || res?.path
+    if (url) {
+      row.videoUrl = url
+      showToast('视频已上传')
+    }
+  } catch {
+    // 请求层已经提示
+  } finally {
+    uploadingVideo.value = -1
   }
 }
 
@@ -345,6 +451,7 @@ async function submitBatch() {
     if (!r.title.trim()) return showToast(`第 ${i + 1} 本缺少书名`)
     const price = Number(r.price)
     if (!(price > 0)) return showToast(`第 ${i + 1} 本售价需大于 0`)
+    if (!r.images.length) return showToast(`第 ${i + 1} 本至少上传 1 张实拍图`)
     payload.push({
       title: r.title.trim(),
       price,
@@ -353,8 +460,8 @@ async function submitBatch() {
       textbookId: r.textbookId ? Number(r.textbookId) : null,
       courseId: r.courseId ? Number(r.courseId) : null,
       description: r.description.trim(),
-      coverUrl: r.coverUrl,
-      imageCount: r.imageCount ? Number(r.imageCount) : r.coverUrl ? 1 : 0,
+      images: r.images.slice(),
+      videoUrl: r.videoUrl || '',
       dorm: r.dorm.trim()
     })
   }
@@ -538,9 +645,101 @@ onMounted(() => {
   place-items: center;
   cursor: pointer;
 }
-.draft-cover {
-  max-width: 150px;
-  margin-top: 8px;
+.draft-media {
+  margin-top: 10px;
+  padding-top: 10px;
+  border-top: 1px dashed var(--line);
+}
+.media-head {
+  margin-bottom: 8px;
+}
+.media-grid {
+  display: grid;
+  grid-template-columns: repeat(3, 1fr);
+  gap: 8px;
+}
+.media-cell,
+.media-add {
+  position: relative;
+  aspect-ratio: 1 / 1;
+  border-radius: 10px;
+  overflow: hidden;
+}
+.media-cell {
+  border: 1px solid var(--line);
+  background: var(--bg);
+}
+.media-cell img {
+  width: 100%;
+  height: 100%;
+  object-fit: cover;
+  display: block;
+}
+.media-add {
+  border: 1.5px dashed rgba(31, 106, 77, 0.3);
+  background: linear-gradient(180deg, #fbfdfb, #f4f8f4);
+  color: var(--brand);
+  display: flex;
+  flex-direction: column;
+  align-items: center;
+  justify-content: center;
+  gap: 4px;
+  font-size: 11px;
+  cursor: pointer;
+}
+.media-add:disabled {
+  opacity: 0.6;
+}
+.media-del {
+  position: absolute;
+  top: 3px;
+  right: 3px;
+  width: 20px;
+  height: 20px;
+  border: 0;
+  border-radius: 50%;
+  background: rgba(0, 0, 0, 0.55);
+  color: #fff;
+  display: grid;
+  place-items: center;
+  cursor: pointer;
+}
+.cover-tag {
+  position: absolute;
+  left: 3px;
+  bottom: 3px;
+  padding: 1px 6px;
+  border-radius: 999px;
+  background: rgba(31, 106, 77, 0.86);
+  color: #fff;
+  font-size: 10px;
+}
+.draft-video {
+  margin-top: 10px;
+  display: flex;
+  align-items: center;
+  gap: 10px;
+}
+.video-cell {
+  position: relative;
+  width: 96px;
+  height: 64px;
+  border-radius: 8px;
+  overflow: hidden;
+  border: 1px solid var(--line);
+  background: #000;
+}
+.video-cell video {
+  width: 100%;
+  height: 100%;
+  object-fit: cover;
+}
+.media-add.video-add {
+  aspect-ratio: auto;
+  width: 96px;
+  height: 64px;
+  flex-direction: row;
+  gap: 6px;
 }
 .unit {
   color: var(--muted);
