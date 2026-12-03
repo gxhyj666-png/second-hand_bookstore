@@ -9,7 +9,7 @@
 
       <el-form ref="formRef" :model="form" :rules="rules" size="large" @submit.prevent>
         <el-form-item prop="account">
-          <el-input v-model="form.account" placeholder="管理员账号" :prefix-icon="User" clearable />
+          <el-input v-model="form.account" placeholder="管理员账号（手机号）" :prefix-icon="User" clearable />
         </el-form-item>
         <el-form-item prop="password">
           <el-input
@@ -27,8 +27,8 @@
       </el-form>
 
       <div class="login-tip">
-        演示账号：<b>admin</b> / <b>admin123</b><br />
-        当前开发环境已启用 Mock 数据，无需启动后端即可浏览全部界面。
+        演示账号：<b>13800000001</b> / <b>admin123</b><br />
+        管理员账号是手机号，不是 <code>admin</code>；运营人员用管理员分配的账号登录。
       </div>
       <div class="login-footer">© 2026 同窗书 · 毕业设计演示项目</div>
     </div>
@@ -48,7 +48,7 @@ const userStore = useUserStore()
 
 const formRef = ref(null)
 const loading = ref(false)
-const form = reactive({ account: 'admin', password: 'admin123' })
+const form = reactive({ account: '13800000001', password: 'admin123' })
 
 const rules = {
   account: [{ required: true, message: '请输入管理员账号', trigger: 'blur' }],
