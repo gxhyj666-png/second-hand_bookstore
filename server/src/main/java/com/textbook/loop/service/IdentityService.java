@@ -85,16 +85,17 @@ public class IdentityService {
     @Transactional
     public Map<String, Object> verifyStudent(Long userId, String schoolName, String studentNo,
                                              String coverUrl, String infoUrl) {
+        SysUser user = requireUser(userId);
+        if (isMerchant(user)) {
+            // 商户是以店铺身份经营的账号，不存在学生身份，别让它停在「待学生认证」上。
+            // 先于材料校验：商户哪怕没传材料，也要明确告知「不需要学生认证」，而不是先报材料不全。
+            throw BizException.conflict("商户账号不需要学生认证，完成实名认证即可经营");
+        }
         if (isBlank(coverUrl) || isBlank(infoUrl)) {
             throw BizException.badRequest("请上传学生证封面与个人信息页");
         }
         if (isBlank(studentNo)) {
             throw BizException.badRequest("请填写学号");
-        }
-        SysUser user = requireUser(userId);
-        if (isMerchant(user)) {
-            // 商户是以店铺身份经营的账号，不存在学生身份，别让它停在「待学生认证」上
-            throw BizException.conflict("商户账号不需要学生认证，完成实名认证即可经营");
         }
         if ("PENDING".equals(user.getVerifyState())) {
             throw BizException.conflict("学生认证资料已提交，请等待管理员审核");

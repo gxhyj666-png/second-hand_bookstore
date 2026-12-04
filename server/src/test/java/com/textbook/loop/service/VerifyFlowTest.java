@@ -169,6 +169,11 @@ class VerifyFlowTest {
 
         BizException e = assertThrows(BizException.class, () -> submitStudent(userId));
         assertTrue(e.getMessage().contains("商户账号不需要学生认证"));
+        // 商户即使没传学生证材料，也要先被告知「不需要学生认证」，而不是「材料不全」
+        BizException noMaterials = assertThrows(BizException.class,
+                () -> identityService.verifyStudent(userId, null, null, null, null));
+        assertEquals(40900, noMaterials.getCode());
+        assertTrue(noMaterials.getMessage().contains("商户账号不需要学生认证"));
         assertEquals(Boolean.FALSE, identityService.status(userId).get("studentVerified"));
     }
 }
