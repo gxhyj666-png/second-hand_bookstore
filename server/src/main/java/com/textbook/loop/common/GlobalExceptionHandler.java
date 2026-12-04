@@ -45,6 +45,15 @@ public class GlobalExceptionHandler {
         return ApiResponse.fail(40000, "文件太大：视频不能超过 100MB、图片不能超过 10MB，请压缩后再上传");
     }
 
+    /**
+     * 已下架的接口（如 `POST /v1/verify/face`）会走到这里，而不是被
+     * `Exception.class` 兜成 50000「服务器内部错误」。返回 HTTP 404 + 40400。
+     */
+    @ExceptionHandler(org.springframework.web.servlet.resource.NoResourceFoundException.class)
+    public org.springframework.http.ResponseEntity<ApiResponse<Void>> handleNoResource() {
+        return org.springframework.http.ResponseEntity.status(404).body(ApiResponse.fail(40400, "接口不存在或已下架"));
+    }
+
     @ExceptionHandler(Exception.class)
     public ApiResponse<Void> handleOther(Exception e) {
         log.error("unhandled exception", e);
