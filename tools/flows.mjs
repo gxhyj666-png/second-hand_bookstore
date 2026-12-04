@@ -1176,27 +1176,37 @@ await step('推广关系：未绑定 → 绑定 → 重复绑定/绑自己/无�
   await expectFail('重复绑定应 40900', () => api('POST', '/v1/promotion/bind', { token: newUser.token, body: { promoCode: ov.promoCode } }), /40900/);
   await expectFail('绑定自己的推广码应 40900', () => api('POST', '/v1/promotion/bind', { token: op.token, body: { promoCode: ov.promoCode } }), /40900/);
   await expectFail('无效推广码绑定应 40400', () => api('POST', '/v1/promotion/bind', { token: sellerToken, body: { promoCode: 'NOPE99' } }), /40400/);
-  return `绑定成功 下线人数=${(await api('GET', '/v1/operator/invitees?page=1&size=20', { token: op.token })).total}`;
+
+  // 拉新奖励：绑定成功那一刻就应计 0.1 元（PENDING），明细里能查到
+  const rw = await api('GET', '/v1/operator/rewards?page=1&size=20', { token: op.token });
+  const rwRows = rw.records || rw;
+  if (!rwRows.some((r) => r.inviteeId === newUser.user.id)) throw new Error('绑定后没有生成拉新奖励明细');
+  const ovAfter = await api('GET', '/v1/operator/overview', { token: op.token });
+  if (!(Number(ovAfter.rewardTotal || 0) >= 0.1)) throw new Error(`拉新奖励合计应 >= 0.10，实际 ${ovAfter.rewardTotal}`);
+  if (!(Number(ovAfter.earningsTotal || 0) >= Number(ovAfter.commissionTotal || 0))) throw new Error('合计收益应包含拉新奖励');
+  return `绑定成功 下线人数=${(await api('GET', '/v1/operator/invitees?page=1&size=20', { token: op.token })).total} 拉新奖励=${ovAfter.rewardTotal}`;
 });
 
 await step('管理员结算运营提成：待结算清零，重复结算 40900', async () => {
   const adminEarly = await smsLogin('13800000001');
   const list = await api('GET', '/v1/admin/operators?page=1&size=20', { token: adminEarly.token });
   const rows = list.records || list;
-  const target = rows.find((r) => Number(r.commissionPending || 0) > 0);
+  const target = rows.find((r) => Number(r.commissionPending || 0) + Number(r.rewardPending || 0) > 0);
   if (!target) {
     // 没有待结算也必须走一遍错误分支：重复结算应 40900
     const first = rows[0];
-    await expectFail('无待结算提成时结算应 40900', () => api('POST', `/v1/admin/operators/${first.userId}/settle`, { token: adminEarly.token }), /40900/);
-    return `当前没有待结算提成（${rows.length} 位运营），已校验 40900`;
+    await expectFail('无待结算时结算应 40900', () => api('POST', `/v1/admin/operators/${first.userId}/settle`, { token: adminEarly.token }), /40900/);
+    return `当前没有待结算（${rows.length} 位运营），已校验 40900`;
   }
   const settled = await api('POST', `/v1/admin/operators/${target.userId}/settle`, { token: adminEarly.token });
-  if (!(Number(settled.settled) > 0)) throw new Error('结算笔数应大于 0');
+  if (!(Number(settled.settled) > 0 || Number(settled.rewardSettled) > 0)) throw new Error('结算笔数应大于 0');
+  if (Number(target.rewardPending || 0) > 0 && !(Number(settled.rewardSettled) > 0)) throw new Error('有待结算奖励时结算应同时结清奖励');
+  if (!(Number(settled.totalAmount || 0) >= Number(settled.amount || 0))) throw new Error('totalAmount 应 = 提成 + 奖励');
   await expectFail('重复结算应 40900', () => api('POST', `/v1/admin/operators/${target.userId}/settle`, { token: adminEarly.token }), /40900/);
   const after = await api('GET', '/v1/admin/operators?page=1&size=20', { token: adminEarly.token });
   const row = (after.records || after).find((r) => r.userId === target.userId);
-  if (Number(row.commissionPending || 0) !== 0) throw new Error('结算后仍有待结算金额');
-  return `${target.nickname} 结算 ${settled.settled} 笔 ¥${settled.amount}`;
+  if (Number(row.commissionPending || 0) !== 0 || Number(row.rewardPending || 0) !== 0) throw new Error('结算后仍有待结算金额');
+  return `${target.nickname} 结算提成 ${settled.settled} 笔 ¥${settled.amount}、奖励 ${settled.rewardSettled} 笔 ¥${settled.rewardAmount}`;
 });
 
 // ---------------------------------------------------------------- 12 后台

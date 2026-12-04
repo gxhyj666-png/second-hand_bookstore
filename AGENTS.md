@@ -32,7 +32,7 @@ server/                 后端（src/main/java/com/textbook/loop/）
   controller/ service/ domain/ mapper/ security/ config/ sms/ bootstrap/ common/
   src/main/resources/   application*.yml、schema-h2.sql（生成物，勿手改）
 web/ admin/ miniapp/    三个前端
-db/schema.sql           MySQL 8 正式 DDL（38 表）；schema-h2.sql 由 tools/gen-h2-schema.js 生成
+db/schema.sql           MySQL 8 正式 DDL（39 表）；schema-h2.sql 由 tools/gen-h2-schema.js 生成
 tools/                  脚本：setup-dev / start-backend / reset-dev / smoke / e2e-trade / gen-entities / gen-h2-schema / md2docx
 docs/                   01–08 设计文档，09 状态交接，10 新会话提示；docs/word/ 是 Word 版
 deploy/                 ECS 部署脚本与手册
@@ -134,6 +134,8 @@ powershell -NoProfile -ExecutionPolicy Bypass -File tools\gen-demo-media.ps1
 20. **人脸核身下架，认证只保留「实名 + 学生」**：删除 `IdentityService.verifyFace()`、`ExtController` 的 `POST /v1/verify/face`，`GET /v1/verify/status` 不再返回 `faceVerified`；前端删掉 `verifyApi.face`、`VerifyView.vue` 的人脸步骤与上传卡、`MineView.vue` 的「第 3 步」提示、`ProfileView.vue` / `UserProfileView.vue` 的人脸徽标。数据库 `sys_user.face_verified` 列与 `sys_verify_record.verify_type='FACE'` 保留，只作历史留痕、不再写入。`tools/flows.mjs` 第 2 段删掉人脸步骤，并断言 status **不含** `faceVerified`（防止有人把它加回来）。理由：人脸一直是 mock（直接通过），既不是真实闸门又让用户多走一步拍照，删掉后「实名（+ 学生，商户除外）」就是唯一门槛，和 `requireTradePermission` 的实现对齐。
 21. **商户工作台先实名后进**：`MerchantService.requireApproved()` 在「已入驻 + 审核通过」之后再加一道 `sys_user.id_verified == 1` 的校验，没实名直接 `40900 进入商户工作台需要先完成实名认证`——工作台、商品管理、商户订单、结算、批量上架、编辑都走这个方法，一处闸门全覆盖。前端 `web/src/router/index.js` 给 `/merchant/workbench`、`/merchant/listings`、`/merchant/listings/:id/edit`、`/merchant/orders`、`/merchant/settlements` 标 `meta.merchantVerified`，`router.beforeEach` 先 `GET /v1/verify/status`，没实名就 Toast「进入商户工作台需要先完成实名认证」并跳 `/verify-center?redirect=…`（实名通过后 `VerifyView` 按 `redirect` 自动送回），`MerchantHome.vue` 另给未实名空态与「去实名认证」按钮兜底。理由：工作台能上架、看订单、看结算，本质是经营身份，没核验身份证就放进来，出纠纷时找不到真实责任人；而入驻申请页 `/merchant` 不拦，否则新商户连申请都提交不了。
 
+22. **运营拉新奖励：0.1 元/人，绑定即计，与 1% 成交提成分表**：从运营专属链接（`#/login?promo=CODE`）进来完成登录/注册的人，绑定成功那一刻给该运营记一条拉新奖励：`POST /v1/promotion/bind` 成功后由 `OperatorService.rewardForSignup()` 写 `biz_promotion_reward`（`reward_type='SIGNUP'`、`amount = app.signup-reward`，默认 `0.10`，`status='PENDING'`）。表上 `UNIQUE KEY uk_invitee_type (invitee_id, reward_type)` 保证一个人只计一次（重复绑定/重放被唯一键和 `catch (DuplicateKeyException)` 兜住）。为什么要单独建表：`biz_commission` 的 `order_id NOT NULL + UNIQUE uk_order` 是「一单一提成」，装不下没有订单的人头奖励；两者在「运营收入」里合并展示但不合并存储。结算仍是一次性动作：`POST /v1/admin/operators/{id}/settle` 同时把该运营的 `biz_commission` 与 `biz_promotion_reward` 的 `PENDING` 置 `SETTLED`、写 `settle_at`，返回 `settled/amount/rewardSettled/rewardAmount/totalAmount`；两者都空才是 `40900 没有待结算的提成或奖励`。运营端 `overview` 增 `rewardTotal/rewardPending/rewardSettled/earningsTotal/earningsPending`（合计 = 提成 + 奖励），新增 `GET /v1/operator/rewards` 与「拉新奖励」页签；后台运营人员页加「拉新奖励」列，待结算与结算按钮都按「提成 + 奖励」合计。理由：拉新奖励与成交提成是两种钱（一个是获客，一个是成交），混在一个金额里既对不上账也没法单独调规则；用配置项控制单价，线上部署脚本 `deploy/update-server.sh` 带幂等建表 + 按历史 `biz_promotion` 回填一人一条。
+
 ## 8. 踩坑清单（都是实际踩过的，别再踩）
 
 | 现象 | 原因 / 修法 |
@@ -164,9 +166,9 @@ powershell -NoProfile -ExecutionPolicy Bypass -File tools\gen-demo-media.ps1
 
 ## 9. 当前状态（详见 docs/09）
 
-- **已交付**：后端 38 表 / 146 个 Java 文件 / 134 个接口、web 35 个视图、admin 页面、`docs/01–13`、Word 版、部署脚本与 ECS 手册、Spug 真实短信、阿里云二要素实名、ISBN 双通道、一键环境配置与 IDEA `.run` 配置。
+- **已交付**：后端 39 表 / 146 个 Java 文件 / 135 个接口、web 35 个视图、admin 页面、`docs/01–13`、Word 版、部署脚本与 ECS 手册、Spug 真实短信、阿里云二要素实名、ISBN 双通道、一键环境配置与 IDEA `.run` 配置。
 - **学校字典**：`server/src/main/java/com/textbook/loop/common/SchoolCatalog.java` 内置桂林航天工业学院 11 个二级学院 / 41 个本科专业；年级按入学年份（`2023级`），可选区间 = 当年及往前 `yearSpan-1` 年（本科四年制 4 个年份、专科三年制 3 个，`app.school-level=UNDERGRADUATE|JUNIOR` 切换），`AuthService.updateProfile` 归一化并校验，越界 `40000`；资料页已去掉「宿舍」。
-- **验证基线**：`tools/smoke.ps1` 17/17、`tools/e2e-trade.ps1` 24/24（mock 实例，8088 切真实实名后商户补实名会失败）、`tools/flows.mjs` **118/118**（14 段全链路）、`.\mvnw.cmd -B test` **56/56**（OrderFlowTest 10 + ListingFlowTest 9 + SchoolCatalogTest 6 + VerifyFlowTest 7 + IsbnServiceTest 12 + OperatorFlowTest 4 + MerchantBatchTest 6 + MerchantGateTest 2）；后端编译与两端 `pnpm build` 均通过。
+- **验证基线**：`tools/smoke.ps1` 17/17、`tools/e2e-trade.ps1` 24/24（mock 实例，8088 切真实实名后商户补实名会失败）、`tools/flows.mjs` **118/118**（14 段全链路）、`.\mvnw.cmd -B test` **57/57**（OrderFlowTest 10 + ListingFlowTest 9 + SchoolCatalogTest 6 + VerifyFlowTest 7 + IsbnServiceTest 12 + OperatorFlowTest 5 + MerchantBatchTest 6 + MerchantGateTest 2）；后端编译与两端 `pnpm build` 均通过。
 - **未做**：287 份问卷回收、图片上 OSS、小程序口径收口、微信支付（按 m04487 搁置）。**线上已可访问**：`https://114-55-1-139.sslip.io`（HTTP 301 到 HTTPS，证书到期 2027-02-28，续期 `bash /opt/renew-cert.sh`）、后台 `http://114.55.1.139:8080`；安全组已放行 22/80/443/8080/8088；ECS 弹性公网 IP `114.55.1.139` 固定，`tools/update-server.ps1` 默认先试这个地址。系统测试章节（`docs/12`，53 条用例）、并发压测（`tools/perf`，实测 TPS 1057–1159、20 并发抢单成功 1 单）、四张论文图（`docs/13` + `docs/img`）、图片落盘（`FileController`）、admin 关 mock 均已完成（2026-11-28）。
 
 ## 10. 角色与身份口径（2026-11-28 作者确认，改之前先看）
@@ -188,10 +190,10 @@ powershell -NoProfile -ExecutionPolicy Bypass -File tools\gen-demo-media.ps1
 ## 11. 协作规则（给 AI）
 
 - **先推送，再写代码**（硬规则，2026-11-28 起）：每次动手前先 `git status` 与 `git log --oneline origin/main..HEAD`；有未提交改动先提交，有未推送提交先 `git push`，**本地干净了才开始写**。收尾必须"提交 + 推送"成对完成，不留本地领先远端的提交。
-- **严格以任务书为边界**：开发范围以 `docs/11-任务书与选题表对照验证.md` 里那份任务书为准——**11 个功能模块 / 5 类角色（学生·团长·商户·运营·管理员）/ 任务书 37 张表（实现含 `sys_user_role` 共 38 张）**。任务书之外的新模块（支付渠道、社交动态、优惠券、竞价推广位、积分商城之类）**先问再决定**，不许"顺手加功能"。
+- **严格以任务书为边界**：开发范围以 `docs/11-任务书与选题表对照验证.md` 里那份任务书为准——**11 个功能模块 / 5 类角色（学生·团长·商户·运营·管理员）/ 任务书 37 张表（实现含 `sys_user_role` 与 `biz_promotion_reward` 共 39 张）**。任务书之外的新模块（支付渠道、社交动态、优惠券、竞价推广位、积分商城之类）**先问再决定**，不许"顺手加功能"。
 - **先读后写**：动任何接口前先看对应 `controller` + `service`，别按记忆猜字段名（实体是生成物，以 `db/schema.sql` 为准）。
 - **改表流程**：`db/schema.sql` → `node tools/gen-entities.js` → `node tools/gen-h2-schema.js` → 删本地 `data/` → 重启。
-- **验证要求**：改后端必须 `.\mvnw.cmd -q -DskipTests compile` 通过；改接口必须跑 `smoke.ps1` / `e2e-trade.ps1`；改前端必须 `pnpm build` 通过；**动了 Service 层交易/商品/认证/ISBN/运营状态机，再加跑 `.\mvnw.cmd -B test`（当前 56 条：`OrderFlowTest` 10 + `ListingFlowTest` 9 + `SchoolCatalogTest` 6 + `VerifyFlowTest` 7 + `IsbnServiceTest` 12 + `OperatorFlowTest` 4 + `MerchantBatchTest` 6 + `MerchantGateTest` 2，H2 内存库不碰 `data/`，约 40 秒）**。**不许说"应该能跑"**。
+- **验证要求**：改后端必须 `.\mvnw.cmd -q -DskipTests compile` 通过；改接口必须跑 `smoke.ps1` / `e2e-trade.ps1`；改前端必须 `pnpm build` 通过；**动了 Service 层交易/商品/认证/ISBN/运营状态机，再加跑 `.\mvnw.cmd -B test`（当前 57 条：`OrderFlowTest` 10 + `ListingFlowTest` 9 + `SchoolCatalogTest` 6 + `VerifyFlowTest` 7 + `IsbnServiceTest` 12 + `OperatorFlowTest` 5 + `MerchantBatchTest` 6 + `MerchantGateTest` 2，H2 内存库不碰 `data/`，约 40 秒）**。**不许说"应该能跑"**。
   - **全链路回归**：改动横跨多个模块（订单 + 认证 + 商户 + 后台）时，起一个 mock 实例再跑 `node tools\flows.mjs --base=http://127.0.0.1:8090`（118 条断言）。不能直接打 8088：本机 gitignored 的 `application-market-local.yml` 会把实名切成阿里云、ISBN 切成云市场，新账号实名必失败。启动命令（独立库 `data_flow/`、独立端口 8090、三个 provider 全 mock）写在 `docs/09` §5，跑完删 `data_flow/`。
 - **前端每个可点元素都必须有响应**（硬规则，2026-11-28 起）：开发过程中，页面上**每一个按钮、超链接、可点卡片/图标/单元格**都必须绑定点击行为并真的产生结果（跳页、弹层/抽屉、发起请求、Toast/确认框），**禁止留"占位按钮"或点了没反应的死链接**。
   - 新增交互三选一：①跳路由（`router.push`，目标路径必须在 `web/src/router/index.js` / `admin/src/router/index.js` 里存在）②弹层（`showDialog` / `van-popup` / `el-dialog`，必须能关闭）③调接口（成功与失败都要有反馈：Toast / `ElMessage` / 空态）。

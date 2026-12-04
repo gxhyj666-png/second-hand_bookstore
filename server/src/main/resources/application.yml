@@ -45,6 +45,8 @@ app:
   commission-rate: 0.05
   # 运营推广提成比例：下线订单核销完成后按成交额计提
   promoter-rate: ${APP_PROMOTER_RATE:0.01}
+  # 运营拉新奖励：凭推广链接完成登录/注册的人头奖励（元/人，只计一次）
+  signup-reward: ${APP_SIGNUP_REWARD:0.10}
   # 图片/视频上传落盘目录（相对进程工作目录）
   upload-dir: ${APP_UPLOAD_DIR:./uploads}
   verify-secret: ${APP_VERIFY_SECRET:textbook-loop-verify-secret-0123456789}

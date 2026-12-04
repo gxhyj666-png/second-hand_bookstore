@@ -81,6 +81,24 @@ SQL
 ALTER TABLE sys_textbook MODIFY COLUMN category VARCHAR(32) NOT NULL DEFAULT '通识' COMMENT '公共课/专业基础/专业核心/通识';
 UPDATE sys_textbook SET category='通识' WHERE category NOT IN ('公共课','专业基础','专业核心','通识');
 SQL
+  # 运营拉新奖励（0.1 元/人）：新表 + 历史推广关系回填一人一条（幂等，唯一键兜住重复）
+  docker exec -i tl-mysql mysql --default-character-set=utf8mb4 -uroot -proot textbook_loop >/dev/null 2>&1 <<'SQL' || fail E_DB_MIGRATE "运营拉新奖励表迁移失败"
+CREATE TABLE IF NOT EXISTS biz_promotion_reward (
+  id BIGINT NOT NULL AUTO_INCREMENT,
+  promoter_id BIGINT NOT NULL,
+  invitee_id BIGINT NOT NULL,
+  reward_type VARCHAR(16) NOT NULL DEFAULT 'SIGNUP',
+  amount DECIMAL(10,2) NOT NULL DEFAULT 0.00,
+  status VARCHAR(16) NOT NULL DEFAULT 'PENDING',
+  settle_at DATETIME NULL,
+  created_at DATETIME NOT NULL DEFAULT CURRENT_TIMESTAMP,
+  PRIMARY KEY (id),
+  UNIQUE KEY uk_invitee_type (invitee_id, reward_type),
+  KEY idx_promoter_status (promoter_id, status)
+) ENGINE=InnoDB DEFAULT CHARSET=utf8mb4 COMMENT='运营拉新奖励';
+INSERT IGNORE INTO biz_promotion_reward (promoter_id, invitee_id, reward_type, amount, status)
+SELECT promoter_id, invitee_id, 'SIGNUP', 0.10, 'PENDING' FROM biz_promotion;
+SQL
 fi
 
 echo "[5/8] 构建并启动容器（含前端，约 5-10 分钟）"

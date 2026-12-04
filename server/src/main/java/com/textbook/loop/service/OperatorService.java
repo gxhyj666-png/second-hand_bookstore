@@ -5,22 +5,27 @@ import com.baomidou.mybatisplus.core.conditions.update.LambdaUpdateWrapper;
 import com.baomidou.mybatisplus.extension.plugins.pagination.Page;
 import com.textbook.loop.common.BizException;
 import com.textbook.loop.common.PageResult;
+import com.textbook.loop.config.AppProps;
 import com.textbook.loop.domain.BizCommission;
 import com.textbook.loop.domain.BizOfflineVerify;
 import com.textbook.loop.domain.BizOrders;
 import com.textbook.loop.domain.BizPromotion;
+import com.textbook.loop.domain.BizPromotionReward;
 import com.textbook.loop.domain.BizTicket;
 import com.textbook.loop.domain.SysUser;
 import com.textbook.loop.mapper.BizCommissionMapper;
 import com.textbook.loop.mapper.BizOfflineVerifyMapper;
 import com.textbook.loop.mapper.BizOrdersMapper;
 import com.textbook.loop.mapper.BizPromotionMapper;
+import com.textbook.loop.mapper.BizPromotionRewardMapper;
 import com.textbook.loop.mapper.BizTicketMapper;
 import com.textbook.loop.mapper.SysUserMapper;
+import org.springframework.dao.DuplicateKeyException;
 import org.springframework.stereotype.Service;
 import org.springframework.transaction.annotation.Transactional;
 
 import java.math.BigDecimal;
+import java.math.RoundingMode;
 import java.time.LocalDateTime;
 import java.util.ArrayList;
 import java.util.HashMap;
@@ -36,25 +41,30 @@ public class OperatorService {
 
     private final BizPromotionMapper promotionMapper;
     private final BizCommissionMapper commissionMapper;
+    private final BizPromotionRewardMapper rewardMapper;
     private final BizOrdersMapper ordersMapper;
     private final BizTicketMapper ticketMapper;
     private final BizOfflineVerifyMapper offlineVerifyMapper;
     private final SysUserMapper userMapper;
     private final NoticeService noticeService;
     private final UserRoleService roleService;
+    private final AppProps props;
 
     public OperatorService(BizPromotionMapper promotionMapper, BizCommissionMapper commissionMapper,
+                           BizPromotionRewardMapper rewardMapper,
                            BizOrdersMapper ordersMapper, BizTicketMapper ticketMapper,
                            BizOfflineVerifyMapper offlineVerifyMapper, SysUserMapper userMapper,
-                           NoticeService noticeService, UserRoleService roleService) {
+                           NoticeService noticeService, UserRoleService roleService, AppProps props) {
         this.promotionMapper = promotionMapper;
         this.commissionMapper = commissionMapper;
+        this.rewardMapper = rewardMapper;
         this.ordersMapper = ordersMapper;
         this.ticketMapper = ticketMapper;
         this.offlineVerifyMapper = offlineVerifyMapper;
         this.userMapper = userMapper;
         this.noticeService = noticeService;
         this.roleService = roleService;
+        this.props = props;
     }
 
     // ------------------------------------------------------------------ 概览 / 推广
@@ -95,6 +105,23 @@ public class OperatorService {
                 settled = settled.add(c.getAmount() == null ? BigDecimal.ZERO : c.getAmount());
             }
         }
+        List<BizPromotionReward> rewards = rewardMapper.selectList(new LambdaQueryWrapper<BizPromotionReward>()
+                .eq(BizPromotionReward::getPromoterId, promoterId));
+        BigDecimal rewardTotal = BigDecimal.ZERO;
+        BigDecimal rewardPending = BigDecimal.ZERO;
+        BigDecimal rewardSettled = BigDecimal.ZERO;
+        for (BizPromotionReward r : rewards) {
+            if ("CANCELLED".equals(r.getStatus())) {
+                continue;
+            }
+            BigDecimal amt = r.getAmount() == null ? BigDecimal.ZERO : r.getAmount();
+            rewardTotal = rewardTotal.add(amt);
+            if ("PENDING".equals(r.getStatus())) {
+                rewardPending = rewardPending.add(amt);
+            } else if ("SETTLED".equals(r.getStatus())) {
+                rewardSettled = rewardSettled.add(amt);
+            }
+        }
 
         Long complaintPending = ticketMapper.selectCount(new LambdaQueryWrapper<BizTicket>()
                 .ne(BizTicket::getAgainstId, 0L)
@@ -105,13 +132,18 @@ public class OperatorService {
         Map<String, Object> map = new LinkedHashMap<>();
         map.put("promoCode", promoter.getPromoCode());
         map.put("inviteCode", promoter.getPromoCode());
-        map.put("promoLink", "/#/register?promo=" + (promoter.getPromoCode() == null ? "" : promoter.getPromoCode()));
+        map.put("promoLink", "/#/login?promo=" + (promoter.getPromoCode() == null ? "" : promoter.getPromoCode()));
         map.put("inviteeCount", inviteeIds.size());
         map.put("orderCount", orderCount);
         map.put("gmv", gmv);
         map.put("commissionTotal", total);
         map.put("commissionPending", pending);
         map.put("commissionSettled", settled);
+        map.put("rewardTotal", rewardTotal);
+        map.put("rewardPending", rewardPending);
+        map.put("rewardSettled", rewardSettled);
+        map.put("earningsTotal", total.add(rewardTotal));
+        map.put("earningsPending", pending.add(rewardPending));
         map.put("complaintPending", complaintPending);
         map.put("offlinePending", offlinePending);
         return map;
@@ -144,12 +176,28 @@ public class OperatorService {
         p.setSource("CODE");
         p.setBoundAt(LocalDateTime.now());
         promotionMapper.insert(p);
+        rewardForSignup(promoter.getId(), inviteeId);
 
         Map<String, Object> map = new LinkedHashMap<>();
         map.put("promoterId", promoter.getId());
         map.put("promoterNickname", promoter.getNickname());
         map.put("boundAt", p.getBoundAt());
         return map;
+    }
+
+    /** 拉新奖励：一个人只计一次，唯一键 (invitee_id, reward_type) 兜住重复绑定/重放。 */
+    private void rewardForSignup(Long promoterId, Long inviteeId) {
+        BizPromotionReward r = new BizPromotionReward();
+        r.setPromoterId(promoterId);
+        r.setInviteeId(inviteeId);
+        r.setRewardType("SIGNUP");
+        r.setAmount(BigDecimal.valueOf(props.getSignupReward()).setScale(2, RoundingMode.HALF_UP));
+        r.setStatus("PENDING");
+        try {
+            rewardMapper.insert(r);
+        } catch (DuplicateKeyException ignore) {
+            // 已经计过（例如重放绑定请求），保持一条
+        }
     }
 
     /** 公开查询推广码对应的运营，用于注册/登录页在绑定前显示「由谁推广」。 */
@@ -203,20 +251,40 @@ public class OperatorService {
         for (BizCommission c : pending) {
             total = total.add(c.getAmount() == null ? BigDecimal.ZERO : c.getAmount());
         }
-        if (pending.isEmpty()) {
-            throw BizException.conflict("没有待结算的提成");
+        List<BizPromotionReward> pendingRewards = rewardMapper.selectList(new LambdaQueryWrapper<BizPromotionReward>()
+                .eq(BizPromotionReward::getPromoterId, promoterId)
+                .eq(BizPromotionReward::getStatus, "PENDING"));
+        BigDecimal rewardTotal = BigDecimal.ZERO;
+        for (BizPromotionReward r : pendingRewards) {
+            rewardTotal = rewardTotal.add(r.getAmount() == null ? BigDecimal.ZERO : r.getAmount());
         }
-        commissionMapper.update(null, new LambdaUpdateWrapper<BizCommission>()
-                .eq(BizCommission::getPromoterId, promoterId)
-                .eq(BizCommission::getStatus, "PENDING")
-                .set(BizCommission::getStatus, "SETTLED")
-                .set(BizCommission::getSettleAt, LocalDateTime.now()));
+        if (pending.isEmpty() && pendingRewards.isEmpty()) {
+            throw BizException.conflict("没有待结算的提成或奖励");
+        }
+        LocalDateTime now = LocalDateTime.now();
+        if (!pending.isEmpty()) {
+            commissionMapper.update(null, new LambdaUpdateWrapper<BizCommission>()
+                    .eq(BizCommission::getPromoterId, promoterId)
+                    .eq(BizCommission::getStatus, "PENDING")
+                    .set(BizCommission::getStatus, "SETTLED")
+                    .set(BizCommission::getSettleAt, now));
+        }
+        if (!pendingRewards.isEmpty()) {
+            rewardMapper.update(null, new LambdaUpdateWrapper<BizPromotionReward>()
+                    .eq(BizPromotionReward::getPromoterId, promoterId)
+                    .eq(BizPromotionReward::getStatus, "PENDING")
+                    .set(BizPromotionReward::getStatus, "SETTLED")
+                    .set(BizPromotionReward::getSettleAt, now));
+        }
 
         Map<String, Object> map = new LinkedHashMap<>();
         map.put("promoterId", promoterId);
         map.put("promoterNickname", promoter.getNickname());
         map.put("settled", pending.size());
         map.put("amount", total);
+        map.put("rewardSettled", pendingRewards.size());
+        map.put("rewardAmount", rewardTotal);
+        map.put("totalAmount", total.add(rewardTotal));
         return map;
     }
 
@@ -265,6 +333,17 @@ public class OperatorService {
         }
         q.orderByDesc(BizCommission::getId);
         return PageResult.of(commissionMapper.selectPage(Page.of(page, size), q));
+    }
+
+    /** 拉新奖励明细：凭推广链接完成登录/注册的人头奖励（默认 0.1 元/人，只计一次）。 */
+    public PageResult<BizPromotionReward> rewards(Long promoterId, String status, long page, long size) {
+        LambdaQueryWrapper<BizPromotionReward> q = new LambdaQueryWrapper<BizPromotionReward>()
+                .eq(BizPromotionReward::getPromoterId, promoterId);
+        if (status != null && !status.isBlank()) {
+            q.eq(BizPromotionReward::getStatus, status.toUpperCase());
+        }
+        q.orderByDesc(BizPromotionReward::getId);
+        return PageResult.of(rewardMapper.selectPage(Page.of(page, size), q));
     }
 
     // ------------------------------------------------------------------ 投诉 / 线下认证
@@ -382,6 +461,13 @@ public class OperatorService {
                                 .apply("exists (select 1 from sys_user_role ur where ur.user_id = sys_user.id and ur.role = 'OPERATOR')"))
                         .orderByDesc(SysUser::getId));
         List<Map<String, Object>> rows = new ArrayList<>();
+        // 拉新奖励一次性按 promoter_id 取回，避免每行一次查询
+        List<Long> promoterIds = p.getRecords().stream().map(SysUser::getId).collect(java.util.stream.Collectors.toList());
+        List<BizPromotionReward> allRewards = promoterIds.isEmpty()
+                ? new ArrayList<>()
+                : rewardMapper.selectList(new LambdaQueryWrapper<BizPromotionReward>()
+                .in(BizPromotionReward::getPromoterId, promoterIds)
+                .ne(BizPromotionReward::getStatus, "CANCELLED"));
         for (SysUser u : p.getRecords()) {
             Long invitees = promotionMapper.selectCount(new LambdaQueryWrapper<BizPromotion>()
                     .eq(BizPromotion::getPromoterId, u.getId()));
@@ -394,6 +480,14 @@ public class OperatorService {
                     .filter(c -> "PENDING".equals(c.getStatus()))
                     .map(BizCommission::getAmount)
                     .filter(a -> a != null).reduce(BigDecimal.ZERO, BigDecimal::add);
+            List<BizPromotionReward> mine = allRewards.stream()
+                    .filter(r -> u.getId().equals(r.getPromoterId())).collect(java.util.stream.Collectors.toList());
+            BigDecimal rewardTotal = mine.stream().map(BizPromotionReward::getAmount)
+                    .filter(a -> a != null).reduce(BigDecimal.ZERO, BigDecimal::add);
+            BigDecimal rewardPending = mine.stream()
+                    .filter(r -> "PENDING".equals(r.getStatus()))
+                    .map(BizPromotionReward::getAmount)
+                    .filter(a -> a != null).reduce(BigDecimal.ZERO, BigDecimal::add);
             Map<String, Object> row = new LinkedHashMap<>();
             row.put("userId", u.getId());
             row.put("nickname", u.getNickname());
@@ -403,6 +497,8 @@ public class OperatorService {
             row.put("inviteeCount", invitees);
             row.put("commissionTotal", total);
             row.put("commissionPending", pending);
+            row.put("rewardTotal", rewardTotal);
+            row.put("rewardPending", rewardPending);
             row.put("createdAt", u.getCreatedAt());
             rows.add(row);
         }

@@ -4,6 +4,7 @@ import com.textbook.loop.common.ApiResponse;
 import com.textbook.loop.common.PageResult;
 import com.textbook.loop.domain.BizCommission;
 import com.textbook.loop.domain.BizOfflineVerify;
+import com.textbook.loop.domain.BizPromotionReward;
 import com.textbook.loop.domain.BizTicket;
 import com.textbook.loop.security.LoginUser;
 import com.textbook.loop.security.UserContext;
@@ -70,6 +71,16 @@ public class OperatorController {
             @RequestParam(defaultValue = "20") long size) {
         LoginUser user = requireOperator();
         return ApiResponse.ok(operatorService.commissions(user.userId(), status, page, size));
+    }
+
+    /** 拉新奖励明细：凭推广链接完成登录/注册的人头奖励（0.1 元/人）。 */
+    @GetMapping("/operator/rewards")
+    public ApiResponse<PageResult<BizPromotionReward>> rewards(
+            @RequestParam(required = false) String status,
+            @RequestParam(defaultValue = "1") long page,
+            @RequestParam(defaultValue = "20") long size) {
+        LoginUser user = requireOperator();
+        return ApiResponse.ok(operatorService.rewards(user.userId(), status, page, size));
     }
 
     @GetMapping("/operator/complaints")

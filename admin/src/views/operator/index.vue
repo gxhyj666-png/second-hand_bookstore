@@ -3,7 +3,7 @@
     <div class="page-title">
       <div>
         <h2>运营人员</h2>
-        <p>由个体用户使用运营进阶码升级而来；可查看推广码、下线人数与提成累计</p>
+        <p>由个体用户使用运营进阶码升级而来；可查看推广码、下线人数、拉新奖励与提成累计</p>
       </div>
       <el-tag type="success" effect="plain" round>共 {{ total }} 位运营</el-tag>
     </div>
@@ -12,7 +12,7 @@
       <div class="toolbar">
         <el-button type="primary" @click="load">刷新</el-button>
         <div class="spacer"></div>
-        <span class="muted">下线订单核销完成后按成交额 1% 计提提成（app.promoter-rate 可调）；「结算」只把流水从待结算改成已结算，打款线下完成</span>
+        <span class="muted">下线订单核销后按成交额 1% 计提提成（app.promoter-rate）；从推广链接完成登录的人每人 0.1 元拉新奖励（app.signup-reward）；「结算」同时结清提成与奖励，只改流水状态，打款线下完成</span>
       </div>
 
       <el-table v-if="rows.length" :data="rows" v-loading="loading" row-key="userId" border>
@@ -34,10 +34,13 @@
         <el-table-column label="累计提成" width="130" align="right">
           <template #default="{ row }">¥{{ Number(row.commissionTotal || 0).toFixed(2) }}</template>
         </el-table-column>
-        <el-table-column label="待结算" width="130" align="right">
+        <el-table-column label="拉新奖励" width="120" align="right">
+          <template #default="{ row }">¥{{ Number(row.rewardTotal || 0).toFixed(2) }}</template>
+        </el-table-column>
+        <el-table-column label="待结算" width="140" align="right">
           <template #default="{ row }">
-            <span :class="{ pending: Number(row.commissionPending || 0) > 0 }">
-              ¥{{ Number(row.commissionPending || 0).toFixed(2) }}
+            <span :class="{ pending: Number(row.commissionPending || 0) + Number(row.rewardPending || 0) > 0 }">
+              ¥{{ (Number(row.commissionPending || 0) + Number(row.rewardPending || 0)).toFixed(2) }}
             </span>
           </template>
         </el-table-column>
@@ -50,7 +53,7 @@
               type="primary"
               plain
               :loading="settlingId === row.userId"
-              :disabled="Number(row.commissionPending || 0) <= 0"
+              :disabled="Number(row.commissionPending || 0) + Number(row.rewardPending || 0) <= 0"
               @click="settle(row)"
             >结算</el-button>
           </template>
@@ -100,11 +103,13 @@ async function load() {
 }
 
 async function settle(row) {
-  const amount = Number(row.commissionPending || 0).toFixed(2)
+  const commission = Number(row.commissionPending || 0)
+  const reward = Number(row.rewardPending || 0)
+  const amount = (commission + reward).toFixed(2)
   try {
     await ElMessageBox.confirm(
-      `确认结算「${row.nickname}」名下待结算提成 ¥${amount}？结算只把流水标记为已结算，打款仍由线下完成。`,
-      '结算提成',
+      `确认结算「${row.nickname}」名下待结算提成 ¥${commission.toFixed(2)} + 拉新奖励 ¥${reward.toFixed(2)}，合计 ¥${amount}？结算只把流水标记为已结算，打款仍由线下完成。`,
+      '结算提成与奖励',
       { confirmButtonText: '确认结算', cancelButtonText: '取消', type: 'warning' }
     )
   } catch {
@@ -113,7 +118,7 @@ async function settle(row) {
   settlingId.value = row.userId
   try {
     const res = await settleOperator(row.userId)
-    ElMessage.success(`已结算 ${res?.settled || 0} 笔，合计 ¥${Number(res?.amount || 0).toFixed(2)}`)
+    ElMessage.success(`已结算提成 ${res?.settled || 0} 笔、奖励 ${res?.rewardSettled || 0} 笔，合计 ¥${Number(res?.totalAmount || 0).toFixed(2)}`)
     await load()
   } catch {
     // 请求层已经提示

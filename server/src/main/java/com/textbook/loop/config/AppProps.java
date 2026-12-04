@@ -18,6 +18,8 @@ public class AppProps {
     private double commissionRate = 0.05;
     /** 运营推广提成比例（下线订单核销后按成交额计提） */
     private double promoterRate = 0.01;
+    /** 运营拉新奖励（每人一次性，单位元；凭推广链接完成登录/注册即计给该运营） */
+    private double signupReward = 0.10;
     /** 上传文件落盘目录（图片/视频），生产可指向对象存储挂载点 */
     private String uploadDir = "./uploads";
     /** 核销码签名密钥 */
@@ -243,6 +245,14 @@ public class AppProps {
 
     public void setPromoterRate(double promoterRate) {
         this.promoterRate = promoterRate;
+    }
+
+    public double getSignupReward() {
+        return signupReward;
+    }
+
+    public void setSignupReward(double signupReward) {
+        this.signupReward = signupReward;
     }
 
     public String getUploadDir() {

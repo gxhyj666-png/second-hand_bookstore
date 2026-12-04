@@ -197,6 +197,7 @@ export const operatorApi = {
   overview: () => request.get('/v1/operator/overview'),
   invitees: (params) => request.get('/v1/operator/invitees', { params }),
   commissions: (params) => request.get('/v1/operator/commissions', { params }),
+  rewards: (params) => request.get('/v1/operator/rewards', { params }),
   complaints: (params) => request.get('/v1/operator/complaints', { params }),
   handleComplaint: (id, data) => request.post(`/v1/operator/complaints/${id}/handle`, data),
   offlineVerifies: (params) => request.get('/v1/operator/offline-verifies', { params }),

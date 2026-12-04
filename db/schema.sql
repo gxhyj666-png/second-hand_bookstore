@@ -729,7 +729,24 @@ CREATE TABLE biz_commission (
 ) ENGINE=InnoDB DEFAULT CHARSET=utf8mb4 COMMENT='推广提成明细';
 
 -- -----------------------------------------------------------------------------
--- 37. 线下认证与核实（运营线下核验身份证/学生证/商户资质）
+-- 37. 运营拉新奖励（凭推广链接完成登录/注册的用户，按人头给运营计一次奖励）
+-- -----------------------------------------------------------------------------
+CREATE TABLE biz_promotion_reward (
+    id          BIGINT        NOT NULL AUTO_INCREMENT,
+    promoter_id BIGINT        NOT NULL COMMENT '归属运营',
+    invitee_id  BIGINT        NOT NULL COMMENT '被拉来的用户',
+    reward_type VARCHAR(16)   NOT NULL DEFAULT 'SIGNUP' COMMENT 'SIGNUP 注册奖励',
+    amount      DECIMAL(10,2) NOT NULL DEFAULT 0.00 COMMENT '奖励金额（元/人）',
+    status      VARCHAR(16)   NOT NULL DEFAULT 'PENDING' COMMENT 'PENDING 待结算/SETTLED 已结算/CANCELLED 已取消',
+    settle_at   DATETIME      NULL,
+    created_at  DATETIME      NOT NULL DEFAULT CURRENT_TIMESTAMP,
+    PRIMARY KEY (id),
+    UNIQUE KEY uk_invitee_type (invitee_id, reward_type),
+    KEY idx_promoter_status (promoter_id, status)
+) ENGINE=InnoDB DEFAULT CHARSET=utf8mb4 COMMENT='运营拉新奖励';
+
+-- -----------------------------------------------------------------------------
+-- 38. 线下认证与核实（运营线下核验身份证/学生证/商户资质）
 -- -----------------------------------------------------------------------------
 CREATE TABLE biz_offline_verify (
     id             BIGINT        NOT NULL AUTO_INCREMENT,

@@ -677,7 +677,23 @@ CREATE TABLE IF NOT EXISTS biz_commission (
 );
 
 -- -----------------------------------------------------------------------------
--- 37. 线下认证与核实（运营线下核验身份证/学生证/商户资质）
+-- 37. 运营拉新奖励（凭推广链接完成登录/注册的用户，按人头给运营计一次奖励）
+-- -----------------------------------------------------------------------------
+CREATE TABLE IF NOT EXISTS biz_promotion_reward (
+    id          BIGINT        NOT NULL AUTO_INCREMENT,
+    promoter_id BIGINT        NOT NULL,
+    invitee_id  BIGINT        NOT NULL,
+    reward_type VARCHAR(16)   NOT NULL DEFAULT 'SIGNUP',
+    amount      DECIMAL(10,2) NOT NULL DEFAULT 0.00,
+    status      VARCHAR(16)   NOT NULL DEFAULT 'PENDING',
+    settle_at   DATETIME      NULL,
+    created_at  DATETIME      NOT NULL DEFAULT CURRENT_TIMESTAMP,
+    PRIMARY KEY (id),
+    CONSTRAINT biz_promotion_reward_uk_invitee_type UNIQUE (invitee_id, reward_type)
+);
+
+-- -----------------------------------------------------------------------------
+-- 38. 线下认证与核实（运营线下核验身份证/学生证/商户资质）
 -- -----------------------------------------------------------------------------
 CREATE TABLE IF NOT EXISTS biz_offline_verify (
     id             BIGINT        NOT NULL AUTO_INCREMENT,
@@ -766,6 +782,7 @@ CREATE INDEX IF NOT EXISTS biz_message_idx_conv ON biz_message (conversation_id,
 CREATE INDEX IF NOT EXISTS sys_upgrade_code_idx_role_status ON sys_upgrade_code (target_role, status);
 CREATE INDEX IF NOT EXISTS biz_promotion_idx_promoter ON biz_promotion (promoter_id, bound_at);
 CREATE INDEX IF NOT EXISTS biz_commission_idx_promoter ON biz_commission (promoter_id, status);
+CREATE INDEX IF NOT EXISTS biz_promotion_reward_idx_promoter_status ON biz_promotion_reward (promoter_id, status);
 CREATE INDEX IF NOT EXISTS biz_offline_verify_idx_user ON biz_offline_verify (user_id);
 CREATE INDEX IF NOT EXISTS biz_offline_verify_idx_status ON biz_offline_verify (status);
 CREATE INDEX IF NOT EXISTS sys_user_role_idx_role ON sys_user_role (role);

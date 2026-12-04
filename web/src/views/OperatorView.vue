@@ -41,12 +41,20 @@
           <strong>{{ money(overview.commissionTotal || 0) }}</strong>
         </div>
         <div class="metric">
+          <span class="muted">拉新奖励</span>
+          <strong>{{ money(overview.rewardTotal || 0) }}</strong>
+        </div>
+        <div class="metric">
+          <span class="muted">合计收益</span>
+          <strong>{{ money(overview.earningsTotal || 0) }}</strong>
+        </div>
+        <div class="metric">
           <span class="muted">待结算</span>
-          <strong class="warn-text">{{ money(overview.commissionPending || 0) }}</strong>
+          <strong class="warn-text">{{ money(overview.earningsPending || 0) }}</strong>
         </div>
         <div class="metric">
           <span class="muted">已结算</span>
-          <strong>{{ money(overview.commissionSettled || 0) }}</strong>
+          <strong>{{ money(settledTotal) }}</strong>
         </div>
       </section>
 
@@ -62,6 +70,33 @@
               <div class="row-side">
                 <span>{{ u.orderCount }} 单</span>
                 <span class="muted small">{{ money(u.gmv || 0) }}</span>
+              </div>
+            </div>
+          </div>
+        </van-tab>
+
+        <van-tab title="拉新奖励">
+          <div class="chips">
+            <span
+              v-for="opt in COMMISSION_TABS"
+              :key="opt.value"
+              class="chip"
+              :class="{ on: rewardStatus === opt.value }"
+              @click="pickRewardStatus(opt.value)"
+            >{{ opt.label }}</span>
+          </div>
+          <div class="list">
+            <p v-if="!rewards.length" class="muted empty">暂无拉新奖励：从你的推广链接进来并完成登录的人，每人计 0.1 元。</p>
+            <div v-for="r in rewards" :key="r.id" class="row">
+              <div class="row-main">
+                <strong>新用户 #{{ r.inviteeId }}</strong>
+                <span class="muted small">{{ shortDate(r.createdAt) }}</span>
+              </div>
+              <div class="row-side">
+                <span class="amount">{{ money(r.amount) }}</span>
+                <span class="tag" :class="r.status === 'SETTLED' ? 'done' : r.status === 'CANCELLED' ? 'muted' : 'warn'">
+                  {{ COMMISSION_STATUS[r.status] || r.status }}
+                </span>
               </div>
             </div>
           </div>
@@ -135,7 +170,7 @@ import { computed, onMounted, ref } from 'vue'
 import { useRouter } from 'vue-router'
 import { showConfirmDialog, showToast } from 'vant'
 import { operatorApi } from '@/api'
-import { money } from '@/utils/format'
+import { money, shortDate } from '@/utils/format'
 import { useUserStore } from '@/store/user'
 import EmptyState from '@/components/EmptyState.vue'
 
@@ -146,6 +181,7 @@ const tab = ref(0)
 const overview = ref({})
 const invitees = ref([])
 const commissions = ref([])
+const rewards = ref([])
 const complaints = ref([])
 const offlineList = ref([])
 
@@ -156,6 +192,8 @@ const COMMISSION_TABS = [
   { label: '已结算', value: 'SETTLED' }
 ]
 const commissionStatus = ref('')
+const rewardStatus = ref('')
+const settledTotal = computed(() => Number(overview.value.commissionSettled || 0) + Number(overview.value.rewardSettled || 0))
 const VERIFY_TYPE = { ID_CARD: '身份证核实', STUDENT: '学生证核实', MERCHANT: '商户资质核实' }
 
 const recordsOf = (res) => (Array.isArray(res) ? res : res?.records || [])
@@ -184,6 +222,18 @@ function pickCommissionStatus(value) {
   loadCommissions()
 }
 
+async function loadRewards() {
+  const params = { page: 1, size: 50 }
+  if (rewardStatus.value) params.status = rewardStatus.value
+  rewards.value = recordsOf(await operatorApi.rewards(params))
+}
+
+function pickRewardStatus(value) {
+  if (rewardStatus.value === value) return
+  rewardStatus.value = value
+  loadRewards()
+}
+
 async function loadComplaints() {
   complaints.value = recordsOf(await operatorApi.complaints({ page: 1, size: 50 }))
 }
@@ -193,7 +243,7 @@ async function loadOffline() {
 }
 
 function loadTab() {
-  const loaders = [loadInvitees, loadCommissions, loadComplaints, loadOffline]
+  const loaders = [loadInvitees, loadRewards, loadCommissions, loadComplaints, loadOffline]
   loaders[tab.value]?.()
 }
 

@@ -3,8 +3,12 @@ package com.textbook.loop.service;
 import com.baomidou.mybatisplus.core.conditions.query.LambdaQueryWrapper;
 import com.textbook.loop.common.BizException;
 import com.textbook.loop.domain.BizCommission;
+import com.textbook.loop.domain.BizPromotion;
+import com.textbook.loop.domain.BizPromotionReward;
 import com.textbook.loop.domain.SysUser;
 import com.textbook.loop.mapper.BizCommissionMapper;
+import com.textbook.loop.mapper.BizPromotionMapper;
+import com.textbook.loop.mapper.BizPromotionRewardMapper;
 import com.textbook.loop.mapper.SysUserMapper;
 import org.junit.jupiter.api.DisplayName;
 import org.junit.jupiter.api.Test;
@@ -45,9 +49,17 @@ class OperatorFlowTest {
     @Autowired
     private BizCommissionMapper commissionMapper;
 
+    @Autowired
+    private BizPromotionRewardMapper rewardMapper;
+
+    @Autowired
+    private BizPromotionMapper promotionMapper;
+
     private static final long BUYER = 2L;
     private static final long SELLER = 3L;
     private static final long OUTSIDER = 5L;
+    /** 只给「拉新奖励」用例用的路人，避免和其他用例的绑定关系互相影响。 */
+    private static final long NEWCOMER = 4L;
 
     private Long operatorId() {
         SysUser u = userMapper.selectOne(new LambdaQueryWrapper<SysUser>()
@@ -108,13 +120,25 @@ class OperatorFlowTest {
         // 先清掉上一条用例可能留下的待结算，避免金额互相影响
         commissionMapper.delete(new LambdaQueryWrapper<BizCommission>()
                 .eq(BizCommission::getPromoterId, opId));
+        rewardMapper.delete(new LambdaQueryWrapper<BizPromotionReward>()
+                .eq(BizPromotionReward::getPromoterId, opId));
 
         insertCommission(opId, 9001L, "1.50");
         insertCommission(opId, 9002L, "0.25");
+        insertReward(opId, 9001L, "0.30");
 
         Map<String, Object> res = operatorService.settlePending(opId);
         assertEquals(2, res.get("settled"));
         assertEquals(0, new BigDecimal("1.75").compareTo((BigDecimal) res.get("amount")));
+        assertEquals(1, res.get("rewardSettled"));
+        assertEquals(0, new BigDecimal("0.30").compareTo((BigDecimal) res.get("rewardAmount")));
+        assertEquals(0, new BigDecimal("2.05").compareTo((BigDecimal) res.get("totalAmount")));
+
+        List<BizPromotionReward> rewardRows = rewardMapper.selectList(new LambdaQueryWrapper<BizPromotionReward>()
+                .eq(BizPromotionReward::getPromoterId, opId));
+        assertEquals(1, rewardRows.size());
+        assertEquals("SETTLED", rewardRows.get(0).getStatus());
+        assertNotNull(rewardRows.get(0).getSettleAt());
 
         List<BizCommission> rows = commissionMapper.selectList(new LambdaQueryWrapper<BizCommission>()
                 .eq(BizCommission::getPromoterId, opId));
@@ -126,6 +150,45 @@ class OperatorFlowTest {
 
         assertEquals(40900, bizCode(() -> operatorService.settlePending(opId)));
         assertEquals(40400, bizCode(() -> operatorService.settlePending(999999L)));
+    }
+
+    @Test
+    @DisplayName("拉新奖励：凭推广链接绑定即计 0.1 元，重复绑定不重复计")
+    void bindGrantsSignupRewardOnce() {
+        Long opId = operatorId();
+        promotionMapper.delete(new LambdaQueryWrapper<BizPromotion>()
+                .eq(BizPromotion::getInviteeId, NEWCOMER));
+        rewardMapper.delete(new LambdaQueryWrapper<BizPromotionReward>()
+                .eq(BizPromotionReward::getPromoterId, opId));
+
+        operatorService.bind(NEWCOMER, "yun001");
+
+        Map<String, Object> overview = operatorService.overview(opId);
+        assertEquals(0, new BigDecimal("0.10").compareTo((BigDecimal) overview.get("rewardTotal")));
+        assertEquals(0, new BigDecimal("0.10").compareTo((BigDecimal) overview.get("rewardPending")));
+
+        List<BizPromotionReward> rows = rewardMapper.selectList(new LambdaQueryWrapper<BizPromotionReward>()
+                .eq(BizPromotionReward::getPromoterId, opId)
+                .eq(BizPromotionReward::getInviteeId, NEWCOMER));
+        assertEquals(1, rows.size());
+        assertEquals("SIGNUP", rows.get(0).getRewardType());
+        assertEquals("PENDING", rows.get(0).getStatus());
+
+        // 同一个人再绑一次是被拒绝的，奖励也不会变两条
+        assertEquals(40900, bizCode(() -> operatorService.bind(NEWCOMER, "YUN001")));
+        assertEquals(1, rewardMapper.selectCount(new LambdaQueryWrapper<BizPromotionReward>()
+                .eq(BizPromotionReward::getInviteeId, NEWCOMER)).intValue());
+    }
+
+    private void insertReward(Long promoterId, Long inviteeId, String amount) {
+        BizPromotionReward r = new BizPromotionReward();
+        r.setPromoterId(promoterId);
+        r.setInviteeId(inviteeId);
+        r.setRewardType("SIGNUP");
+        r.setAmount(new BigDecimal(amount));
+        r.setStatus("PENDING");
+        rewardMapper.insert(r);
+        assertTrue(r.getId() != null && r.getId() > 0);
     }
 
     private void insertCommission(Long promoterId, Long orderId, String amount) {
