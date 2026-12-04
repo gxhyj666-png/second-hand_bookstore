@@ -10,6 +10,7 @@
 | 后端 | 150 个 Java 源文件 / 17 Controller / 21 Service / 39 实体 + 39 Mapper / 140 个路由映射（去重 133 个端点） |
 | 前端 | web 35 个视图、admin 12 个视图 |
 | 线上 | `https://114-55-1-139.sslip.io`（用户端）、`http://114.55.1.139:8080`（后台） |
+| Android 包 | `同窗书-v1.0-android.apk`（Capacitor 壳，`com.textbook.loop`，minSdk 23 / targetSdk 35，debug 签名，内置 API 指向 `https://114-55-1-139.sslip.io/api`） |
 
 ## 本版验证基线（2026-12-04 全绿）
 

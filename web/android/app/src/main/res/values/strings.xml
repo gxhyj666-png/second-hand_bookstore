@@ -1,0 +1,7 @@
+<?xml version='1.0' encoding='utf-8'?>
+<resources>
+    <string name="app_name">同窗书</string>
+    <string name="title_activity_main">同窗书</string>
+    <string name="package_name">com.textbook.loop</string>
+    <string name="custom_url_scheme">com.textbook.loop</string>
+</resources>

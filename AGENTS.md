@@ -63,6 +63,15 @@ node tools\flows.mjs --base=http://127.0.0.1:8090
 cd web;  pnpm install; pnpm build          # 注意：pwsh 下用 pnpm，不要用 npm（npm.ps1 被执行策略拦）
 cd admin; pnpm install; pnpm build
 
+# 打 Android APK（Capacitor 壳；`web/android/` 已入库，产物 gitignored）
+cd web; $env:VITE_API_BASE='https://114-55-1-139.sslip.io/api'; pnpm build
+& "$env:ProgramFiles\nodejs\npx.cmd" cap sync android      # 注意 npx.ps1 被执行策略拦，用 npx.cmd
+cd android; $env:JAVA_HOME='C:\Users\86180\.jdks\openjdk-25'; .\gradlew.bat assembleDebug
+# 产物：web/android/app/build/outputs/apk/debug/app-debug.apk（包名 com.textbook.loop，minSdk 23，v1.0）
+# 网络抖动时 `gradlew` 下不动 Gradle 发行包，可直接用本机缓存：
+#   C:\Users\86180\.gradle\wrapper\dists\gradle-8.14.3-bin\40dfek2kz346l18gf9ltjsnyd\gradle-8.14.3\bin\gradle.bat assembleDebug --no-daemon
+
+
 # 重新生成 H2 DDL / 实体（改了 db/schema.sql 之后必须跑）
 node tools/gen-entities.js ; node tools/gen-h2-schema.js
 
