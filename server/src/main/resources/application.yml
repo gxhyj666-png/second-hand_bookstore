@@ -69,7 +69,8 @@ app:
   aliyun-market-isbn-url: ${ALIYUN_MARKET_ISBN_URL:https://lhisbnshcx.market.alicloudapi.com/isbn/query}
   realname-timeout-seconds: 8
   # 允许跨域的前端来源（逗号分隔）；生产同源部署配空即可
-  cors-allowed-origins: ${APP_CORS_ALLOWED_ORIGINS:http://localhost:5173,http://localhost:5174,http://127.0.0.1:5173,http://127.0.0.1:5174}
+  # https://localhost / capacitor://localhost 是 Capacitor APK 里 WebView 的 origin（必须放行，否则 POST 一律 403）
+  cors-allowed-origins: ${APP_CORS_ALLOWED_ORIGINS:http://localhost:5173,http://localhost:5174,http://127.0.0.1:5173,http://127.0.0.1:5174,https://localhost,capacitor://localhost,http://localhost}
   # 学校学制：UNDERGRADUATE=本科四年制（年级可选当年及前三年）/ JUNIOR=专科三年制（当年及前两年）
   school-level: ${APP_SCHOOL_LEVEL:UNDERGRADUATE}
 

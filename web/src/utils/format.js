@@ -113,6 +113,12 @@ export function mediaUrl(url) {
   if (!s) return ''
   s = s.replace(/^https?:\/\/[^/]+\/v1\/files\//i, '/api/v1/files/')
   if (/^https?:\/\//i.test(s)) return s
+  // APK（Capacitor WebView，origin 是 https://localhost）里没有 /api 反代：
+  // VITE_API_BASE 配成绝对地址时，把 /api 开头的媒体地址补上后端源站。
+  const absoluteBase = String(import.meta.env.VITE_API_BASE || '')
+  if (s.startsWith('/api/') && /^https?:\/\//i.test(absoluteBase)) {
+    return absoluteBase.replace(/\/api\/?$/i, '') + s
+  }
   if (s.startsWith('/')) return s
   if (/^[a-z0-9._-]+\//i.test(s)) return `/${s}`
   return ''
