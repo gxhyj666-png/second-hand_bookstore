@@ -168,6 +168,7 @@ powershell -NoProfile -ExecutionPolicy Bypass -File tools\gen-demo-media.ps1
 
 ## 9. 当前状态（详见 docs/09）
 
+- **判定：毕设可用（完工）**（2026-12-04 标记）：11 个功能模块全部落地，主链路与纠纷链路自动化断言全绿（单测 58/58、flows 119/119、smoke 17/17、e2e 24/24），线上 `https://114-55-1-139.sslip.io` 已用真实账号跑通买卖、商户、运营、后台四条链路。此后不再新增功能，只补论文素材与演示辅助；新需求先问。
 - **已交付**：后端 39 表 / 146 个 Java 文件 / 135 个接口、web 35 个视图、admin 页面、`docs/01–13`、Word 版、部署脚本与 ECS 手册、Spug 真实短信、阿里云二要素实名、ISBN 双通道、一键环境配置与 IDEA `.run` 配置。
 - **学校字典**：`server/src/main/java/com/textbook/loop/common/SchoolCatalog.java` 内置桂林航天工业学院 11 个二级学院 / 41 个本科专业；年级按入学年份（`2023级`），可选区间 = 当年及往前 `yearSpan-1` 年（本科四年制 4 个年份、专科三年制 3 个，`app.school-level=UNDERGRADUATE|JUNIOR` 切换），`AuthService.updateProfile` 归一化并校验，越界 `40000`；资料页已去掉「宿舍」。
 - **验证基线**：`tools/smoke.ps1` 17/17、`tools/e2e-trade.ps1` 24/24（mock 实例，8088 切真实实名后商户补实名会失败）、`tools/flows.mjs` **119/119**（14 段全链路）、`.\mvnw.cmd -B test` **58/58**（OrderFlowTest 10 + ListingFlowTest 9 + SchoolCatalogTest 6 + VerifyFlowTest 7 + IsbnServiceTest 12 + OperatorFlowTest 6 + MerchantBatchTest 6 + MerchantGateTest 2）；后端编译与两端 `pnpm build` 均通过。
