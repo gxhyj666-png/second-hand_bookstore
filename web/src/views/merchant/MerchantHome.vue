@@ -13,7 +13,7 @@
       </van-button>
     </div>
 
-    <template v-if="data.merchantId">
+    <template v-if="verified && data.merchantId">
       <div class="grid">
         <div class="cell"><strong>{{ data.onSale ?? 0 }}</strong><span>在售商品</span></div>
         <div class="cell"><strong>{{ data.offline ?? 0 }}</strong><span>已下架</span></div>
@@ -51,7 +51,13 @@
       </van-cell-group>
     </template>
 
-    <van-empty v-else description="还没有商户身份，提交入驻资料后即可使用">
+    <van-empty v-if="!verified" description="进入商户工作台需要先完成实名认证">
+      <van-button round type="primary" size="small" @click="router.replace('/verify-center?redirect=/merchant/workbench')">
+        去实名认证
+      </van-button>
+    </van-empty>
+
+    <van-empty v-else-if="!data.merchantId" description="还没有商户身份，提交入驻资料后即可使用">
       <van-button round type="primary" size="small" @click="router.replace('/merchant')">去申请入驻</van-button>
     </van-empty>
     <MerchantTabbar />
@@ -62,13 +68,14 @@
 import { computed, onMounted, reactive, ref } from 'vue'
 import { useRouter } from 'vue-router'
 import { showToast } from 'vant'
-import { merchantApi } from '@/api'
+import { merchantApi, verifyApi } from '@/api'
 import { money } from '@/utils/format'
 import MerchantTabbar from '@/components/MerchantTabbar.vue'
 
 const router = useRouter()
 const data = reactive({})
 const loading = ref(false)
+const verified = ref(true)
 
 const maxGmv = computed(() => Math.max(1, ...(data.series || []).map((s) => Number(s.gmv) || 0)))
 
@@ -81,11 +88,15 @@ function barHeight(gmv) {
 async function load() {
   loading.value = true
   try {
+    const st = await verifyApi.status()
+    verified.value = Boolean(st && st.idVerified)
+    if (!verified.value) return
     const res = await merchantApi.dashboard()
     Object.keys(data).forEach((k) => delete data[k])
     Object.assign(data, res || {})
   } catch (e) {
     if (e?.code === 40300) showToast('你还没有商户身份')
+    else if (e?.code === 40900) showToast(e.message || '进入商户工作台需要先完成实名认证')
   } finally {
     loading.value = false
   }

@@ -114,12 +114,13 @@
 
 <script setup>
 import { computed, onMounted, reactive, ref } from 'vue'
-import { useRouter } from 'vue-router'
+import { useRoute, useRouter } from 'vue-router'
 import { showToast } from 'vant'
 import { verifyApi } from '@/api'
 import { useUserStore } from '@/store/user'
 import DemoUploader from '@/components/DemoUploader.vue'
 
+const route = useRoute()
 const router = useRouter()
 const store = useUserStore()
 
@@ -201,6 +202,9 @@ async function submitId() {
     )
     showToast('实名认证已通过')
     await refresh()
+    // 从商户工作台被拦下来的，认证完直接送回去
+    const back = String(route.query.redirect || '')
+    if (back.startsWith('/')) router.replace(back)
   } catch {
     // 请求层已经提示
   } finally {

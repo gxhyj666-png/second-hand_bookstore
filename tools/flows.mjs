@@ -950,6 +950,25 @@ await step('商户入驻申请 → 管理员审核 → 开店', async () => {
 });
 const bizToken = biz.token;
 
+await step('商户工作台要求实名：未实名 40900 → 实名后可进', async () => {
+  let vst = await api('GET', '/v1/verify/status', { token: bizToken });
+  if (!vst.idVerified) {
+    const err = await api('GET', '/v1/merchant/dashboard', { token: bizToken }).then(() => null, (e) => e);
+    if (!err || !/40900[\s\S]*进入商户工作台需要先完成实名认证/.test(err.message)) {
+      throw new Error(`期望 40900「进入商户工作台需要先完成实名认证」，实际：${err ? err.message : '直接成功'}`);
+    }
+    await api('POST', '/v1/verify/id-card', {
+      token: bizToken,
+      body: { realName: '流程商户', idNo: '110101199001011237', frontUrl: 'demo/id-front.jpg', backUrl: 'demo/id-back.jpg' },
+    });
+    vst = await api('GET', '/v1/verify/status', { token: bizToken });
+    if (!vst.idVerified) throw new Error('实名认证通过后状态仍不是已实名');
+  }
+  const d = await api('GET', '/v1/merchant/dashboard', { token: bizToken });
+  if (!d || !d.merchantId) throw new Error(`实名后仍进不了工作台：${JSON.stringify(d)}`);
+  return `merchantId=${d.merchantId} idVerified=${vst.idVerified}`;
+});
+
 await step('商户统计 / 工作台', async () => {
   const s = await api('GET', '/v1/merchant/stats', { token: bizToken });
   const d = await api('GET', '/v1/merchant/dashboard', { token: bizToken });
@@ -1316,11 +1335,14 @@ await step('上传图片并回读', async () => {
   const form = new FormData();
   form.append('file', new Blob([png], { type: 'image/png' }), 'flow-test.png');
   const up = await api('POST', '/v1/files/upload', { token: buyerToken, form });
-  const url = up.url || up.path;
-  if (!url) throw new Error(`上传返回缺少地址：${JSON.stringify(up)}`);
+  if (!up.url || !up.url.startsWith('/api/v1/files/')) {
+    throw new Error(`上传返回的 url 应是 /api/v1/files/ 开头（Nginx 只反代 /api/）：${JSON.stringify(up)}`);
+  }
+  // 本地 mock 实例没有 /api 前缀，回读用 path；线上由 Nginx 去前缀
+  const url = up.path || up.url;
   const res = await fetch(`${BASE}${url.startsWith('/') ? url : `/${url}`}`);
   if (!res.ok) throw new Error(`访问上传文件失败：${res.status}`);
-  return url;
+  return `${up.url}（回读用 ${url}）`;
 });
 
 // ---------------------------------------------------------------- 汇总

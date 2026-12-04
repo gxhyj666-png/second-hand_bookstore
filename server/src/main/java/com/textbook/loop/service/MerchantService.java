@@ -684,6 +684,11 @@ public class MerchantService {
         if (!"APPROVED".equals(m.getStatus())) {
             throw BizException.forbidden("商户尚未通过审核：" + m.getStatus());
         }
+        // 工作台是经营入口：没做实名认证前不让进，否则未核验身份就能上架、经营与结算
+        SysUser user = userMapper.selectById(userId);
+        if (user == null || !Integer.valueOf(1).equals(user.getIdVerified())) {
+            throw BizException.conflict("进入商户工作台需要先完成实名认证");
+        }
         return m;
     }
 

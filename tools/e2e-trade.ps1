@@ -1,4 +1,4 @@
-# 同窗书 · 打磨后交易链路 E2E（退款/平台介入/私信/商户/认证/ISBN）
+﻿# 同窗书 · 打磨后交易链路 E2E（退款/平台介入/私信/商户/认证/ISBN）
 # 用法：powershell -NoProfile -ExecutionPolicy Bypass -File tools\e2e-trade.ps1
 # 前置：后端在 http://127.0.0.1:8088 运行（dev profile，mock 短信与实名）
 
@@ -187,6 +187,18 @@ Step '平台审核通过商户' {
     $target = $rows | Where-Object { $_.status -eq 'PENDING' } | Select-Object -First 1
     if (-not $target) { throw '待审列表里没有刚提交的商户' }
     Api 'POST' "/v1/admin/merchants/$($target.id)/review" $adminToken @{ approved = $true; reason = '资质齐全' } | Out-Null
+} | Out-Null
+Step '商户进工作台前必须实名（未实名 40900 → 补实名）' {
+    $vst = Api 'GET' '/v1/verify/status' $bizToken $null
+    if ($vst.idVerified) { Write-Host '     商户已实名，跳过'; return }
+    $blocked = $null
+    try { Api 'GET' '/v1/merchant/dashboard' $bizToken $null | Out-Null } catch { $blocked = $_.Exception.Message }
+    if (-not $blocked -or $blocked -notmatch '40900|实名') {
+        throw "未实名商户应进不了工作台，实际：$blocked"
+    }
+    Api 'POST' '/v1/verify/id-card' $bizToken @{ realName = 'E2E商户'; idNo = '110101199001011237'; frontUrl = 'demo/id-front.jpg'; backUrl = 'demo/id-back.jpg' } | Out-Null
+    $after = Api 'GET' '/v1/verify/status' $bizToken $null
+    if (-not $after.idVerified) { throw '补实名后状态仍未通过' }
 } | Out-Null
 Step '商户批量上架 2 本书' {
     $r = Api 'POST' '/v1/merchant/listings/batch' $bizToken @{ listings = @(

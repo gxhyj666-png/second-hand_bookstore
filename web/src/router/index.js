@@ -1,4 +1,5 @@
 import { createRouter, createWebHashHistory } from 'vue-router'
+import { showToast } from 'vant'
 
 /**
  * 用 hash 路由：① 静态托管不需要 history fallback；② 将来 Capacitor 打包 APK 时本地加载不会 404。
@@ -24,11 +25,11 @@ const routes = [
   { path: '/messages', name: 'conversations', component: () => import('@/views/ConversationsView.vue'), meta: { title: '私信', auth: true } },
   { path: '/chat/:id', name: 'chat', component: () => import('@/views/ChatView.vue'), meta: { title: '聊天', auth: true } },
   { path: '/merchant', name: 'merchant', component: () => import('@/views/MerchantApplyView.vue'), meta: { title: '商户中心', auth: true } },
-  { path: '/merchant/workbench', name: 'merchantWorkbench', component: () => import('@/views/merchant/MerchantHome.vue'), meta: { title: '商户工作台', auth: true } },
-  { path: '/merchant/listings', name: 'merchantListings', component: () => import('@/views/merchant/MerchantListings.vue'), meta: { title: '商品管理', auth: true } },
-  { path: '/merchant/listings/:id/edit', name: 'merchantListingEdit', component: () => import('@/views/merchant/MerchantListingEdit.vue'), meta: { title: '编辑商品', auth: true } },
-  { path: '/merchant/orders', name: 'merchantOrders', component: () => import('@/views/merchant/MerchantOrders.vue'), meta: { title: '商户订单', auth: true } },
-  { path: '/merchant/settlements', name: 'merchantSettlements', component: () => import('@/views/merchant/MerchantSettlements.vue'), meta: { title: '结算与佣金', auth: true } },
+  { path: '/merchant/workbench', name: 'merchantWorkbench', component: () => import('@/views/merchant/MerchantHome.vue'), meta: { title: '商户工作台', auth: true, merchantVerified: true } },
+  { path: '/merchant/listings', name: 'merchantListings', component: () => import('@/views/merchant/MerchantListings.vue'), meta: { title: '商品管理', auth: true, merchantVerified: true } },
+  { path: '/merchant/listings/:id/edit', name: 'merchantListingEdit', component: () => import('@/views/merchant/MerchantListingEdit.vue'), meta: { title: '编辑商品', auth: true, merchantVerified: true } },
+  { path: '/merchant/orders', name: 'merchantOrders', component: () => import('@/views/merchant/MerchantOrders.vue'), meta: { title: '商户订单', auth: true, merchantVerified: true } },
+  { path: '/merchant/settlements', name: 'merchantSettlements', component: () => import('@/views/merchant/MerchantSettlements.vue'), meta: { title: '结算与佣金', auth: true, merchantVerified: true } },
   { path: '/shop/:id', name: 'shop', component: () => import('@/views/ShopView.vue'), meta: { title: '店铺主页' } },
   { path: '/upgrade', name: 'upgrade', component: () => import('@/views/UpgradeView.vue'), meta: { title: '进阶运营', auth: true } },
   { path: '/operator', name: 'operator', component: () => import('@/views/OperatorView.vue'), meta: { title: '运营中心', auth: true } },
@@ -50,10 +51,24 @@ const router = createRouter({
   scrollBehavior: () => ({ top: 0 })
 })
 
-router.beforeEach((to) => {
+router.beforeEach(async (to) => {
   document.title = to.meta.title ? `${to.meta.title} · 同窗书` : '同窗书 · 校园教材循环'
   if (to.meta.auth && !localStorage.getItem('tl_token')) {
     return { path: '/login', query: { redirect: to.fullPath } }
+  }
+  // 商户工作台是经营入口：没实名认证的人点了就拦下来，先去认证再说
+  if (to.meta.merchantVerified) {
+    try {
+      const { verifyApi } = await import('@/api')
+      const st = await verifyApi.status()
+      if (!st || !st.idVerified) {
+        showToast('进入商户工作台需要先完成实名认证')
+        return { path: '/verify-center', query: { redirect: to.fullPath } }
+      }
+    } catch (e) {
+      if (e && e.code === 40100) return { path: '/login', query: { redirect: to.fullPath } }
+      // 网络异常不在这里卡死，交给页面自己的加载态与错误提示
+    }
   }
   return true
 })
