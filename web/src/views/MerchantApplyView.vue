@@ -99,7 +99,6 @@
           />
           <van-field v-model="row.textbookId" type="number" label="教材 ID" placeholder="选填" />
           <van-field v-model="row.courseId" type="number" label="课程 ID" placeholder="选填" />
-          <van-field v-model="row.dorm" label="取书地点" maxlength="40" placeholder="选填" />
           <van-field
             v-model="row.description"
             type="textarea"
@@ -300,8 +299,7 @@ function newDraft() {
     courseId: '',
     description: '',
     images: [],
-    videoUrl: '',
-    dorm: ''
+    videoUrl: ''
   }
 }
 
@@ -475,7 +473,7 @@ async function submitBatch() {
       description: r.description.trim(),
       images: r.images.slice(),
       videoUrl: r.videoUrl || '',
-      dorm: r.dorm.trim()
+      dorm: ''
     })
   }
   batching.value = true

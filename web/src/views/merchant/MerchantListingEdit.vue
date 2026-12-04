@@ -32,7 +32,6 @@
               placeholder="选择品相"
               @click="conditionShow = true"
             />
-            <van-field v-model="form.dorm" label="取书地点" maxlength="40" placeholder="如 梅园 3 栋" />
             <van-field
               v-model="form.description"
               type="textarea"
