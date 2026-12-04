@@ -168,11 +168,11 @@ powershell -NoProfile -ExecutionPolicy Bypass -File tools\gen-demo-media.ps1
 
 ## 9. 当前状态（详见 docs/09）
 
-- **判定：毕设可用（完工）**（2026-12-04 标记）：11 个功能模块全部落地，主链路与纠纷链路自动化断言全绿（单测 58/58、flows 119/119、smoke 17/17、e2e 24/24），线上 `https://114-55-1-139.sslip.io` 已用真实账号跑通买卖、商户、运营、后台四条链路。此后不再新增功能，只补论文素材与演示辅助；新需求先问。
-- **已交付**：后端 39 表 / 146 个 Java 文件 / 135 个接口、web 35 个视图、admin 页面、`docs/01–13`、Word 版、部署脚本与 ECS 手册、Spug 真实短信、阿里云二要素实名、ISBN 双通道、一键环境配置与 IDEA `.run` 配置。
+- **判定：v1.0 毕设完工版**（2026-12-04 冻结，版本标记见 `VERSION.md`）：11 个功能模块全部落地，主链路与纠纷链路自动化断言全绿（单测 58/58、flows 119/119、smoke 17/17、e2e 24/24），线上 `https://114-55-1-139.sslip.io` 已用真实账号跑通买卖、商户、运营、后台四条链路。此后只修缺陷、不加功能；新需求先问。**问卷回收不纳入本版**（作者 2026-12-04 确认）。
+- **已交付**：后端 39 表 / 150 个 Java 文件 / 140 个路由映射（去重 133 个端点）、web 35 个视图、admin 页面、`docs/01–13`、Word 版、部署脚本与 ECS 手册、Spug 真实短信、阿里云二要素实名、ISBN 双通道、一键环境配置与 IDEA `.run` 配置。
 - **学校字典**：`server/src/main/java/com/textbook/loop/common/SchoolCatalog.java` 内置桂林航天工业学院 11 个二级学院 / 41 个本科专业；年级按入学年份（`2023级`），可选区间 = 当年及往前 `yearSpan-1` 年（本科四年制 4 个年份、专科三年制 3 个，`app.school-level=UNDERGRADUATE|JUNIOR` 切换），`AuthService.updateProfile` 归一化并校验，越界 `40000`；资料页已去掉「宿舍」。
 - **验证基线**：`tools/smoke.ps1` 17/17、`tools/e2e-trade.ps1` 24/24（mock 实例，8088 切真实实名后商户补实名会失败）、`tools/flows.mjs` **119/119**（14 段全链路）、`.\mvnw.cmd -B test` **58/58**（OrderFlowTest 10 + ListingFlowTest 9 + SchoolCatalogTest 6 + VerifyFlowTest 7 + IsbnServiceTest 12 + OperatorFlowTest 6 + MerchantBatchTest 6 + MerchantGateTest 2）；后端编译与两端 `pnpm build` 均通过。
-- **未做**：287 份问卷回收、图片上 OSS、小程序口径收口、微信支付（按 m04487 搁置）。**线上已可访问**：`https://114-55-1-139.sslip.io`（HTTP 301 到 HTTPS，证书到期 2027-02-28，续期 `bash /opt/renew-cert.sh`）、后台 `http://114.55.1.139:8080`；安全组已放行 22/80/443/8080/8088；ECS 弹性公网 IP `114.55.1.139` 固定，`tools/update-server.ps1` 默认先试这个地址。系统测试章节（`docs/12`，53 条用例）、并发压测（`tools/perf`，实测 TPS 1057–1159、20 并发抢单成功 1 单）、四张论文图（`docs/13` + `docs/img`）、图片落盘（`FileController`）、admin 关 mock 均已完成（2026-11-28）。
+- **未做（本版不纳入）**：问卷回收与统计（作者 2026-12-04 决定先不管，论文写"后续工作"）、图片上 OSS、小程序口径收口、微信支付（按 m04487 搁置）。**线上已可访问**：`https://114-55-1-139.sslip.io`（HTTP 301 到 HTTPS，证书到期 2027-02-28，续期 `bash /opt/renew-cert.sh`）、后台 `http://114.55.1.139:8080`；安全组已放行 22/80/443/8080/8088；ECS 弹性公网 IP `114.55.1.139` 固定，`tools/update-server.ps1` 默认先试这个地址。系统测试章节（`docs/12`，53 条用例）、并发压测（`tools/perf`，实测 TPS 1057–1159、20 并发抢单成功 1 单）、四张论文图（`docs/13` + `docs/img`）、图片落盘（`FileController`）、admin 关 mock 均已完成（2026-11-28）。
 
 ## 10. 角色与身份口径（2026-11-28 作者确认，改之前先看）
 
