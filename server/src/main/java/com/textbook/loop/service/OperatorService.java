@@ -26,7 +26,13 @@ import org.springframework.transaction.annotation.Transactional;
 
 import java.math.BigDecimal;
 import java.math.RoundingMode;
+import java.time.DayOfWeek;
+import java.time.LocalDate;
 import java.time.LocalDateTime;
+import java.time.YearMonth;
+import java.time.format.DateTimeFormatter;
+import java.time.temporal.ChronoUnit;
+import java.time.temporal.TemporalAdjusters;
 import java.util.ArrayList;
 import java.util.HashMap;
 import java.util.LinkedHashMap;
@@ -147,6 +153,155 @@ public class OperatorService {
         map.put("complaintPending", complaintPending);
         map.put("offlinePending", offlinePending);
         return map;
+    }
+
+    /**
+     * 收入趋势：按周（自然周，周一起）或按月分桶，返回每个桶的提成、拉新奖励、新增下线与合计。
+     *
+     * @param granularity week / month
+     * @param count       桶数量（周默认 8、月默认 12，最多 26）
+     */
+    public Map<String, Object> earnings(Long promoterId, String granularity, int count) {
+        SysUser promoter = userMapper.selectById(promoterId);
+        if (promoter == null) {
+            throw BizException.notFound("用户不存在");
+        }
+        boolean byMonth = "month".equalsIgnoreCase(granularity == null ? "" : granularity.trim());
+        int n = Math.max(1, Math.min(count <= 0 ? (byMonth ? 12 : 8) : count, 26));
+
+        LocalDate today = LocalDate.now();
+        List<EarningsBucket> buckets = new ArrayList<>();
+        LocalDate firstStart;
+        if (byMonth) {
+            YearMonth firstMonth = YearMonth.from(today).minusMonths(n - 1);
+            firstStart = firstMonth.atDay(1);
+            for (int i = 0; i < n; i++) {
+                YearMonth ym = firstMonth.plusMonths(i);
+                buckets.add(new EarningsBucket(ym.toString(), ym.getYear() + "年" + ym.getMonthValue() + "月",
+                        ym.atDay(1), ym.atEndOfMonth()));
+            }
+        } else {
+            LocalDate thisMonday = today.with(TemporalAdjusters.previousOrSame(DayOfWeek.MONDAY));
+            firstStart = thisMonday.minusWeeks(n - 1);
+            DateTimeFormatter md = DateTimeFormatter.ofPattern("MM-dd");
+            for (int i = 0; i < n; i++) {
+                LocalDate start = firstStart.plusWeeks(i);
+                LocalDate end = start.plusDays(6);
+                buckets.add(new EarningsBucket("W" + start, start.format(md) + " ~ " + end.format(md), start, end));
+            }
+        }
+
+        LocalDateTime from = firstStart.atStartOfDay();
+        // 提成（不含已取消）
+        for (BizCommission c : commissionMapper.selectList(new LambdaQueryWrapper<BizCommission>()
+                .eq(BizCommission::getPromoterId, promoterId)
+                .ge(BizCommission::getCreatedAt, from))) {
+            if ("CANCELLED".equals(c.getStatus()) || c.getCreatedAt() == null) {
+                continue;
+            }
+            EarningsBucket bucket = pickBucket(buckets, firstStart, byMonth, c.getCreatedAt().toLocalDate());
+            if (bucket != null) {
+                bucket.commission = bucket.commission.add(c.getAmount() == null ? BigDecimal.ZERO : c.getAmount());
+                bucket.orders++;
+            }
+        }
+        // 拉新奖励（不含已取消）
+        for (BizPromotionReward r : rewardMapper.selectList(new LambdaQueryWrapper<BizPromotionReward>()
+                .eq(BizPromotionReward::getPromoterId, promoterId)
+                .ge(BizPromotionReward::getCreatedAt, from))) {
+            if ("CANCELLED".equals(r.getStatus()) || r.getCreatedAt() == null) {
+                continue;
+            }
+            EarningsBucket bucket = pickBucket(buckets, firstStart, byMonth, r.getCreatedAt().toLocalDate());
+            if (bucket != null) {
+                bucket.reward = bucket.reward.add(r.getAmount() == null ? BigDecimal.ZERO : r.getAmount());
+            }
+        }
+        // 新增下线（按绑定时间）
+        for (BizPromotion p : promotionMapper.selectList(new LambdaQueryWrapper<BizPromotion>()
+                .eq(BizPromotion::getPromoterId, promoterId)
+                .ge(BizPromotion::getBoundAt, from))) {
+            if (p.getBoundAt() == null) {
+                continue;
+            }
+            EarningsBucket bucket = pickBucket(buckets, firstStart, byMonth, p.getBoundAt().toLocalDate());
+            if (bucket != null) {
+                bucket.invitees++;
+            }
+        }
+
+        BigDecimal commission = BigDecimal.ZERO;
+        BigDecimal reward = BigDecimal.ZERO;
+        int orders = 0;
+        int invitees = 0;
+        List<Map<String, Object>> rows = new ArrayList<>();
+        for (EarningsBucket b : buckets) {
+            commission = commission.add(b.commission);
+            reward = reward.add(b.reward);
+            orders += b.orders;
+            invitees += b.invitees;
+            rows.add(b.toMap());
+        }
+
+        Map<String, Object> totals = new LinkedHashMap<>();
+        totals.put("commission", commission);
+        totals.put("reward", reward);
+        totals.put("total", commission.add(reward));
+        totals.put("orders", orders);
+        totals.put("invitees", invitees);
+
+        Map<String, Object> map = new LinkedHashMap<>();
+        map.put("granularity", byMonth ? "month" : "week");
+        map.put("count", n);
+        map.put("from", firstStart.toString());
+        map.put("to", today.toString());
+        map.put("buckets", rows);
+        map.put("totals", totals);
+        map.put("promoterId", promoterId);
+        return map;
+    }
+
+    private EarningsBucket pickBucket(List<EarningsBucket> buckets, LocalDate firstStart, boolean byMonth, LocalDate date) {
+        long index = byMonth
+                ? ChronoUnit.MONTHS.between(YearMonth.from(firstStart), YearMonth.from(date))
+                : ChronoUnit.WEEKS.between(firstStart, date);
+        if (index < 0 || index >= buckets.size()) {
+            return null;
+        }
+        return buckets.get((int) index);
+    }
+
+    /** 收入趋势的一个时间桶。 */
+    private static final class EarningsBucket {
+        private final String key;
+        private final String label;
+        private final LocalDate start;
+        private final LocalDate end;
+        private BigDecimal commission = BigDecimal.ZERO;
+        private BigDecimal reward = BigDecimal.ZERO;
+        private int orders;
+        private int invitees;
+
+        private EarningsBucket(String key, String label, LocalDate start, LocalDate end) {
+            this.key = key;
+            this.label = label;
+            this.start = start;
+            this.end = end;
+        }
+
+        private Map<String, Object> toMap() {
+            Map<String, Object> map = new LinkedHashMap<>();
+            map.put("key", key);
+            map.put("label", label);
+            map.put("start", start.toString());
+            map.put("end", end.toString());
+            map.put("commission", commission);
+            map.put("reward", reward);
+            map.put("total", commission.add(reward));
+            map.put("orders", orders);
+            map.put("invitees", invitees);
+            return map;
+        }
     }
 
     /** 用户绑定运营推广码（一个用户只能绑定一次，不能绑自己）。 */

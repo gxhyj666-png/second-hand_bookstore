@@ -1144,6 +1144,27 @@ await step('运营概览 / 下线 / 提成 / 投诉（用已升级运营账号�
   return `promo=${ov.promoCode} 下线=${inv.total} 提成=${com.total}`;
 });
 
+await step('运营收入趋势：按周 / 按月分桶数额', async () => {
+  const stu = await smsLogin('13800000005');
+  const token = stu.token;
+  const week = await api('GET', '/v1/operator/earnings?granularity=week', { token });
+  const wb = week.buckets || [];
+  if (wb.length !== 8) throw new Error(`按周应返回 8 个桶，实际 ${wb.length}`);
+  if (week.granularity !== 'week') throw new Error(`granularity 应为 week，实际 ${week.granularity}`);
+  const wSum = wb.reduce((acc, b) => acc + Number(b.total || 0), 0);
+  if (Math.abs(wSum - Number(week.totals?.total || 0)) > 0.005) {
+    throw new Error(`周桶合计 ${wSum} 与汇总 ${week.totals?.total} 不一致`);
+  }
+  const month = await api('GET', '/v1/operator/earnings?granularity=month&count=3', { token });
+  if ((month.buckets || []).length !== 3) throw new Error(`按月 count=3 应返回 3 个桶，实际 ${(month.buckets || []).length}`);
+  const mTotals = month.totals || {};
+  const expect = Number(mTotals.commission || 0) + Number(mTotals.reward || 0);
+  if (Math.abs(Number(mTotals.total || 0) - expect) > 0.005) {
+    throw new Error(`月汇总应为提成+奖励 ${expect}，实际 ${mTotals.total}`);
+  }
+  return `周=${wb.length} 桶 合计=${week.totals?.total}；月=${(month.buckets || []).length} 桶 合计=${mTotals.total}（提成 ${mTotals.commission} + 奖励 ${mTotals.reward}）`;
+});
+
 await step('推广码绑定下线', async () => {
   const op = await smsLogin('13800000005');
   const ov = await api('GET', '/v1/operator/overview', { token: op.token });

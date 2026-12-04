@@ -83,6 +83,15 @@ public class OperatorController {
         return ApiResponse.ok(operatorService.rewards(user.userId(), status, page, size));
     }
 
+    /** 收入趋势：按周或按月看提成 + 拉新奖励的数额。 */
+    @GetMapping("/operator/earnings")
+    public ApiResponse<Map<String, Object>> earnings(
+            @RequestParam(defaultValue = "week") String granularity,
+            @RequestParam(defaultValue = "0") int count) {
+        LoginUser user = requireOperator();
+        return ApiResponse.ok(operatorService.earnings(user.userId(), granularity, count));
+    }
+
     @GetMapping("/operator/complaints")
     public ApiResponse<PageResult<BizTicket>> complaints(
             @RequestParam(required = false) String status,

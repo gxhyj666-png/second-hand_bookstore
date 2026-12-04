@@ -180,6 +180,48 @@ class OperatorFlowTest {
                 .eq(BizPromotionReward::getInviteeId, NEWCOMER)).intValue());
     }
 
+    @Test
+    @DisplayName("收入趋势：按周/按月分桶，金额与明细一致，参数有上限")
+    void earningsBucketsByWeekAndMonth() {
+        Long opId = operatorId();
+        Map<String, Object> before = operatorService.earnings(opId, "week", 0);
+        BigDecimal baseCommission = (BigDecimal) totalsOf(before).get("commission");
+
+        insertCommission(opId, 990001L, "0.42");
+        insertReward(opId, 990001L, "0.10");
+
+        Map<String, Object> week = operatorService.earnings(opId, "week", 0);
+        assertEquals("week", week.get("granularity"));
+        assertEquals(8, ((List<?>) week.get("buckets")).size());
+        Map<String, Object> totals = totalsOf(week);
+        BigDecimal commission = (BigDecimal) totals.get("commission");
+        BigDecimal reward = (BigDecimal) totals.get("reward");
+        assertEquals(0, baseCommission.add(new BigDecimal("0.42")).compareTo(commission));
+        assertTrue(reward.compareTo(new BigDecimal("0.10")) >= 0);
+        assertEquals(0, commission.add(reward).compareTo((BigDecimal) totals.get("total")));
+
+        // 桶内金额加起来必须等于汇总，避免分桶边界把某一笔吞掉
+        BigDecimal bucketSum = BigDecimal.ZERO;
+        for (Object item : (List<?>) week.get("buckets")) {
+            bucketSum = bucketSum.add((BigDecimal) ((Map<?, ?>) item).get("total"));
+        }
+        assertEquals(0, bucketSum.compareTo((BigDecimal) totals.get("total")));
+
+        Map<String, Object> month = operatorService.earnings(opId, "month", 3);
+        assertEquals("month", month.get("granularity"));
+        assertEquals(3, ((List<?>) month.get("buckets")).size());
+
+        // 周默认 8、月默认 12，上限一律 26；granularity 非法按周
+        assertEquals(8, ((List<?>) operatorService.earnings(opId, null, -1).get("buckets")).size());
+        assertEquals(12, ((List<?>) operatorService.earnings(opId, "month", 0).get("buckets")).size());
+        assertEquals(26, ((List<?>) operatorService.earnings(opId, "week", 100).get("buckets")).size());
+    }
+
+    @SuppressWarnings("unchecked")
+    private Map<String, Object> totalsOf(Map<String, Object> earnings) {
+        return (Map<String, Object>) earnings.get("totals");
+    }
+
     private void insertReward(Long promoterId, Long inviteeId, String amount) {
         BizPromotionReward r = new BizPromotionReward();
         r.setPromoterId(promoterId);

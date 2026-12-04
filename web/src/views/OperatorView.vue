@@ -58,6 +58,35 @@
         </div>
       </section>
 
+      <section class="card income-card">
+        <div class="income-head">
+          <strong>收入趋势</strong>
+          <div class="chips inline">
+            <span class="chip" :class="{ on: earningsGranularity === 'week' }" @click="pickGranularity('week')">按周</span>
+            <span class="chip" :class="{ on: earningsGranularity === 'month' }" @click="pickGranularity('month')">按月</span>
+          </div>
+        </div>
+        <p class="muted small income-sum">
+          近 {{ earnings.count || 0 }} {{ earningsGranularity === 'month' ? '个月' : '周' }}合计
+          <strong class="amount">{{ money(earnings.totals?.total || 0) }}</strong>
+          （提成 {{ money(earnings.totals?.commission || 0) }} + 拉新奖励 {{ money(earnings.totals?.reward || 0) }}），
+          新增下线 {{ earnings.totals?.invitees || 0 }} 人
+        </p>
+        <div class="bars">
+          <p v-if="!(earnings.buckets || []).length" class="muted empty">暂无收入记录，下线成交或有人通过你的链接登录后就会出现在这里。</p>
+          <div v-for="b in earnings.buckets || []" :key="b.key" class="bar-row">
+            <span class="bar-label muted small">{{ b.label }}</span>
+            <div class="bar-track">
+              <div class="bar-fill" :style="{ width: barWidth(b.total) }"></div>
+            </div>
+            <span class="bar-value">
+              {{ money(b.total) }}
+              <em class="muted small">提 {{ money(b.commission) }} · 奖 {{ money(b.reward) }} · 增 {{ b.invitees }}</em>
+            </span>
+          </div>
+        </div>
+      </section>
+
       <van-tabs v-model:active="tab" shrink @change="loadTab">
         <van-tab title="下线">
           <div class="list">
@@ -193,6 +222,12 @@ const COMMISSION_TABS = [
 ]
 const commissionStatus = ref('')
 const rewardStatus = ref('')
+const earnings = ref({})
+const earningsGranularity = ref('week')
+const maxBucket = computed(() =>
+  Math.max(1, ...(earnings.value.buckets || []).map((b) => Number(b.total || 0)))
+)
+const barWidth = (v) => `${Math.round((Number(v || 0) / maxBucket.value) * 100)}%`
 const settledTotal = computed(() => Number(overview.value.commissionSettled || 0) + Number(overview.value.rewardSettled || 0))
 const VERIFY_TYPE = { ID_CARD: '身份证核实', STUDENT: '学生证核实', MERCHANT: '商户资质核实' }
 
@@ -208,6 +243,20 @@ async function loadOverview() {
 
 async function loadInvitees() {
   invitees.value = recordsOf(await operatorApi.invitees({ page: 1, size: 50 }))
+}
+
+async function loadEarnings() {
+  try {
+    earnings.value = (await operatorApi.earnings({ granularity: earningsGranularity.value })) || {}
+  } catch {
+    // 请求层已经提示
+  }
+}
+
+function pickGranularity(g) {
+  if (earningsGranularity.value === g) return
+  earningsGranularity.value = g
+  loadEarnings()
 }
 
 async function loadCommissions() {
@@ -291,6 +340,7 @@ onMounted(() => {
   if (!isOperator.value) return
   loadOverview()
   loadInvitees()
+  loadEarnings()
 })
 </script>
 
@@ -401,5 +451,64 @@ onMounted(() => {
   background: var(--brand-weak);
   color: var(--brand);
   font-weight: 600;
+}
+.income-card {
+  margin-top: 12px;
+}
+.income-head {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 8px;
+}
+.chips.inline {
+  padding: 0;
+}
+.income-sum {
+  margin: 8px 0 4px;
+  line-height: 1.6;
+}
+.bars {
+  display: flex;
+  flex-direction: column;
+  gap: 8px;
+  margin-top: 6px;
+}
+.bar-row {
+  display: flex;
+  align-items: center;
+  gap: 10px;
+}
+.bar-label {
+  flex: 0 0 92px;
+  text-align: right;
+}
+.bar-track {
+  flex: 1 1 auto;
+  height: 8px;
+  border-radius: 999px;
+  background: #eef2ef;
+  overflow: hidden;
+}
+.bar-fill {
+  height: 100%;
+  border-radius: 999px;
+  background: var(--brand);
+  min-width: 2px;
+  transition: width 0.25s ease;
+}
+.bar-value {
+  flex: 0 0 auto;
+  min-width: 92px;
+  text-align: right;
+  font-size: 12px;
+  font-weight: 600;
+  color: var(--ink);
+}
+.bar-value em {
+  display: block;
+  font-style: normal;
+  font-weight: 400;
+  margin-top: 2px;
 }
 </style>

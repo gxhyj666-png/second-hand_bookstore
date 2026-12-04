@@ -198,6 +198,8 @@ export const operatorApi = {
   invitees: (params) => request.get('/v1/operator/invitees', { params }),
   commissions: (params) => request.get('/v1/operator/commissions', { params }),
   rewards: (params) => request.get('/v1/operator/rewards', { params }),
+  /** 收入趋势：granularity=week|month，count=桶数量 */
+  earnings: (params) => request.get('/v1/operator/earnings', { params }),
   complaints: (params) => request.get('/v1/operator/complaints', { params }),
   handleComplaint: (id, data) => request.post(`/v1/operator/complaints/${id}/handle`, data),
   offlineVerifies: (params) => request.get('/v1/operator/offline-verifies', { params }),
