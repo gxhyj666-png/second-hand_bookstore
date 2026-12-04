@@ -8,14 +8,14 @@
           <van-icon :name="canTrade ? 'shield-o' : 'idcard'" size="26" />
         </div>
         <div class="hero-main">
-          <h1>{{ canTrade ? '已具备交易资格' : '完成认证后才能交易' }}</h1>
-          <p>{{ canTrade ? '实名、学生认证均已完成，可正常下单与出售教材' : '实名认证 + 学生认证是平台交易的前置门槛' }}</p>
+          <h1>{{ canTrade ? (isMerchant ? '已具备经营资格' : '已具备交易资格') : (isMerchant ? '完成实名认证后才能经营' : '完成认证后才能交易') }}</h1>
+          <p>{{ canTrade ? (isMerchant ? '实名认证已完成，可以正常开店经营与买卖教材' : '实名、学生认证均已完成，可正常下单与出售教材') : (isMerchant ? '商户以店铺身份经营，只需要实名认证，不参与学生认证' : '实名认证 + 学生认证是平台交易的前置门槛') }}</p>
         </div>
       </section>
 
       <van-steps :active="activeStep" active-color="var(--brand)" inactive-color="#c8cdd2" class="steps">
         <van-step>实名认证</van-step>
-        <van-step>学生认证</van-step>
+        <van-step v-if="!isMerchant">学生认证</van-step>
         <van-step>人脸核身</van-step>
       </van-steps>
 
@@ -64,7 +64,7 @@
       </section>
 
       <!-- 2. 学生 -->
-      <section class="card step-card">
+      <section v-if="!isMerchant" class="card step-card">
         <div class="between step-head">
           <h2>学生认证</h2>
           <span class="tag" :class="st.studentVerified ? 'ok' : 'warn'">
@@ -137,7 +137,7 @@
         </template>
       </section>
 
-      <p class="muted foot">实名走公安身份证二要素核验，姓名与证件号必须真实一致；学生认证提交后由管理员人工审核，两项都通过才能交易。</p>
+      <p class="muted foot">{{ isMerchant ? '商户账号只需实名认证（公安身份证二要素核验），不需要学生认证；实名通过即可入驻与经营。' : '实名走公安身份证二要素核验，姓名与证件号必须真实一致；学生认证提交后由管理员人工审核，两项都通过才能交易。' }}</p>
     </div>
   </div>
 </template>
@@ -170,9 +170,11 @@ const faceForm = reactive({ imageUrl: '' })
 const busy = reactive({ id: false, student: false, face: false })
 const loading = ref(false)
 
-const canTrade = computed(() => st.idVerified && st.studentVerified)
+const isMerchant = computed(() => store.isMerchant)
+const canTrade = computed(() => st.idVerified && (isMerchant.value || st.studentVerified))
 const activeStep = computed(() => {
   if (!st.idVerified) return 0
+  if (isMerchant.value) return st.faceVerified ? 2 : 1
   if (!st.studentVerified) return 1
   return 2
 })

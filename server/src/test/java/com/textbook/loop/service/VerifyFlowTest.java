@@ -142,4 +142,33 @@ class VerifyFlowTest {
                 () -> identityService.verifyStudent(userId, "桂林航天工业学院", "2023070099", "", "demo/info.jpg"));
         assertEquals(40000, e.getCode());
     }
+    @Test
+    @DisplayName("商户账号没有学生认证：实名通过即可经营，提交学生认证被拒")
+    void merchantHasNoStudentVerification() {
+        SysUser u = new SysUser();
+        u.setNickname("新商户");
+        u.setPhone("1360000" + String.format("%04d", SEQ.incrementAndGet()));
+        u.setRole("MERCHANT");
+        u.setMerchantId(0L);
+        u.setCreditScore(100);
+        u.setVerifyState("UNVERIFIED");
+        u.setStatus("NORMAL");
+        u.setIdVerified(0);
+        u.setStudentVerified(0);
+        u.setFaceVerified(0);
+        userMapper.insert(u);
+        Long userId = u.getId();
+
+        Map<String, Object> afterId = identityService.verifyIdCard(userId, "张三", "110101199001011237",
+                "demo/id-front.jpg", "demo/id-back.jpg");
+        assertEquals(Boolean.TRUE, afterId.get("merchant"));
+        assertEquals("VERIFIED", afterId.get("verifyState"));
+        assertEquals(Boolean.TRUE, afterId.get("canTrade"));
+        // 交易前置校验对商户只看实名与账号状态，不要求学生认证
+        identityService.requireTradePermission(userId);
+
+        BizException e = assertThrows(BizException.class, () -> submitStudent(userId));
+        assertTrue(e.getMessage().contains("商户账号不需要学生认证"));
+        assertEquals(Boolean.FALSE, identityService.status(userId).get("studentVerified"));
+    }
 }

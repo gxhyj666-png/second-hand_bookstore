@@ -66,8 +66,9 @@ public class IdentityService {
         user.setIdCardFront(frontUrl);
         user.setIdCardBack(backUrl);
         user.setIdVerified(1);
-        // 实名通过与「已审核通过的学生认证」齐了才算双认证完成
-        if (Integer.valueOf(1).equals(user.getStudentVerified())) {
+        // 学生账号：实名 + 已审核通过的学生认证都齐了才算双认证完成；
+        // 商户账号没有学生身份，实名通过就是交易/经营资格齐了。
+        if (isMerchant(user) || Integer.valueOf(1).equals(user.getStudentVerified())) {
             user.setVerifyState("VERIFIED");
         }
         userMapper.updateById(user);
@@ -91,6 +92,10 @@ public class IdentityService {
             throw BizException.badRequest("请填写学号");
         }
         SysUser user = requireUser(userId);
+        if (isMerchant(user)) {
+            // 商户是以店铺身份经营的账号，不存在学生身份，别让它停在「待学生认证」上
+            throw BizException.conflict("商户账号不需要学生认证，完成实名认证即可经营");
+        }
         if ("PENDING".equals(user.getVerifyState())) {
             throw BizException.conflict("学生认证资料已提交，请等待管理员审核");
         }
@@ -131,7 +136,8 @@ public class IdentityService {
         if (!Integer.valueOf(1).equals(user.getIdVerified())) {
             throw BizException.forbidden("请先完成实名认证后再进行交易");
         }
-        if (!Integer.valueOf(1).equals(user.getStudentVerified())) {
+        // 商户没有学生身份：只要实名通过、账号未冻结就能买卖
+        if (!isMerchant(user) && !Integer.valueOf(1).equals(user.getStudentVerified())) {
             throw BizException.forbidden("请先完成学生认证后再进行交易");
         }
         if ("FROZEN".equals(user.getStatus())) {
@@ -149,8 +155,10 @@ public class IdentityService {
         map.put("faceVerified", Integer.valueOf(1).equals(user.getFaceVerified()));
         map.put("verifyState", user.getVerifyState());
         map.put("studentNo", user.getStudentNo());
+        boolean merchant = isMerchant(user);
+        map.put("merchant", merchant);
         map.put("canTrade", Integer.valueOf(1).equals(user.getIdVerified())
-                && Integer.valueOf(1).equals(user.getStudentVerified()));
+                && (merchant || Integer.valueOf(1).equals(user.getStudentVerified())));
         return map;
     }
 
@@ -169,6 +177,11 @@ public class IdentityService {
         recordMapper.insert(r);
     }
 
+    /** 商户账号判定：主身份 MERCHANT，或已挂到某个店铺（merchantId > 0）。 */
+    private static boolean isMerchant(SysUser user) {
+        return "MERCHANT".equals(user.getRole())
+                || (user.getMerchantId() != null && user.getMerchantId() > 0);
+    }
     private SysUser requireUser(Long userId) {
         SysUser user = userMapper.selectById(userId);
         if (user == null) {

@@ -57,6 +57,12 @@ import { useUserStore } from '@/store/user'
 const router = useRouter()
 const store = useUserStore()
 
+// 商户账号以店铺身份经营，没有学生身份：不要让它在学号认证页空转
+if (store.isMerchant) {
+  showToast('商户账号不需要学生认证')
+  router.replace('/verify-center')
+}
+
 const form = reactive({ studentNo: '', realName: '' })
 const loading = ref(false)
 

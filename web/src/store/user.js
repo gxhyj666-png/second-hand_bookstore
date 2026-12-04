@@ -34,7 +34,16 @@ export const useUserStore = defineStore('user', {
     nickname: (s) => s.user?.nickname || s.user?.realName || '同学',
     creditScore: (s) => s.user?.creditScore ?? 100,
     verified: (s) => s.user?.verifyState === 'VERIFIED',
-    canTrade: (s) => Boolean(s.user?.idVerified && s.user?.studentVerified),
+    /** 商户账号以店铺身份经营，不参与学生认证：实名通过即可交易 */
+    isMerchant: (s) => {
+      const list = s.roles && s.roles.length ? s.roles : s.user?.role ? [s.user.role] : []
+      return list.includes('MERCHANT')
+    },
+    canTrade: (s) => {
+      const list = s.roles && s.roles.length ? s.roles : s.user?.role ? [s.user.role] : []
+      const merchant = list.includes('MERCHANT')
+      return Boolean(s.user?.idVerified && (merchant || s.user?.studentVerified))
+    },
     /** 主身份 + 附加身份，例如 ['MERCHANT', 'OPERATOR'] */
     allRoles: (s) => (s.roles && s.roles.length ? s.roles : s.user?.role ? [s.user.role] : []),
     hasRole: (s) => (role) => {

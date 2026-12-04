@@ -163,7 +163,7 @@ powershell -NoProfile -ExecutionPolicy Bypass -File tools\gen-demo-media.ps1
 
 - **已交付**：后端 38 表 / 146 个 Java 文件 / 134 个接口、web 35 个视图、admin 页面、`docs/01–13`、Word 版、部署脚本与 ECS 手册、Spug 真实短信、阿里云二要素实名、ISBN 双通道、一键环境配置与 IDEA `.run` 配置。
 - **学校字典**：`server/src/main/java/com/textbook/loop/common/SchoolCatalog.java` 内置桂林航天工业学院 11 个二级学院 / 41 个本科专业；年级按入学年份（`2023级`），可选区间 = 当年及往前 `yearSpan-1` 年（本科四年制 4 个年份、专科三年制 3 个，`app.school-level=UNDERGRADUATE|JUNIOR` 切换），`AuthService.updateProfile` 归一化并校验，越界 `40000`；资料页已去掉「宿舍」。
-- **验证基线**：`tools/smoke.ps1` 17/17、`tools/e2e-trade.ps1` 23/23、`tools/flows.mjs` **118/118**（14 段全链路）、`.\mvnw.cmd -B test` **53/53**（OrderFlowTest 10 + ListingFlowTest 9 + SchoolCatalogTest 6 + VerifyFlowTest 6 + IsbnServiceTest 12 + OperatorFlowTest 4 + MerchantBatchTest 6）；后端编译与两端 `pnpm build` 均通过。
+- **验证基线**：`tools/smoke.ps1` 17/17、`tools/e2e-trade.ps1` 23/23、`tools/flows.mjs` **118/118**（14 段全链路）、`.\mvnw.cmd -B test` **54/54**（OrderFlowTest 10 + ListingFlowTest 9 + SchoolCatalogTest 6 + VerifyFlowTest 7 + IsbnServiceTest 12 + OperatorFlowTest 4 + MerchantBatchTest 6）；后端编译与两端 `pnpm build` 均通过。
 - **未做**：287 份问卷回收、图片上 OSS、小程序口径收口、微信支付（按 m04487 搁置）。**线上已可访问**：`https://114-55-1-139.sslip.io`（HTTP 301 到 HTTPS，证书到期 2027-02-28，续期 `bash /opt/renew-cert.sh`）、后台 `http://114.55.1.139:8080`；安全组已放行 22/80/443/8080/8088；ECS 弹性公网 IP `114.55.1.139` 固定，`tools/update-server.ps1` 默认先试这个地址。系统测试章节（`docs/12`，53 条用例）、并发压测（`tools/perf`，实测 TPS 1057–1159、20 并发抢单成功 1 单）、四张论文图（`docs/13` + `docs/img`）、图片落盘（`FileController`）、admin 关 mock 均已完成（2026-11-28）。
 
 ## 10. 角色与身份口径（2026-11-28 作者确认，改之前先看）
@@ -172,6 +172,7 @@ powershell -NoProfile -ExecutionPolicy Bypass -File tools\gen-demo-media.ps1
   - **学生 / 商户**：**两类账号，登录页切换**（「学生登录」/「商户登录」），登录方式相同（手机号验证码或账号密码）；**注册统一走「验证码登录自动建号」**，独立注册页与密码注册已下架（2026-12-03）。商户**不再由进阶码产生**——在商户入口首次短信登录自动建号（`role=MERCHANT`），填店铺资料 → 运营审核通过（`biz_merchant.status=APPROVED`）后开店。学生账号提交入驻会被 `40300` 拒绝；商户账号从学生入口登录会被 `40900` 拒绝，反之亦然。
   - **运营**：**唯一靠进阶码**的身份。学生账号或商户账号都能在「我的 → 进阶运营」兑换运营码（`OPER2026` / `OPER8888` 或管理员生成的码），成功后写入 `sys_user_role`，**主身份不变**——商户进阶后店铺与商户工作台全部保留，只多一个运营身份与运营入口。
   - **团长**：普通用户可添加的身份，由**运营或平台按需赋予**。当前实现里团长=发起接龙的人（`biz_group_buy.leader_id`），`sys_user.role='LEADER'` 只是标识，还没有"运营赋权"接口（要做属于新功能，先问）。
+- **商户没有学生身份**：商户账号（主身份 `MERCHANT` 或已挂店铺 `merchant_id > 0`）不参与学生认证——`IdentityService` 对商户只要求实名：`verifyStudent` 直接 `40900 商户账号不需要学生认证`，`requireTradePermission` 跳过 `student_verified` 校验，实名通过即把 `verify_state` 置 `VERIFIED`，`status()` 增 `merchant` 标记且 `canTrade = idVerified`。前端 `store.isMerchant`、我的页菜单（商户显示「实名认证」）、`/verify-center`（隐藏学生认证卡片与步骤）、`/verify`（商户进入自动回实名页）同步（2026-12-04 改）。
 - **权限按能力判定，不按角色硬切**：交易看实名 + 学生认证（`sys_verify_record`）与信用分；商户模块看 `merchantId`（入驻审核通过才有）；运营端看 `UserContext.requireOperator()`（等价于 `hasRole("OPERATOR")`，读 `sys_user_role`）。**不要写"必须是 STUDENT 才能买/卖"这类判断**，也不要为一个用户建多套账号。
 - `sys_user.role` 只是"最主要那重身份"的标签，不代表能力全集；判断"能不能"一律用 `LoginUser.hasRole(...)` / `UserRoleService.has(...)`。
 
@@ -187,7 +188,7 @@ powershell -NoProfile -ExecutionPolicy Bypass -File tools\gen-demo-media.ps1
 - **严格以任务书为边界**：开发范围以 `docs/11-任务书与选题表对照验证.md` 里那份任务书为准——**11 个功能模块 / 5 类角色（学生·团长·商户·运营·管理员）/ 任务书 37 张表（实现含 `sys_user_role` 共 38 张）**。任务书之外的新模块（支付渠道、社交动态、优惠券、竞价推广位、积分商城之类）**先问再决定**，不许"顺手加功能"。
 - **先读后写**：动任何接口前先看对应 `controller` + `service`，别按记忆猜字段名（实体是生成物，以 `db/schema.sql` 为准）。
 - **改表流程**：`db/schema.sql` → `node tools/gen-entities.js` → `node tools/gen-h2-schema.js` → 删本地 `data/` → 重启。
-- **验证要求**：改后端必须 `.\mvnw.cmd -q -DskipTests compile` 通过；改接口必须跑 `smoke.ps1` / `e2e-trade.ps1`；改前端必须 `pnpm build` 通过；**动了 Service 层交易/商品/认证/ISBN/运营状态机，再加跑 `.\mvnw.cmd -B test`（当前 53 条：`OrderFlowTest` 10 + `ListingFlowTest` 9 + `SchoolCatalogTest` 6 + `VerifyFlowTest` 6 + `IsbnServiceTest` 12 + `OperatorFlowTest` 4 + `MerchantBatchTest` 6，H2 内存库不碰 `data/`，约 40 秒）**。**不许说"应该能跑"**。
+- **验证要求**：改后端必须 `.\mvnw.cmd -q -DskipTests compile` 通过；改接口必须跑 `smoke.ps1` / `e2e-trade.ps1`；改前端必须 `pnpm build` 通过；**动了 Service 层交易/商品/认证/ISBN/运营状态机，再加跑 `.\mvnw.cmd -B test`（当前 54 条：`OrderFlowTest` 10 + `ListingFlowTest` 9 + `SchoolCatalogTest` 6 + `VerifyFlowTest` 7 + `IsbnServiceTest` 12 + `OperatorFlowTest` 4 + `MerchantBatchTest` 6，H2 内存库不碰 `data/`，约 40 秒）**。**不许说"应该能跑"**。
   - **全链路回归**：改动横跨多个模块（订单 + 认证 + 商户 + 后台）时，起一个 mock 实例再跑 `node tools\flows.mjs --base=http://127.0.0.1:8090`（118 条断言）。不能直接打 8088：本机 gitignored 的 `application-market-local.yml` 会把实名切成阿里云、ISBN 切成云市场，新账号实名必失败。启动命令（独立库 `data_flow/`、独立端口 8090、三个 provider 全 mock）写在 `docs/09` §5，跑完删 `data_flow/`。
 - **前端每个可点元素都必须有响应**（硬规则，2026-11-28 起）：开发过程中，页面上**每一个按钮、超链接、可点卡片/图标/单元格**都必须绑定点击行为并真的产生结果（跳页、弹层/抽屉、发起请求、Toast/确认框），**禁止留"占位按钮"或点了没反应的死链接**。
   - 新增交互三选一：①跳路由（`router.push`，目标路径必须在 `web/src/router/index.js` / `admin/src/router/index.js` 里存在）②弹层（`showDialog` / `van-popup` / `el-dialog`，必须能关闭）③调接口（成功与失败都要有反馈：Toast / `ElMessage` / 空态）。

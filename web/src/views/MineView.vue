@@ -51,7 +51,7 @@
       <section v-if="store.isLogin && !store.canTrade" class="verify-banner" @click="router.push('/verify-center')">
         <van-icon :name="store.user?.verifyState === 'PENDING' ? 'underway-o' : 'idcard'" size="22" />
         <div>
-          <strong>{{ store.user?.verifyState === 'PENDING' ? '认证审核中' : '完成认证后才能交易' }}</strong>
+          <strong>{{ store.user?.verifyState === 'PENDING' ? '认证审核中' : store.isMerchant ? '完成实名认证后才能经营' : '完成认证后才能交易' }}</strong>
           <p class="muted">
             {{ store.user?.verifyState === 'PENDING' ? '资料已提交，审核通过后即可交易' : verifyHint }}
           </p>
@@ -118,7 +118,7 @@ const QUICK = [
 const MENU = computed(() => {
   const hasRole = (r) => store.allRoles.includes(r)
   const list = [
-    { text: '实名 / 学生认证', path: '/verify-center', icon: 'idcard' },
+    { text: store.isMerchant ? '实名认证' : '实名 / 学生认证', path: '/verify-center', icon: 'idcard' },
     { text: '我的发布', path: '/my/listings', icon: 'notes-o' },
     { text: '我的评价', path: '/my/reviews', icon: 'comment-o' },
     { text: '私信会话', path: '/messages', icon: 'chat-o' }
@@ -153,6 +153,7 @@ const verifyText = computed(() => {
 
 const verifyHint = computed(() => {
   if (!store.user?.idVerified) return '第 1 步：实名认证（姓名 + 身份证）'
+  if (store.isMerchant) return '实名通过即可经营，商户不需要学生认证'
   if (!store.user?.studentVerified) return '第 2 步：学生认证（学校 + 学号）'
   if (!store.user?.faceVerified) return '第 3 步：人脸核验'
   return '认证完成，可以正常买卖教材'
