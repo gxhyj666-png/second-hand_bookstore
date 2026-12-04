@@ -155,7 +155,6 @@ const verifyHint = computed(() => {
   if (!store.user?.idVerified) return '第 1 步：实名认证（姓名 + 身份证）'
   if (store.isMerchant) return '实名通过即可经营，商户不需要学生认证'
   if (!store.user?.studentVerified) return '第 2 步：学生认证（学校 + 学号）'
-  if (!store.user?.faceVerified) return '第 3 步：人脸核验'
   return '认证完成，可以正常买卖教材'
 })
 
@@ -178,7 +177,6 @@ async function load() {
         ...(store.user || {}),
         idVerified: vs.idVerified,
         studentVerified: vs.studentVerified,
-        faceVerified: vs.faceVerified,
         verifyState: vs.verifyState || store.user?.verifyState
       })
     }

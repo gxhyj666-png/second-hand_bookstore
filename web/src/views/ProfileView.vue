@@ -20,9 +20,6 @@
         <button type="button" class="badge" :class="{ on: status.studentVerified }" @click="router.push('/verify-center')">
           <van-icon :name="status.studentVerified ? 'passed' : 'notes-o'" /> 学生
         </button>
-        <button type="button" class="badge" :class="{ on: status.faceVerified }" @click="router.push('/verify-center')">
-          <van-icon :name="status.faceVerified ? 'passed' : 'smile-o'" /> 人脸
-        </button>
         <span class="badge-tip">{{ store.canTrade ? '已完成交易认证' : '认证后才能买卖' }}</span>
       </div>
 
@@ -133,7 +130,7 @@ const uploading = ref(false)
 const avatarError = ref(false)
 const fileInput = ref(null)
 const pwd = reactive({ oldPassword: '', newPassword: '' })
-const status = reactive({ idVerified: false, studentVerified: false, faceVerified: false })
+const status = reactive({ idVerified: false, studentVerified: false })
 
 const form = reactive({
   nickname: '',
@@ -347,8 +344,7 @@ async function loadStatus() {
     const res = await (await import('@/api')).verifyApi.status()
     status.idVerified = Boolean(res?.idVerified)
     status.studentVerified = Boolean(res?.studentVerified)
-    status.faceVerified = Boolean(res?.faceVerified)
-  } catch {
+    } catch {
     // 未登录或接口异常时保持未认证
   }
 }

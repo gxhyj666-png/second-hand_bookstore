@@ -234,7 +234,7 @@ await expectFail(
 );
 
 // ---------------------------------------------------------------- 2 双认证
-section('2 双认证（实名 / 学生 / 人脸）');
+section('2 双认证（实名 / 学生）');
 await step('身份证实名认证', async () => {
   const r = await api('POST', '/v1/verify/id-card', {
     token: newToken,
@@ -270,14 +270,14 @@ await step('管理员审核通过后才发学生身份', async () => {
   return `idVerified=${s.idVerified} studentVerified=${s.studentVerified} state=${s.verifyState}`;
 });
 
-await step('人脸认证', async () => {
-  await api('POST', '/v1/verify/face', { token: newToken, body: { imageUrl: 'demo/face.jpg' } });
-});
-
 await step('认证状态为双认证通过', async () => {
   const s = await api('GET', '/v1/verify/status', { token: newToken });
   if (!s.idVerified || !s.studentVerified) throw new Error(`未双认证：${JSON.stringify(s)}`);
-  return `idVerified=${s.idVerified} studentVerified=${s.studentVerified} face=${s.faceVerified}`;
+  // 人脸核身已下架：状态里不再有人脸字段，交易闸门只认实名 + 学生
+  if (Object.prototype.hasOwnProperty.call(s, 'faceVerified')) {
+    throw new Error(`人脸核身已下架，status 不应再返回 faceVerified：${JSON.stringify(s)}`);
+  }
+  return `idVerified=${s.idVerified} studentVerified=${s.studentVerified}`;
 });
 
 // ---------------------------------------------------------------- 3 教材库

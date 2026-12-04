@@ -16,9 +16,9 @@ import java.util.LinkedHashMap;
 import java.util.Map;
 
 /**
- * 实名认证 / 学生认证 / 人脸核身。
+ * 实名认证 / 学生认证（人脸核身已于 2026-12-04 下架，不再参与交易闸门）。
  *
- * <p>三方能力（阿里云实人认证、身份证 OCR、人脸比对）在 app.mock-identity=true 时走本地模拟，
+ * <p>三方能力（阿里云身份证二要素）在 app.mock-identity=true 时走本地模拟，
  * 只做格式校验并直接通过；接入真实服务时把该开关关掉并实现 provider 调用即可。
  * 交易类操作要求「实名 + 学生」双认证通过（见 {@link #requireTradePermission(Long)}）。</p>
  */
@@ -111,26 +111,6 @@ public class IdentityService {
         return status(userId);
     }
 
-    /** 人脸核身（活体检测由三方完成，这里只做调用与留痕）。 */
-    @Transactional
-    public Map<String, Object> verifyFace(Long userId, String imageUrl) {
-        if (isBlank(imageUrl)) {
-            throw BizException.badRequest("请上传人脸照片");
-        }
-        SysUser user = requireUser(userId);
-        if (!Integer.valueOf(1).equals(user.getIdVerified())) {
-            throw BizException.conflict("请先完成实名认证，再进行人脸核身");
-        }
-        boolean pass = props.isMockIdentity();
-        record(userId, "FACE", pass, "face-image", pass ? "MOCK 通过" : "待接入三方活体检测");
-        if (!pass) {
-            throw BizException.conflict("人脸核身暂未开通，请联系管理员");
-        }
-        user.setFaceVerified(1);
-        userMapper.updateById(user);
-        return status(userId);
-    }
-
     /** 交易前置条件：实名 + 学生双认证。 */
     public void requireTradePermission(Long userId) {
         SysUser user = requireUser(userId);
@@ -153,7 +133,6 @@ public class IdentityService {
         map.put("idNo", user.getIdNo());
         map.put("idVerified", Integer.valueOf(1).equals(user.getIdVerified()));
         map.put("studentVerified", Integer.valueOf(1).equals(user.getStudentVerified()));
-        map.put("faceVerified", Integer.valueOf(1).equals(user.getFaceVerified()));
         map.put("verifyState", user.getVerifyState());
         map.put("studentNo", user.getStudentNo());
         boolean merchant = isMerchant(user);

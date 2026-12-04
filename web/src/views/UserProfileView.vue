@@ -34,9 +34,6 @@
         <span class="badge" :class="{ on: profile.studentVerified }">
           <van-icon :name="profile.studentVerified ? 'passed' : 'notes-o'" /> 学生认证
         </span>
-        <span class="badge" :class="{ on: profile.faceVerified }">
-          <van-icon :name="profile.faceVerified ? 'passed' : 'smile-o'" /> 人脸核验
-        </span>
       </div>
 
       <div class="stats">

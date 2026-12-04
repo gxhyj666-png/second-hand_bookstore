@@ -16,7 +16,6 @@
       <van-steps :active="activeStep" active-color="var(--brand)" inactive-color="#c8cdd2" class="steps">
         <van-step>实名认证</van-step>
         <van-step v-if="!isMerchant">学生认证</van-step>
-        <van-step>人脸核身</van-step>
       </van-steps>
 
       <!-- 1. 实名 -->
@@ -108,35 +107,6 @@
         </template>
       </section>
 
-      <!-- 3. 人脸 -->
-      <section class="card step-card">
-        <div class="between step-head">
-          <h2>人脸核身</h2>
-          <span class="tag" :class="st.faceVerified ? 'ok' : 'warn'">{{ st.faceVerified ? '已完成' : '待完成' }}</span>
-        </div>
-        <template v-if="st.faceVerified">
-          <p class="muted tip">人脸信息已核验通过。</p>
-        </template>
-        <template v-else>
-          <p class="muted tip">请上传一张清晰正面照完成活体核身，需先完成实名认证。</p>
-          <div class="face-wrap">
-            <DemoUploader v-model="faceForm.imageUrl" label="上传正面照" file-key="face" />
-          </div>
-          <van-button
-            block
-            round
-            type="primary"
-            class="submit-btn"
-            :disabled="!st.idVerified"
-            :loading="busy.face"
-            loading-text="核验中"
-            @click="submitFace"
-          >
-            {{ st.idVerified ? '提交人脸核身' : '请先完成实名认证' }}
-          </van-button>
-        </template>
-      </section>
-
       <p class="muted foot">{{ isMerchant ? '商户账号只需实名认证（公安身份证二要素核验），不需要学生认证；实名通过即可入驻与经营。' : '实名走公安身份证二要素核验，姓名与证件号必须真实一致；学生认证提交后由管理员人工审核，两项都通过才能交易。' }}</p>
     </div>
   </div>
@@ -158,24 +128,21 @@ const st = reactive({
   idNo: '',
   idVerified: false,
   studentVerified: false,
-  faceVerified: false,
   verifyState: '',
   studentNo: ''
 })
 
 const idForm = reactive({ realName: '', idNo: '', frontUrl: '', backUrl: '' })
 const studentForm = reactive({ schoolName: '', studentNo: '', coverUrl: '', infoUrl: '' })
-const faceForm = reactive({ imageUrl: '' })
 
-const busy = reactive({ id: false, student: false, face: false })
+const busy = reactive({ id: false, student: false })
 const loading = ref(false)
 
 const isMerchant = computed(() => store.isMerchant)
 const canTrade = computed(() => st.idVerified && (isMerchant.value || st.studentVerified))
 const activeStep = computed(() => {
   if (!st.idVerified) return 0
-  if (isMerchant.value) return st.faceVerified ? 2 : 1
-  if (!st.studentVerified) return 1
+  if (isMerchant.value || !st.studentVerified) return 1
   return 2
 })
 
@@ -194,7 +161,6 @@ function applyStatus(data) {
   st.studentNo = data.studentNo || ''
   st.idVerified = flag(data.idVerified)
   st.studentVerified = flag(data.studentVerified)
-  st.faceVerified = flag(data.faceVerified)
   st.verifyState = data.verifyState || ''
   // 回写 store，Mine 页的徽标即时更新
   if (store.user) {
@@ -202,7 +168,6 @@ function applyStatus(data) {
       ...store.user,
       idVerified: st.idVerified,
       studentVerified: st.studentVerified,
-      faceVerified: st.faceVerified,
       verifyState: st.verifyState || store.user.verifyState
     })
   }
@@ -263,22 +228,6 @@ async function submitStudent() {
     // 请求层已经提示
   } finally {
     busy.student = false
-  }
-}
-
-async function submitFace() {
-  if (busy.face) return
-  if (!st.idVerified) return showToast('请先完成实名认证')
-  if (!faceForm.imageUrl) return showToast('请上传正面照')
-  busy.face = true
-  try {
-    applyStatus({ ...st, ...(await verifyApi.face({ imageUrl: faceForm.imageUrl })) })
-    showToast('人脸核身已通过')
-    await refresh()
-  } catch {
-    // 请求层已经提示
-  } finally {
-    busy.face = false
   }
 }
 
@@ -368,10 +317,6 @@ onMounted(refresh)
   display: grid;
   grid-template-columns: 1fr 1fr;
   gap: 10px;
-  margin: 10px 0 2px;
-}
-.face-wrap {
-  max-width: 50%;
   margin: 10px 0 2px;
 }
 .submit-btn {

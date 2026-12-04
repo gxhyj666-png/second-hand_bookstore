@@ -23,7 +23,7 @@ import java.util.List;
 import java.util.Map;
 
 /**
- * 认证与外部能力：短信验证码登录、实名/学生/人脸认证、ISBN 查询、商户端。
+ * 认证与外部能力：短信验证码登录、实名/学生认证、ISBN 查询、商户端。
  *
  * <p>拆成独立 controller 是为了让 AuthController 保持「账号密码登录」的向后兼容，
  * 新能力都走 /v1/auth/sms-*、/v1/verify/*、/v1/merchant/*。</p>
@@ -64,9 +64,6 @@ public class ExtController {
     public record StudentReq(String schoolName, String studentNo, String coverUrl, String infoUrl) {
     }
 
-    public record FaceReq(String imageUrl) {
-    }
-
     // ---------------- 短信验证码登录 ----------------
 
     @PostMapping("/auth/sms-code")
@@ -88,7 +85,7 @@ public class ExtController {
         return ApiResponse.ok(authService.smsLogin(req.phone(), req.code(), req.loginType()));
     }
 
-    // ---------------- 实名 / 学生 / 人脸 ----------------
+    // ---------------- 实名 / 学生（人脸核身已下架） ----------------
 
     @PostMapping("/verify/id-card")
     public ApiResponse<Map<String, Object>> verifyIdCard(@RequestBody IdCardReq req) {
@@ -100,11 +97,6 @@ public class ExtController {
     public ApiResponse<Map<String, Object>> verifyStudent(@RequestBody StudentReq req) {
         return ApiResponse.ok(identityService.verifyStudent(UserContext.requireUserId(),
                 req.schoolName(), req.studentNo(), req.coverUrl(), req.infoUrl()));
-    }
-
-    @PostMapping("/verify/face")
-    public ApiResponse<Map<String, Object>> verifyFace(@RequestBody FaceReq req) {
-        return ApiResponse.ok(identityService.verifyFace(UserContext.requireUserId(), req.imageUrl()));
     }
 
     @GetMapping("/verify/status")

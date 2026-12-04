@@ -14,12 +14,11 @@ export const authApi = {
   verifyStudent: (data) => request.post('/v1/auth/verify-student', data) // { studentNo, realName }
 }
 
-/** 实名 / 学生 / 人脸认证 */
+/** 实名 / 学生认证（人脸核身已下架） */
 export const verifyApi = {
   status: () => request.get('/v1/verify/status'),
   idCard: (data) => request.post('/v1/verify/id-card', data), // { realName, idNo, frontUrl, backUrl }
-  student: (data) => request.post('/v1/verify/student', data), // { schoolName, studentNo, coverUrl, infoUrl }
-  face: (data) => request.post('/v1/verify/face', data) // { imageUrl }
+  student: (data) => request.post('/v1/verify/student', data) // { schoolName, studentNo, coverUrl, infoUrl }
 }
 
 /** ISBN 查询 */
