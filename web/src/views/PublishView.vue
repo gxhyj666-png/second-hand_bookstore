@@ -30,7 +30,7 @@
           <strong>教材信息</strong>
           <span class="muted small">教材已选定，如需换一本请重新发布</span>
         </div>
-        <p class="muted small isbn-tip">编辑时可以直接改价格、品相、描述、交易地点和 7 张照片；封面取第 1 张。</p>
+        <p class="muted small isbn-tip">编辑时可以直接改价格、品相、描述和 7 张照片；封面取第 1 张。</p>
       </section>
 
       <!-- ISBN 扫码 / 输入（仅发布时用；编辑时教材已固定） -->
@@ -148,12 +148,7 @@
           show-word-limit
           placeholder="例如：只写了前三章笔记，无缺页，书角轻微磨损"
         />
-        <van-field
-          v-model="form.dorm"
-          label="交易地点"
-          maxlength="40"
-          placeholder="例如：梅园 3 栋楼下 / 图书馆西门"
-        />
+        <p class="muted small dorm-tip">交易地点在下单时选校内自提点，不需要在这里填写。</p>
       </van-cell-group>
 
       <!-- 7 张照片位 -->
@@ -814,6 +809,11 @@ onMounted(() => {
 
 .isbn-tip {
   margin: 8px 0 0;
+  line-height: 1.5;
+}
+.dorm-tip {
+  margin: 0;
+  padding: 10px 16px 12px;
   line-height: 1.5;
 }
 .form-group {
