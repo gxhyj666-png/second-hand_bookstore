@@ -7,6 +7,7 @@ import com.baomidou.mybatisplus.annotation.TableId;
 import com.baomidou.mybatisplus.annotation.TableLogic;
 import com.baomidou.mybatisplus.annotation.TableName;
 import java.io.Serializable;
+import java.math.BigDecimal;
 import java.time.LocalDateTime;
 import lombok.Data;
 
@@ -29,8 +30,26 @@ public class SysSchool implements Serializable {
     /** 所在城市 */
     private String city;
 
+    /** 所在区县（多校距离排序展示用） */
+    private String district;
+
     /** 所在省份 */
     private String province;
+
+    /** 纬度（GCJ-02，与前端定位同一坐标系） */
+    private BigDecimal latitude;
+
+    /** 经度（GCJ-02） */
+    private BigDecimal longitude;
+
+    /** 招生批次：本科一批/本科二批/专科批 */
+    private String batch;
+
+    /** 办学层次 UNDERGRADUATE/JUNIOR */
+    private String level;
+
+    /** 学校标签，逗号分隔 985/211/双一流 */
+    private String tags;
 
     /** 在校生规模（用于渗透率测算） */
     private Integer studentNum;

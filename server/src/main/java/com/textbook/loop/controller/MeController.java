@@ -52,10 +52,10 @@ public class MeController {
         return ApiResponse.ok(meService.profile(id));
     }
 
-    /** 资料页字典：学院 / 专业 / 年级。 */
+    /** 资料页字典：学院 / 专业 / 年级（按学校返回，schoolId 省略时取主校区）。 */
     @GetMapping("/meta/profile-options")
-    public ApiResponse<Map<String, Object>> profileOptions() {
-        return ApiResponse.ok(meService.profileOptions());
+    public ApiResponse<Map<String, Object>> profileOptions(@RequestParam(required = false) Long schoolId) {
+        return ApiResponse.ok(meService.profileOptions(schoolId));
     }
 
     /** 换绑手机号：先对该号码调 /v1/auth/sms-code（purpose=BIND_PHONE）拿码。 */

@@ -39,8 +39,14 @@ public class CatalogService {
     }
 
     public PageResult<SysCourse> courses(String keyword, long page, long size) {
+        return courses(keyword, null, page, size);
+    }
+
+    /** 按学校过滤课程；schoolId 为空表示不限定校区。 */
+    public PageResult<SysCourse> courses(String keyword, Long schoolId, long page, long size) {
         LambdaQueryWrapper<SysCourse> q = new LambdaQueryWrapper<SysCourse>()
                 .eq(SysCourse::getStatus, "ENABLED")
+                .eq(schoolId != null && schoolId > 0, SysCourse::getSchoolId, schoolId)
                 .and(keyword != null && !keyword.isBlank(), w -> w
                         .like(SysCourse::getName, keyword)
                         .or().like(SysCourse::getCode, keyword)
@@ -83,8 +89,33 @@ public class CatalogService {
     }
 
     public PageResult<SysTextbook> textbooks(String keyword, String isbn, long page, long size) {
+        return textbooks(keyword, isbn, null, page, size);
+    }
+
+    /**
+     * 按学校过滤教材：教材本身是全局 ISBN 维度，学校的教材清单来自「该校课程 → 课程绑定教材」的映射，
+     * 所以先取课程 id 再取 textbook_id；该校还没绑过任何教材时返回空页，而不是把全网教材倒出去。
+     */
+    public PageResult<SysTextbook> textbooks(String keyword, String isbn, Long schoolId, long page, long size) {
+        List<Long> textbookIds = null;
+        if (schoolId != null && schoolId > 0) {
+            List<Long> courseIds = courseMapper.selectList(new LambdaQueryWrapper<SysCourse>()
+                            .eq(SysCourse::getSchoolId, schoolId)
+                            .eq(SysCourse::getStatus, "ENABLED"))
+                    .stream().map(SysCourse::getId).toList();
+            if (courseIds.isEmpty()) {
+                return new PageResult<>(List.of(), 0, page, size);
+            }
+            textbookIds = mappingMapper.selectList(new LambdaQueryWrapper<SysCourseTextbook>()
+                            .in(SysCourseTextbook::getCourseId, courseIds))
+                    .stream().map(SysCourseTextbook::getTextbookId).distinct().toList();
+            if (textbookIds.isEmpty()) {
+                return new PageResult<>(List.of(), 0, page, size);
+            }
+        }
         LambdaQueryWrapper<SysTextbook> q = new LambdaQueryWrapper<SysTextbook>()
                 .eq(SysTextbook::getStatus, "ENABLED")
+                .in(textbookIds != null, SysTextbook::getId, textbookIds)
                 .eq(isbn != null && !isbn.isBlank(), SysTextbook::getIsbn13, isbn)
                 .and(keyword != null && !keyword.isBlank(), w -> w
                         .like(SysTextbook::getTitle, keyword)
@@ -156,6 +187,11 @@ public class CatalogService {
      * 2) 未登录或召回为空：按浏览量取热门在售商品。
      */
     public List<BizListing> recommend(Long userId, int limit) {
+        return recommend(userId, null, limit);
+    }
+
+    /** 推荐带上学校过滤：切到某校后只看到本校在售商品。 */
+    public List<BizListing> recommend(Long userId, Long schoolId, int limit) {
         int size = Math.min(Math.max(limit, 1), 30);
         List<Long> courseIds = new ArrayList<>();
         if (userId != null) {
@@ -182,6 +218,7 @@ public class CatalogService {
         if (!distinctCourses.isEmpty()) {
             List<BizListing> byCourse = listingMapper.selectList(new LambdaQueryWrapper<BizListing>()
                     .eq(BizListing::getStatus, "ON_SALE")
+                    .eq(schoolId != null && schoolId > 0, BizListing::getSchoolId, schoolId)
                     .in(BizListing::getCourseId, distinctCourses)
                     .ne(userId != null, BizListing::getSellerId, userId)
                     .orderByDesc(BizListing::getViewCount)
@@ -193,6 +230,7 @@ public class CatalogService {
         }
         return listingMapper.selectList(new LambdaQueryWrapper<BizListing>()
                 .eq(BizListing::getStatus, "ON_SALE")
+                .eq(schoolId != null && schoolId > 0, BizListing::getSchoolId, schoolId)
                 .ne(userId != null, BizListing::getSellerId, userId)
                 .orderByDesc(BizListing::getViewCount)
                 .orderByDesc(BizListing::getPublishedAt)

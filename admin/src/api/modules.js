@@ -107,3 +107,52 @@ export function getOperators(params) {
 export function settleOperator(id) {
   return request.post(`/v1/admin/operators/${id}/settle`)
 }
+
+// ---------- 教务端（P1 多校） ----------
+export function academicOverview(params) {
+  return request.get('/v1/academic/overview', { params })
+}
+
+export function academicVerifies(params) {
+  return request.get('/v1/academic/verifies', { params })
+}
+
+export function reviewAcademicVerify(userId, data) {
+  return request.post(`/v1/academic/verifies/${userId}/review`, data) // { approved, reason }
+}
+
+export function academicColleges(params) {
+  return request.get('/v1/academic/colleges', { params })
+}
+
+export function addAcademicCollege(data, params) {
+  return request.post('/v1/academic/colleges', data, { params }) // { name }
+}
+
+export function renameAcademicCollege(id, data) {
+  return request.put(`/v1/academic/colleges/${id}`, data)
+}
+
+export function deleteAcademicCollege(id) {
+  return request.delete(`/v1/academic/colleges/${id}`)
+}
+
+export function addAcademicMajor(collegeId, data) {
+  return request.post(`/v1/academic/colleges/${collegeId}/majors`, data) // { name }
+}
+
+export function deleteAcademicMajor(id) {
+  return request.delete(`/v1/academic/majors/${id}`)
+}
+
+export function academicTextbooks(params) {
+  return request.get('/v1/academic/textbooks', { params })
+}
+
+export function importAcademicTextbooks(data, params) {
+  return request.post('/v1/academic/textbooks/import', data, { params }) // { csv }
+}
+
+export function academicOrders(params) {
+  return request.get('/v1/academic/orders', { params })
+}

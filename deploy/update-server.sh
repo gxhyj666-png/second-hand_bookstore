@@ -170,6 +170,86 @@ SET @sql7 := IF(@has_pay_deleted = 0,
   'SELECT 1');
 PREPARE stmt7 FROM @sql7; EXECUTE stmt7; DEALLOCATE PREPARE stmt7;
 SQL
+  # P1 多校：sys_school 补区县/坐标/批次/层次/标签，新增院系专业字典，biz_listing 补 school_id。
+  docker exec -i tl-mysql mysql --default-character-set=utf8mb4 -uroot -proot textbook_loop >/dev/null 2>&1 <<'SQL' || fail E_DB_MIGRATE "多校字段迁移失败"
+SET @has_district := (SELECT COUNT(*) FROM information_schema.COLUMNS
+  WHERE TABLE_SCHEMA = DATABASE() AND TABLE_NAME = 'sys_school' AND COLUMN_NAME = 'district');
+SET @sql8 := IF(@has_district = 0,
+  'ALTER TABLE sys_school ADD COLUMN district VARCHAR(32) NOT NULL DEFAULT '''' COMMENT ''所在区县（多校距离排序展示用）''',
+  'SELECT 1');
+PREPARE stmt8 FROM @sql8; EXECUTE stmt8; DEALLOCATE PREPARE stmt8;
+SET @has_lat := (SELECT COUNT(*) FROM information_schema.COLUMNS
+  WHERE TABLE_SCHEMA = DATABASE() AND TABLE_NAME = 'sys_school' AND COLUMN_NAME = 'latitude');
+SET @sql9 := IF(@has_lat = 0,
+  'ALTER TABLE sys_school ADD COLUMN latitude DECIMAL(10,7) NOT NULL DEFAULT 0 COMMENT ''纬度（GCJ-02，与前端定位同一坐标系）''',
+  'SELECT 1');
+PREPARE stmt9 FROM @sql9; EXECUTE stmt9; DEALLOCATE PREPARE stmt9;
+SET @has_lng := (SELECT COUNT(*) FROM information_schema.COLUMNS
+  WHERE TABLE_SCHEMA = DATABASE() AND TABLE_NAME = 'sys_school' AND COLUMN_NAME = 'longitude');
+SET @sql10 := IF(@has_lng = 0,
+  'ALTER TABLE sys_school ADD COLUMN longitude DECIMAL(10,7) NOT NULL DEFAULT 0 COMMENT ''经度（GCJ-02）''',
+  'SELECT 1');
+PREPARE stmt10 FROM @sql10; EXECUTE stmt10; DEALLOCATE PREPARE stmt10;
+SET @has_batch := (SELECT COUNT(*) FROM information_schema.COLUMNS
+  WHERE TABLE_SCHEMA = DATABASE() AND TABLE_NAME = 'sys_school' AND COLUMN_NAME = 'batch');
+SET @sql11 := IF(@has_batch = 0,
+  'ALTER TABLE sys_school ADD COLUMN batch VARCHAR(16) NOT NULL DEFAULT '''' COMMENT ''招生批次：本科一批/本科二批/专科批''',
+  'SELECT 1');
+PREPARE stmt11 FROM @sql11; EXECUTE stmt11; DEALLOCATE PREPARE stmt11;
+SET @has_level := (SELECT COUNT(*) FROM information_schema.COLUMNS
+  WHERE TABLE_SCHEMA = DATABASE() AND TABLE_NAME = 'sys_school' AND COLUMN_NAME = 'level');
+SET @sql12 := IF(@has_level = 0,
+  'ALTER TABLE sys_school ADD COLUMN level VARCHAR(16) NOT NULL DEFAULT ''UNDERGRADUATE'' COMMENT ''办学层次 UNDERGRADUATE/JUNIOR''',
+  'SELECT 1');
+PREPARE stmt12 FROM @sql12; EXECUTE stmt12; DEALLOCATE PREPARE stmt12;
+SET @has_tags := (SELECT COUNT(*) FROM information_schema.COLUMNS
+  WHERE TABLE_SCHEMA = DATABASE() AND TABLE_NAME = 'sys_school' AND COLUMN_NAME = 'tags');
+SET @sql13 := IF(@has_tags = 0,
+  'ALTER TABLE sys_school ADD COLUMN tags VARCHAR(64) NOT NULL DEFAULT '''' COMMENT ''学校标签，逗号分隔 985/211/双一流''',
+  'SELECT 1');
+PREPARE stmt13 FROM @sql13; EXECUTE stmt13; DEALLOCATE PREPARE stmt13;
+CREATE TABLE IF NOT EXISTS sys_school_college (
+  id BIGINT NOT NULL AUTO_INCREMENT,
+  school_id BIGINT NOT NULL COMMENT '学校 ID',
+  name VARCHAR(64) NOT NULL COMMENT '二级学院名称',
+  sort_no INT NOT NULL DEFAULT 0 COMMENT '排序号（越小越靠前）',
+  created_at DATETIME NOT NULL DEFAULT CURRENT_TIMESTAMP,
+  updated_at DATETIME NOT NULL DEFAULT CURRENT_TIMESTAMP ON UPDATE CURRENT_TIMESTAMP,
+  deleted TINYINT NOT NULL DEFAULT 0,
+  PRIMARY KEY (id),
+  KEY idx_school (school_id, sort_no)
+) ENGINE=InnoDB DEFAULT CHARSET=utf8mb4 COMMENT='学校二级学院';
+CREATE TABLE IF NOT EXISTS sys_school_major (
+  id BIGINT NOT NULL AUTO_INCREMENT,
+  school_id BIGINT NOT NULL COMMENT '学校 ID（冗余，便于按校一次取全）',
+  college_id BIGINT NOT NULL COMMENT '所属二级学院 ID',
+  name VARCHAR(64) NOT NULL COMMENT '专业名称',
+  sort_no INT NOT NULL DEFAULT 0 COMMENT '排序号',
+  created_at DATETIME NOT NULL DEFAULT CURRENT_TIMESTAMP,
+  updated_at DATETIME NOT NULL DEFAULT CURRENT_TIMESTAMP ON UPDATE CURRENT_TIMESTAMP,
+  deleted TINYINT NOT NULL DEFAULT 0,
+  PRIMARY KEY (id),
+  KEY idx_school (school_id, sort_no),
+  KEY idx_college (college_id, sort_no)
+) ENGINE=InnoDB DEFAULT CHARSET=utf8mb4 COMMENT='学校专业';
+SET @has_listing_school := (SELECT COUNT(*) FROM information_schema.COLUMNS
+  WHERE TABLE_SCHEMA = DATABASE() AND TABLE_NAME = 'biz_listing' AND COLUMN_NAME = 'school_id');
+SET @sql14 := IF(@has_listing_school = 0,
+  'ALTER TABLE biz_listing ADD COLUMN school_id BIGINT NOT NULL DEFAULT 0 COMMENT ''所属学校（多校检索过滤，成交按校统计）''',
+  'SELECT 1');
+PREPARE stmt14 FROM @sql14; EXECUTE stmt14; DEALLOCATE PREPARE stmt14;
+SET @has_listing_school_idx := (SELECT COUNT(*) FROM information_schema.STATISTICS
+  WHERE TABLE_SCHEMA = DATABASE() AND TABLE_NAME = 'biz_listing' AND INDEX_NAME = 'idx_school_status');
+SET @sql15 := IF(@has_listing_school_idx = 0,
+  'ALTER TABLE biz_listing ADD KEY idx_school_status (school_id, status)',
+  'SELECT 1');
+PREPARE stmt15 FROM @sql15; EXECUTE stmt15; DEALLOCATE PREPARE stmt15;
+UPDATE biz_listing l
+  LEFT JOIN sys_course c ON c.id = l.course_id
+  LEFT JOIN sys_user u ON u.id = l.seller_id
+SET l.school_id = COALESCE(NULLIF(c.school_id, 0), NULLIF(u.school_id, 0), 1)
+WHERE l.school_id = 0;
+SQL
 fi
 
 echo "[5/8] 构建并启动容器（含前端，约 5-10 分钟）"

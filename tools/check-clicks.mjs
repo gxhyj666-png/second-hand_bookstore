@@ -122,6 +122,15 @@ function collectRoutes(routerFile) {
   return routes;
 }
 
+/** 收集「纯重定向」路由（如 /register → /login），实机检查时不该算成被踢回登录页 */
+function collectRedirects(routerFile) {
+  const set = new Set();
+  if (!fs.existsSync(routerFile)) return set;
+  const text = fs.readFileSync(routerFile, 'utf8');
+  for (const m of text.matchAll(/path:\s*['"]([^'"]+)['"]\s*,\s*redirect:/g)) set.add(m[1]);
+  return set;
+}
+
 function routeExists(target, routes) {
   if (!target || target.startsWith('http')) return true;
   const clean = target.split('?')[0].split('#')[0];
@@ -339,6 +348,8 @@ async function liveScan() {
   const routes = [...collectRoutes(app.router)]
     .filter((p) => !p.includes('*') && !p.includes('(') && !p.includes(':'))
     .map((p) => (p.startsWith('/') ? p : `/${p}`));
+  // 纯重定向路由（如 /register → /login）是历史兼容，不算“被踢回登录页”
+  const redirectRoutes = collectRedirects(app.router);
   const account = ARG('account') || (app.name === 'admin' ? '13800000001' : '13800000002');
   const password = ARG('password') || (app.name === 'admin' ? 'admin123' : '123456');
 
@@ -379,10 +390,11 @@ async function liveScan() {
     await sleep(1200);
     if (session) {
       const payload = JSON.stringify({ token: session.token, user: session.user });
+      const rolesKey = `${app.tokenKey.replace(/_token$/, '')}_roles`;
       await cdp.call('Runtime.evaluate', {
         expression: `localStorage.setItem(${JSON.stringify(app.tokenKey)}, ${JSON.stringify(session.token)});
                      localStorage.setItem(${JSON.stringify(app.userKey)}, ${JSON.stringify(JSON.stringify(session.user))});
-                     localStorage.setItem('tl_roles', ${JSON.stringify((session.roles || []).join(','))});
+                     localStorage.setItem(${JSON.stringify(rolesKey)}, ${JSON.stringify(JSON.stringify(session.roles || []))});
                      void 0;`,
         awaitPromise: false,
       });
@@ -419,9 +431,10 @@ async function liveScan() {
 
       const problems = [];
       const redirectedToLogin = info.hash.startsWith('#/login') && route !== '/login';
+      const intentionalRedirect = redirectRoutes.has(route) && info.hash.startsWith('#/login');
       if (info.nodes <= 1) problems.push(`白屏（#app 子节点 ${info.nodes}）`);
       if (cdp.errors.length) problems.push(`控制台异常：${cdp.errors[0].slice(0, 160)}`);
-      if (redirectedToLogin && session) problems.push('已登录却被踢回登录页');
+      if (redirectedToLogin && session && !intentionalRedirect) problems.push('已登录却被踢回登录页');
 
       // 权限页（运营中心 / 管理页）用普通账号打开时后端会拒绝，这属于预期，不算异常
       const permissionDenied =
@@ -431,7 +444,10 @@ async function liveScan() {
         skipped++;
         console.log(`  - ${route}  无权限（当前账号跳过）`);
       } else if (problems.length === 0) {
-        if (redirectedToLogin) {
+        if (intentionalRedirect) {
+          skipped++;
+          console.log(`  - ${route}  重定向到登录页（历史兼容路由跳过）`);
+        } else if (redirectedToLogin) {
           skipped++;
           console.log(`  - ${route}  需登录（游客态跳过）`);
         } else {

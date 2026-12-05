@@ -18,12 +18,44 @@ CREATE TABLE IF NOT EXISTS sys_school (
     id           BIGINT       NOT NULL AUTO_INCREMENT,
     name         VARCHAR(64)  NOT NULL,
     city         VARCHAR(32)  NOT NULL DEFAULT '',
+    district     VARCHAR(32)  NOT NULL DEFAULT '',
     province     VARCHAR(32)  NOT NULL DEFAULT '',
+    latitude     DECIMAL(10,7) NOT NULL DEFAULT 0,
+    longitude    DECIMAL(10,7) NOT NULL DEFAULT 0,
+    batch        VARCHAR(16)  NOT NULL DEFAULT '',
+    level        VARCHAR(16)  NOT NULL DEFAULT 'UNDERGRADUATE',
+    tags         VARCHAR(64)  NOT NULL DEFAULT '',
     student_num  INT          NOT NULL DEFAULT 0,
     status       VARCHAR(16)  NOT NULL DEFAULT 'ENABLED',
     created_at   DATETIME     NOT NULL DEFAULT CURRENT_TIMESTAMP,
     updated_at   DATETIME     NOT NULL DEFAULT CURRENT_TIMESTAMP,
     deleted      TINYINT      NOT NULL DEFAULT 0,
+    PRIMARY KEY (id)
+);
+
+-- -----------------------------------------------------------------------------
+-- 1.1 学校院系字典（教务端维护；SchoolCatalog 只作为首次种子，运行时一律读库）
+-- -----------------------------------------------------------------------------
+CREATE TABLE IF NOT EXISTS sys_school_college (
+    id         BIGINT      NOT NULL AUTO_INCREMENT,
+    school_id  BIGINT      NOT NULL,
+    name       VARCHAR(64) NOT NULL,
+    sort_no    INT         NOT NULL DEFAULT 0,
+    created_at DATETIME    NOT NULL DEFAULT CURRENT_TIMESTAMP,
+    updated_at DATETIME    NOT NULL DEFAULT CURRENT_TIMESTAMP,
+    deleted    TINYINT     NOT NULL DEFAULT 0,
+    PRIMARY KEY (id)
+);
+
+CREATE TABLE IF NOT EXISTS sys_school_major (
+    id         BIGINT      NOT NULL AUTO_INCREMENT,
+    school_id  BIGINT      NOT NULL,
+    college_id BIGINT      NOT NULL,
+    name       VARCHAR(64) NOT NULL,
+    sort_no    INT         NOT NULL DEFAULT 0,
+    created_at DATETIME    NOT NULL DEFAULT CURRENT_TIMESTAMP,
+    updated_at DATETIME    NOT NULL DEFAULT CURRENT_TIMESTAMP,
+    deleted    TINYINT     NOT NULL DEFAULT 0,
     PRIMARY KEY (id)
 );
 
@@ -152,6 +184,7 @@ CREATE TABLE IF NOT EXISTS biz_listing (
     id             BIGINT       NOT NULL AUTO_INCREMENT,
     seller_id      BIGINT       NOT NULL,
     merchant_id    BIGINT       NOT NULL DEFAULT 0,
+    school_id      BIGINT       NOT NULL DEFAULT 0,
     textbook_id    BIGINT       NOT NULL,
     course_id      BIGINT       NOT NULL DEFAULT 0,
     title          VARCHAR(160) NOT NULL,
@@ -760,6 +793,10 @@ CREATE TABLE IF NOT EXISTS sys_user_role (
 -- 普通索引（MySQL 里写在 CREATE TABLE 的 KEY 行，H2 需要单独 CREATE INDEX）
 -- -----------------------------------------------------------------------------
 CREATE INDEX IF NOT EXISTS sys_school_idx_city ON sys_school (city);
+CREATE INDEX IF NOT EXISTS sys_school_idx_status ON sys_school (status);
+CREATE INDEX IF NOT EXISTS sys_school_college_idx_school ON sys_school_college (school_id, sort_no);
+CREATE INDEX IF NOT EXISTS sys_school_major_idx_school ON sys_school_major (school_id, sort_no);
+CREATE INDEX IF NOT EXISTS sys_school_major_idx_college ON sys_school_major (college_id, sort_no);
 CREATE INDEX IF NOT EXISTS sys_user_idx_phone ON sys_user (phone);
 CREATE INDEX IF NOT EXISTS sys_user_idx_student ON sys_user (school_id, student_no);
 CREATE INDEX IF NOT EXISTS sys_user_idx_role ON sys_user (role);
@@ -774,6 +811,7 @@ CREATE INDEX IF NOT EXISTS biz_listing_idx_textbook_status ON biz_listing (textb
 CREATE INDEX IF NOT EXISTS biz_listing_idx_course_status ON biz_listing (course_id, status);
 CREATE INDEX IF NOT EXISTS biz_listing_idx_status_time ON biz_listing (status, published_at);
 CREATE INDEX IF NOT EXISTS biz_listing_idx_merchant_status ON biz_listing (merchant_id, status);
+CREATE INDEX IF NOT EXISTS biz_listing_idx_school_status ON biz_listing (school_id, status);
 CREATE INDEX IF NOT EXISTS biz_listing_image_idx_listing ON biz_listing_image (listing_id, sort_no);
 CREATE INDEX IF NOT EXISTS biz_listing_image_idx_md5 ON biz_listing_image (md5);
 CREATE INDEX IF NOT EXISTS biz_favorite_idx_listing ON biz_favorite (listing_id);

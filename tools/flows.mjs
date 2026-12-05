@@ -1495,6 +1495,188 @@ await step('上传图片并回读', async () => {
   return `${up.url}（回读用 ${url}）`;
 });
 
+// ---------------------------------------------------------------- 14 多校与教务端
+section('14 多校与教务端');
+let academicToken = null;
+
+await step('学校列表按距离排序（游客）', async () => {
+  const list = await api('GET', '/v1/schools?lat=22.555&lng=113.883');
+  if (!Array.isArray(list) || list.length < 3) throw new Error(`学校列表异常：${JSON.stringify(list).slice(0, 160)}`);
+  const sz = list.find((s) => s.name === '深圳大学');
+  if (!sz) throw new Error('缺少深圳大学种子数据');
+  if (!(sz.distanceKm > 0 && sz.distanceKm < 60)) throw new Error(`深大距离应最近，实际 ${sz.distanceKm}`);
+  return list.map((s) => `${s.id}:${s.name}(${s.distanceKm}km)`).join(' / ');
+});
+
+await step('学校详情含院系专业', async () => {
+  const detail = await api('GET', '/v1/schools/3');
+  if (detail.name !== '深圳大学') throw new Error(`详情学校不符：${detail.name}`);
+  if (!Array.isArray(detail.colleges) || detail.colleges.length < 3) throw new Error('深大院系不足 3 个');
+  const c = detail.colleges[0];
+  if (!Array.isArray(c.majors) || !c.majors.length) throw new Error('院系下没有专业');
+  return `${detail.name} ${detail.colleges.length} 学院 / 首院 ${c.name}`;
+});
+
+await step('多校过滤：商品 / 课程 / 教材均按学校隔离', async () => {
+  const l1 = await api('GET', '/v1/listings?schoolId=1&page=1&size=50');
+  const l2 = await api('GET', '/v1/listings?schoolId=2&page=1&size=50');
+  const l3 = await api('GET', '/v1/listings?schoolId=3&page=1&size=50');
+  if (!l2.records.length || !l3.records.length) throw new Error('桂电 / 深大商品为空，切换学校会空列表');
+  if (l2.records.some((x) => x.schoolId !== 2) || l3.records.some((x) => x.schoolId !== 3)) {
+    throw new Error('商品列表混入了其他学校的数据');
+  }
+  const c2 = await api('GET', '/v1/courses?schoolId=2&page=1&size=50');
+  const c3 = await api('GET', '/v1/courses?schoolId=3&page=1&size=50');
+  if (c2.total !== 2 || c3.total !== 2) throw new Error(`课程数应按校隔离：桂电 ${c2.total} / 深大 ${c3.total}`);
+  const t2 = await api('GET', '/v1/textbooks?schoolId=2&page=1&size=50');
+  const t3 = await api('GET', '/v1/textbooks?schoolId=3&page=1&size=50');
+  if (t2.total !== 2 || t3.total !== 2) throw new Error(`教材数应按校隔离：桂电 ${t2.total} / 深大 ${t3.total}`);
+  return `商品 ${l1.total}/${l2.total}/${l3.total}，课程 ${c2.total}/${c3.total}，教材 ${t2.total}/${t3.total}`;
+});
+
+await step('学校字典接口按校返回学院专业年级', async () => {
+  const meta = await api('GET', '/v1/meta/profile-options?schoolId=3');
+  if (meta.schoolName !== '深圳大学') throw new Error(`学校名不符：${meta.schoolName}`);
+  if (!meta.colleges.some((c) => c.name === '计算机与软件学院')) throw new Error('深大院系缺失');
+  if (!meta.grades.length || !meta.grades[0].endsWith('级')) throw new Error(`年级格式异常：${meta.grades}`);
+  return `${meta.schoolName} ${meta.colleges.length} 学院 ${meta.grades.length} 个年级`;
+});
+
+await step('教务账号登录（ACADEMIC 附加身份）', async () => {
+  const r = await api('POST', '/v1/auth/login', { body: { account: '13800000007', password: '123456', loginType: 'STUDENT' } });
+  academicToken = r.token;
+  if (!(r.roles || []).includes('ACADEMIC')) throw new Error(`roles 缺 ACADEMIC：${r.roles}`);
+  return `role=${r.user.role} roles=${r.roles.join(',')}`;
+});
+
+await step('教务概览 / 认证列表 / 院系 / 教材 / 成交（本校口径）', async () => {
+  const ov = await api('GET', '/v1/academic/overview', { token: academicToken });
+  if (ov.schoolName !== '桂林航天工业学院') throw new Error(`概览学校不符：${ov.schoolName}`);
+  const ver = await api('GET', '/v1/academic/verifies?status=PENDING&page=1&size=20', { token: academicToken });
+  const col = await api('GET', '/v1/academic/colleges', { token: academicToken });
+  const tb = await api('GET', '/v1/academic/textbooks?page=1&size=20', { token: academicToken });
+  const orders = await api('GET', '/v1/academic/orders?page=1&size=20', { token: academicToken });
+  if (!Array.isArray(col) || col.length < 11) throw new Error(`院系数应按本校 11 个：${col?.length}`);
+  if (!(tb.total >= 8)) throw new Error(`教材数异常：${tb.total}`);
+  return `${ov.schoolName} 待审 ${ver.total} 院系 ${col.length} 教材 ${tb.total} 订单 ${orders.total}`;
+});
+
+await expectFail(
+  '非教务访问教务端应 40300',
+  () => api('GET', '/v1/academic/overview', { token: buyerToken }),
+  /40300/
+);
+
+await step('教务审核本校学生认证（PENDING → VERIFIED）', async () => {
+  const phone = `136${String(Date.now()).slice(-8)}`;
+  const stu = await smsLogin(phone);
+  const stuToken = stu.token;
+  const meta = await api('GET', '/v1/meta/profile-options?schoolId=1');
+  const c = meta.colleges[0];
+  await api('PUT', '/v1/auth/profile', {
+    token: stuToken,
+    body: { nickname: '教务审核测试', schoolId: 1, college: c.name, major: c.majors[0] },
+  });
+  await api('POST', '/v1/verify/id-card', {
+    token: stuToken,
+    body: { realName: '流程测试', idNo: '110101200301015673', frontUrl: 'demo/front.jpg', backUrl: 'demo/back.jpg' },
+  });
+  await api('POST', '/v1/verify/student', {
+    token: stuToken,
+    body: { schoolName: '桂林航天工业学院', studentNo: '2023070100', coverUrl: 'demo/cover.jpg', infoUrl: 'demo/info.jpg' },
+  });
+  const before = await api('GET', '/v1/academic/verifies?status=PENDING&page=1&size=50', { token: academicToken });
+  if (!before.records.some((x) => x.userId === stu.user.id)) throw new Error('教务待审列表里看不到本校学生');
+  await api('POST', `/v1/academic/verifies/${stu.user.id}/review`, {
+    token: academicToken,
+    body: { approved: true, reason: '材料齐全' },
+  });
+  const st = await api('GET', '/v1/verify/status', { token: stuToken });
+  if (!st.studentVerified || st.verifyState !== 'VERIFIED') throw new Error(`教务审核后未生效：${JSON.stringify(st)}`);
+  return `user=${stu.user.id} 审核后 ${st.verifyState}`;
+});
+
+await step('教务重复审核已通过用户应 40900', async () => {
+  const list = await api('GET', '/v1/academic/verifies?status=PASS&page=1&size=10', { token: academicToken });
+  const row = (list.records || [])[0];
+  if (!row) return '无已通过用户，跳过';
+  let msg = '';
+  try {
+    await api('POST', `/v1/academic/verifies/${row.userId}/review`, {
+      token: academicToken,
+      body: { approved: true, reason: '重复审核' },
+    });
+    throw new Error('预期 40900 但成功了');
+  } catch (e) {
+    msg = e.message;
+    if (!/40900|状态/.test(msg)) throw e;
+  }
+  return msg.slice(0, 60);
+});
+
+await step('教务只能审核本校学生（跨校 40300）', async () => {
+  const phone = `135${String(Date.now()).slice(-8)}`;
+  const stu = await smsLogin(phone);
+  const stuToken = stu.token;
+  const meta = await api('GET', '/v1/meta/profile-options?schoolId=3');
+  const c = meta.colleges[0];
+  await api('PUT', '/v1/auth/profile', {
+    token: stuToken,
+    body: { nickname: '深大学生', schoolId: 3, college: c.name, major: c.majors[0] },
+  });
+  await api('POST', '/v1/verify/student', {
+    token: stuToken,
+    body: { schoolName: '深圳大学', studentNo: '2023070101', coverUrl: 'demo/cover.jpg', infoUrl: 'demo/info.jpg' },
+  });
+  let msg = '';
+  try {
+    await api('POST', `/v1/academic/verifies/${stu.user.id}/review`, {
+      token: academicToken,
+      body: { approved: true, reason: '越权' },
+    });
+    throw new Error('预期 40300 但成功了');
+  } catch (e) {
+    msg = e.message;
+    if (!/40300/.test(msg)) throw e;
+  }
+  return msg.slice(0, 60);
+});
+
+await step('教务院系 / 专业增删改', async () => {
+  const col = await api('POST', '/v1/academic/colleges', { token: academicToken, body: { name: '流程测试学院' } });
+  await api('PUT', `/v1/academic/colleges/${col.id}`, { token: academicToken, body: { name: '流程测试学院（改）' } });
+  const major = await api('POST', `/v1/academic/colleges/${col.id}/majors`, { token: academicToken, body: { name: '流程测试专业' } });
+  let guard = '';
+  try {
+    await api('DELETE', `/v1/academic/colleges/${col.id}`, { token: academicToken });
+    throw new Error('学院下还有专业时应 40900');
+  } catch (e) {
+    guard = e.message;
+    if (!/40900|专业/.test(guard)) throw e;
+  }
+  await api('DELETE', `/v1/academic/majors/${major.id}`, { token: academicToken });
+  await api('DELETE', `/v1/academic/colleges/${col.id}`, { token: academicToken });
+  return `新增/改名/专业/删除 OK（${guard.slice(0, 20)}…）`;
+});
+
+await step('教务批量导入教材（新增 / 已存在跳过 / 非法行失败）', async () => {
+  const base12 = '9787115' + String(Date.now()).slice(-5);
+  let sum = 0;
+  for (let i = 0; i < 12; i++) sum += Number(base12[i]) * (i % 2 ? 3 : 1);
+  const freshIsbn = base12 + ((10 - (sum % 10)) % 10);
+  const csv = [
+    'isbn,title,author,publisher,edition,price,courseCode',
+    `9787040396638,高等数学（已存在，应跳过）,同济大学数学系,高等教育出版社,7,45.00,MATH101`,
+    `${freshIsbn},流程测试导入教材,测试作者,测试出版社,1,30.00,CS201`,
+    '123,坏行',
+  ].join('\n');
+  const r = await api('POST', '/v1/academic/textbooks/import', { token: academicToken, body: { csv } });
+  if (r.created !== 1) throw new Error(`created 应为 1：${JSON.stringify(r)}`);
+  if (r.skipped !== 1) throw new Error(`skipped 应为 1：${JSON.stringify(r)}`);
+  if (!r.failed.length) throw new Error(`非法行应进 failed：${JSON.stringify(r)}`);
+  return `created=${r.created} skipped=${r.skipped} bound=${r.bound} failed=${r.failed.length}`;
+});
+
 // ---------------------------------------------------------------- 汇总
 console.log(`\n${C.cyan}=== 分模块结果 ===${C.reset}`);
 for (const [name, r] of sectionResults) {

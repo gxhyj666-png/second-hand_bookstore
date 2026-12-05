@@ -32,6 +32,12 @@ export const isbnApi = {
   }
 }
 
+/** 学校：多校切换（P1） */
+export const schoolApi = {
+  list: (params) => request.get('/v1/schools', { params }),
+  detail: (id) => request.get(`/v1/schools/${id}`)
+}
+
 /** 课程与教材 */
 export const catalogApi = {
   courses: (params) => request.get('/v1/courses', { params }),
@@ -139,7 +145,7 @@ export const userApi = {
 
 /** 字典：学院 / 专业 / 年级 */
 export const metaApi = {
-  profileOptions: () => request.get('/v1/meta/profile-options')
+  profileOptions: (params) => request.get('/v1/meta/profile-options', { params })
 }
 
 /** 工单 */

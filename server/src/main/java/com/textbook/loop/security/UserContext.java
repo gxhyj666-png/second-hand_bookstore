@@ -71,4 +71,11 @@ public final class UserContext {
             throw BizException.forbidden("需要运营权限");
         }
     }
+
+    /** 教务端权限：拥有 ACADEMIC 身份（学校教务员）或管理员。 */
+    public static void requireAcademic() {
+        if (!hasRole("ACADEMIC") && !isAdmin()) {
+            throw BizException.forbidden("需要教务权限");
+        }
+    }
 }

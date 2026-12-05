@@ -29,6 +29,9 @@ public class BizListing implements Serializable {
     /** 所属商户 ID，0 表示个人卖家 */
     private Long merchantId;
 
+    /** 所属学校 ID（由课程或卖家学校推导，多校隔离用） */
+    private Long schoolId;
+
     /** 教材 ID */
     private Long textbookId;
 

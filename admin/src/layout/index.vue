@@ -45,7 +45,9 @@
             <el-icon :size="18"><component :is="collapsed ? 'Expand' : 'Fold'" /></el-icon>
           </el-button>
           <el-breadcrumb separator="/">
-            <el-breadcrumb-item :to="{ path: '/dashboard' }">首页</el-breadcrumb-item>
+            <el-breadcrumb-item :to="{ path: userStore.isAcademic && !userStore.isAdmin ? '/academic/overview' : '/dashboard' }">
+            首页
+          </el-breadcrumb-item>
             <el-breadcrumb-item v-if="currentTitle">{{ currentTitle }}</el-breadcrumb-item>
           </el-breadcrumb>
         </div>
@@ -87,7 +89,7 @@ const router = useRouter()
 const userStore = useUserStore()
 
 const collapsed = ref(false)
-const menus = [
+const PLATFORM_MENUS = [
   { path: '/dashboard', title: '数据看板', icon: 'DataLine' },
   { path: '/textbook', title: '教材库', icon: 'Reading' },
   { path: '/listing', title: '商品审核', icon: 'Goods' },
@@ -107,6 +109,23 @@ const menus = [
     ]
   }
 ]
+const ACADEMIC_MENUS = [
+  {
+    path: '/academic',
+    title: '教务端',
+    icon: 'School',
+    children: [
+      { path: '/academic/overview', title: '教务概览', icon: 'DataLine' },
+      { path: '/academic/verifies', title: '学生认证审核', icon: 'Stamp' },
+      { path: '/academic/colleges', title: '院系专业', icon: 'Collection' },
+      { path: '/academic/textbooks', title: '教材与课程', icon: 'Notebook' },
+      { path: '/academic/orders', title: '本校成交', icon: 'Money' }
+    ]
+  }
+]
+
+// 教务员只看教务端；管理员两种菜单都给
+const menus = computed(() => (userStore.isAcademic && !userStore.isAdmin ? ACADEMIC_MENUS : [...PLATFORM_MENUS, ...ACADEMIC_MENUS]))
 
 const activeMenu = computed(() => route.path)
 const currentTitle = computed(() => route.meta?.title || '')

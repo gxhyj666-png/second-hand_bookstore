@@ -78,6 +78,36 @@ const routes = [
         name: 'Operators',
         component: () => import('@/views/operator/index.vue'),
         meta: { title: '运营人员', icon: 'Avatar', group: '平台管理' }
+      },
+      {
+        path: 'academic/overview',
+        name: 'AcademicOverview',
+        component: () => import('@/views/academic/Overview.vue'),
+        meta: { title: '教务概览', icon: 'School', group: '教务端', academic: true }
+      },
+      {
+        path: 'academic/verifies',
+        name: 'AcademicVerifies',
+        component: () => import('@/views/academic/Verifies.vue'),
+        meta: { title: '学生认证审核', icon: 'Stamp', group: '教务端', academic: true }
+      },
+      {
+        path: 'academic/colleges',
+        name: 'AcademicColleges',
+        component: () => import('@/views/academic/Colleges.vue'),
+        meta: { title: '院系专业', icon: 'Collection', group: '教务端', academic: true }
+      },
+      {
+        path: 'academic/textbooks',
+        name: 'AcademicTextbooks',
+        component: () => import('@/views/academic/Textbooks.vue'),
+        meta: { title: '教材与课程绑定', icon: 'Notebook', group: '教务端', academic: true }
+      },
+      {
+        path: 'academic/orders',
+        name: 'AcademicOrders',
+        component: () => import('@/views/academic/Orders.vue'),
+        meta: { title: '本校成交明细', icon: 'Money', group: '教务端', academic: true }
       }
     ]
   },
@@ -104,6 +134,23 @@ router.beforeEach((to, from, next) => {
   }
   if (!token) {
     next({ path: '/login', query: { redirect: to.fullPath } })
+    return
+  }
+  let roles = []
+  try {
+    roles = JSON.parse(localStorage.getItem('ts_admin_roles') || '[]')
+  } catch (e) {
+    roles = []
+  }
+  const isAdmin = roles.includes('ADMIN')
+  const isAcademic = roles.includes('ACADEMIC')
+  if (to.meta.academic && !isAcademic && !isAdmin) {
+    next('/dashboard')
+    return
+  }
+  // 教务员只有教务数据权限，进平台页面只会满屏 403，直接送回教务概览
+  if (isAcademic && !isAdmin && !to.path.startsWith('/academic')) {
+    next('/academic/overview')
     return
   }
   next()

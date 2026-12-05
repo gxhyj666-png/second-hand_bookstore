@@ -33,7 +33,8 @@ public class AuthController {
     public record WechatReq(String code) {
     }
 
-    public record ProfileReq(String nickname, String avatar, String college, String major, String grade, String dorm) {
+    public record ProfileReq(String nickname, String avatar, String college, String major, String grade, String dorm,
+                             Long schoolId) {
     }
 
     public record VerifyReq(String studentNo, String realName) {
@@ -71,7 +72,7 @@ public class AuthController {
     @PutMapping("/profile")
     public ApiResponse<Object> updateProfile(@RequestBody ProfileReq req) {
         return ApiResponse.ok(authService.updateProfile(UserContext.requireUserId(), req.nickname(), req.avatar(),
-                req.college(), req.major(), req.grade(), req.dorm()));
+                req.college(), req.major(), req.grade(), req.dorm(), req.schoolId()));
     }
 
     @PostMapping("/verify-student")

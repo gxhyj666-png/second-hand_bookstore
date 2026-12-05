@@ -32,7 +32,7 @@ server/                 后端（src/main/java/com/textbook/loop/）
   controller/ service/ domain/ mapper/ security/ config/ sms/ bootstrap/ common/
   src/main/resources/   application*.yml、schema-h2.sql（生成物，勿手改）
 web/ admin/ miniapp/    三个前端
-db/schema.sql           MySQL 8 正式 DDL（39 表）；schema-h2.sql 由 tools/gen-h2-schema.js 生成
+db/schema.sql           MySQL 8 正式 DDL（42 表）；schema-h2.sql 由 tools/gen-h2-schema.js 生成
 tools/                  脚本：setup-dev / start-backend / reset-dev / smoke / e2e-trade / gen-entities / gen-h2-schema / md2docx
 docs/                   01–08 设计文档，09 状态交接，10 新会话提示；docs/word/ 是 Word 版
 deploy/                 ECS 部署脚本与手册
@@ -55,7 +55,7 @@ powershell -NoProfile -ExecutionPolicy Bypass -File tools\reset-dev.ps1
 powershell -NoProfile -ExecutionPolicy Bypass -File tools\smoke.ps1        # 17 项主链路
 powershell -NoProfile -ExecutionPolicy Bypass -File tools\e2e-trade.ps1    # 24 项纠纷/私信/商户链路（8088 若切了真实实名，商户补实名会失败，用 $env:BASE_URL=http://127.0.0.1:8090 打 mock 实例）
 
-# 全模块业务流程验证（126 项断言，覆盖 14 段链路；需要 mock 后端，见 §11）
+# 全模块业务流程验证（138 项断言，覆盖 14 段链路；需要 mock 后端，见 §11）
 node tools\flows.mjs --base=http://127.0.0.1:8090
 
 # 构建
@@ -151,6 +151,11 @@ powershell -NoProfile -ExecutionPolicy Bypass -File tools\gen-demo-media.ps1
 
 25. **服务费由卖方在「确认订单」时按阶梯支付，平台不托管货款**：按 V1.2 需求文档，平台服务费不再从货款里扣，而是卖家确认订单时单独付给平台——`≤10 元 1 元 / 10–20 元 2 元 / 20–30 元 3 元 / 30 元以上 10%`（`OrderService.platformFee()`，落 `biz_orders.commission`）。订单状态改为 `PENDING_PAY（待卖家确认，10 分钟）→ MEET_PENDING（地点时间待确认）→ WAIT_VERIFY（待核销）→ COMPLETED`：`POST /v1/orders/{orderNo}/confirm` 由**卖家**确认并支付服务费（`PaymentService.chargeOrderFee`），`POST /v1/orders/{orderNo}/meet/change` 卖家改地点时间（**只允许一次**，`meet_change_count`），`POST /v1/orders/{orderNo}/meet/confirm` 买家确认后进入待核销并生成核销码；下单 10 分钟内没人确认，`expire_at` 到期自动关闭；有 `MEET_PENDING` 且 `fee_status='UNPAID'` 的欠费单时不允许确认新订单（`40900 你有 N 笔订单的平台服务费尚未结清`）。取消时 `MEET_PENDING/WAIT_VERIFY` 会调 `PaymentService.refundOrderFee()` 把服务费原路退回（`biz_payment` 记一条 REFUND 流水，订单 `fee_status='REFUNDED'`）。**结算金额改为全额货款**：`biz_settlement.amount = order.amount`，佣金只记在 `commission` 字段做对账。支付渠道做了 provider 化（`app.pay-provider`）：`MOCK` 立即支付；`WECHAT`/`ALIPAY` 缺 `APP_WECHAT_MCH_ID`/`APP_WECHAT_APP_ID`/`APP_ALIPAY_APP_ID` 时直接 `40900 微信支付尚未开通…`，真实下单接口待商户号与证书接入后补。流水表 `biz_payment`（`pay_no` 唯一、`scene/status` 索引）同时承载服务费与退款。理由：文档明确「平台不托管资金、服务费卖方付」，货款线下当面结，平台只收服务费；把服务费拆成独立流水后，退款、对账、退服务费都能落到一行记录上，也不会再出现「从卖家货款里扣 5%」和文档打架的情况。
 
+26. **多校：学校字典入库，商品冗余 `school_id`，检索按校过滤**：`sys_school` 扩为「城市/区县/经纬度/批次/层次/标签」，另建 `sys_school_college`（院校）与 `sys_school_major`（专业）两张表，`common/SchoolCatalog.java` 退化为桂林航院的种子与兜底；`biz_listing` 新增 `school_id` + `idx_school_status(school_id,status)`，发布/编辑时 `ListingService.resolveSchoolId(sellerId, courseId)` 按「课程 → 卖家学校 → 1」推导；`/v1/courses`、`/v1/textbooks`、`/v1/listings`、`/v1/recommend` 均可传 `schoolId`，教材经 `sys_course_textbook` 取本校课程 id 再过滤。理由：教材/课程本身是全局共享主数据（同一本高数多校都用），但「这件商品属于哪个学校」决定检索边界，放在 `biz_listing` 上是一次查询就能走索引的写法；若每次 join `sys_course` 判学校，分页列表会退化成慢查询。
+27. **距离在 Java 内存算，不在 SQL 里算**：`SchoolService.list(lat, lng)` 一次取全校（目前 3 所，设计上几十所）再用 Haversine（`EARTH_RADIUS_KM=6371.0088`）算 `distanceKm` 并排序，保留 1 位小数，无坐标的排最后；前端默认定位深圳宝安（`22.555,113.883`），可关闭定位。理由：H2 与 MySQL 都没有统一的大地距离函数，SQL 里写 `ACOS/SIN` 公式两边方言不一致，而学校数量是「几十」级别，内存算最简单也最准；真要上千所再改成「先按城市粗筛」。
+28. **教务端按学校数据域授权，审核逻辑复用平台那套**：`AcademicService` 不另写状态机，`reviewVerify` 先校验目标用户 `school_id` 属于本校，再委托 `AdminService.verifyStudent`，同时把最新 `sys_verify_record` 置 `PASS/REJECT`（否则列表按状态筛选永远显示 PENDING）。平台管理员保留原 `/v1/admin/users/{id}/verify` 兜底。理由：认证审核只有一套规则，教务只是「谁有权审哪些人」的差异；权限收在 `schoolIdOf` 一处，避免每个接口各写一遍越权判断。
+29. **教材批量导入用 CSV/TSV，按 ISBN 与课程号幂等**：`POST /v1/academic/textbooks/import` 收 `{csv}` 文本，列 `isbn,title,author,publisher,edition,price,courseCode`，逗号或制表符分隔、首行表头可省；ISBN 先做 EAN-13 校验位，已存在则跳过创建、只做课程绑定，课程号必须是本校课程（否则记入 `failed` 并继续后面的行），返回 `{created,bound,skipped,failed,total}`。理由：Excel 解析要引入 POI 或让前端读二进制，而 CSV 在浏览器里 `readAsText` 就能拿到；按 ISBN 幂等保证同一个文件重复导入不会造重复教材，失败行带原始文本方便教务改一行重传。
+
 ## 8. 踩坑清单（都是实际踩过的，别再踩）
 
 | 现象 | 原因 / 修法 |
@@ -181,18 +186,20 @@ powershell -NoProfile -ExecutionPolicy Bypass -File tools\gen-demo-media.ps1
 
 ## 9. 当前状态（详见 docs/09）
 
-- **当前版本：v1.2 商业化 P0**（2026-12-05；v1.1 同日早先冻结、v1.0 冻结于 2026-12-04，版本标记见 `VERSION.md`）：11 个功能模块全部落地，主链路与纠纷链路自动化断言全绿（单测 66/66、flows 126/126、smoke 17/17、e2e 24/24），线上 `https://114-55-1-139.sslip.io` 已用真实账号跑通买卖、商户、运营、后台四条链路。**2026-12-05 作者确认开启商业化开发**，按需求文档 V1.2 演进：P0（服务费卖方阶梯付 / 支付流水 / 订单确认流）已完成上线，**下一步 P1 = 多校与教务端**，之后 P2（商户会员、两级分销、提现）、P3（OSS、AI 审查与推荐）。阶段台账、P0 明细、已知偏差与待决策项**只维护在 `docs/09-项目状态与交接.md` 第 11 节**。问卷回收不纳入本版（作者 2026-12-04 确认）。
-- **已交付**：后端 40 表 / 152 个 Java 文件 / 144 个路由映射（去重 137 个端点）、web 35 个视图、admin 页面、`docs/01–13`、Word 版、部署脚本与 ECS 手册、Spug 真实短信、阿里云二要素实名、ISBN 双通道、一键环境配置与 IDEA `.run` 配置。
-- **学校字典**：`server/src/main/java/com/textbook/loop/common/SchoolCatalog.java` 内置桂林航天工业学院 11 个二级学院 / 41 个本科专业；年级按入学年份（`2023级`），可选区间 = 当年及往前 `yearSpan-1` 年（本科四年制 4 个年份、专科三年制 3 个，`app.school-level=UNDERGRADUATE|JUNIOR` 切换），`AuthService.updateProfile` 归一化并校验，越界 `40000`；资料页已去掉「宿舍」。
-- **验证基线**：`tools/smoke.ps1` 17/17、`tools/e2e-trade.ps1` 24/24（mock 实例，8088 切真实实名后商户补实名会失败）、`tools/flows.mjs` **126/126**（14 段全链路）、`.\mvnw.cmd -B test` **66/66**（OrderFlowTest 13 + ListingFlowTest 12 + SchoolCatalogTest 6 + VerifyFlowTest 7 + IsbnServiceTest 12 + OperatorFlowTest 6 + MerchantBatchTest 8 + MerchantGateTest 2）；后端编译与两端 `pnpm build` 均通过。
+- **当前版本：v1.3 多校与教务端（P1）**（2026-12-05；v1.2 商业化 P0 同日早先冻结，版本标记见 `VERSION.md`）：11 个功能模块全部落地，主链路与纠纷链路自动化断言全绿（单测 66/66、flows 138/138、smoke 17/17、e2e 24/24），线上 `https://114-55-1-139.sslip.io` 已用真实账号跑通买卖、商户、运营、后台四条链路。商业化路线：**P0（服务费卖方阶梯付 / 支付流水 / 订单确认流）与 P1（多校与教务端）已完成**，下一步 P2（商户会员、两级分销、提现），之后 P3（OSS、AI 审查与推荐）。阶段台账、明细、已知偏差与待决策项**只维护在 `docs/09-项目状态与交接.md` 第 11 节**。问卷回收不纳入本版（作者 2026-12-04 确认）。
+- **已交付**：后端 42 表 / 161 个 Java 文件 / 157 个路由映射、web 35 个视图、admin 17 个视图、`docs/01–13`、Word 版、部署脚本与 ECS 手册、Spug 真实短信、阿里云二要素实名、ISBN 双通道、一键环境配置与 IDEA `.run` 配置。
+- **学校字典**：v1.3 起以数据库为准（`sys_school` + `sys_school_college` + `sys_school_major`），种子 3 所（桂林航天工业学院 11 学院、桂林电子科技大学、深圳大学）；`server/src/main/java/com/textbook/loop/service/SchoolService.java` 提供按距离排序（Haversine 在 Java 内存算）、详情、院校专业、年级选项；`common/SchoolCatalog.java` 退化为桂林航院的种子与兜底。学校归属：商品 `biz_listing.school_id` 由课程或卖家推导，课程/教材/商品检索均可按 `schoolId` 过滤；资料页可选学校，学院/专业必须命中本校字典。
+- **教务端**：`ACADEMIC` 是 `sys_user_role` 附加身份（主身份可仍是 `ACADEMIC`），绑定 `sys_user.school_id` 后只能看本校数据；`server/src/main/java/com/textbook/loop/controller/AcademicController.java` 提供概览、学生认证审核（复用 `AdminService.verifyStudent`，按本校过滤）、院系专业维护、教材 CSV 导入、本校成交明细；管理后台 `admin/src/views/academic/` 5 页按角色显示菜单。种子教务 `13800000007 / 123456`（桂林航天工业学院）。
+- **验证基线**：`tools/smoke.ps1` 17/17、`tools/e2e-trade.ps1` 24/24（mock 实例，8088 切真实实名后商户补实名会失败）、`tools/flows.mjs` **138/138**（14 段全链路，第 14 段多校与教务端）、`.\mvnw.cmd -B test` **66/66**（OrderFlowTest 13 + ListingFlowTest 12 + SchoolCatalogTest 6 + VerifyFlowTest 7 + IsbnServiceTest 12 + OperatorFlowTest 6 + MerchantBatchTest 8 + MerchantGateTest 2，沙箱内需加 `"-DargLine=-Djdk.attach.allowAttachSelf=true"`）；`check-clicks` 63 个 `.vue` / 274 元素 / 0 问题；后端编译与两端 `pnpm build` 均通过。
 - **未做（本版不纳入）**：问卷回收与统计（作者 2026-12-04 决定先不管，论文写"后续工作"）、图片上 OSS、小程序口径收口、微信支付（按 m04487 搁置）。**线上已可访问**：`https://114-55-1-139.sslip.io`（HTTP 301 到 HTTPS，证书到期 2027-02-28，续期 `bash /opt/renew-cert.sh`）、后台 `http://114.55.1.139:8080`；安全组已放行 22/80/443/8080/8088；ECS 弹性公网 IP `114.55.1.139` 固定，`tools/update-server.ps1` 默认先试这个地址。系统测试章节（`docs/12`，53 条用例）、并发压测（`tools/perf`，实测 TPS 1057–1159、20 并发抢单成功 1 单）、四张论文图（`docs/13` + `docs/img`）、图片落盘（`FileController`）、admin 关 mock 均已完成（2026-11-28）。
 
 ## 10. 角色与身份口径（2026-11-28 作者确认，改之前先看）
 
-- **只有一个"用户"实体**（`sys_user`），身份分两层：**主身份** `sys_user.role`（`STUDENT / LEADER / MERCHANT / OPERATOR / ADMIN`）+ **附加身份** `sys_user_role`（多对一，一用户可叠加多个）。JWT 里 `role` 是主身份、`roles` 是完整身份串（如 `MERCHANT,OPERATOR`）。
+- **只有一个"用户"实体**（`sys_user`），身份分两层：**主身份** `sys_user.role`（`STUDENT / LEADER / MERCHANT / OPERATOR / ADMIN / ACADEMIC`）+ **附加身份** `sys_user_role`（多对一，一用户可叠加多个）。JWT 里 `role` 是主身份、`roles` 是完整身份串（如 `MERCHANT,OPERATOR`）。
   - **学生 / 商户**：**两类账号，登录页切换**（「学生登录」/「商户登录」），登录方式相同（手机号验证码或账号密码）；**注册统一走「验证码登录自动建号」**，独立注册页与密码注册已下架（2026-12-03）。商户**不再由进阶码产生**——在商户入口首次短信登录自动建号（`role=MERCHANT`），填店铺资料 → 运营审核通过（`biz_merchant.status=APPROVED`）后开店。学生账号提交入驻会被 `40300` 拒绝；商户账号从学生入口登录会被 `40900` 拒绝，反之亦然。
   - **运营**：**唯一靠进阶码**的身份。学生账号或商户账号都能在「我的 → 进阶运营」兑换运营码（`OPER2026` / `OPER8888` 或管理员生成的码），成功后写入 `sys_user_role`，**主身份不变**——商户进阶后店铺与商户工作台全部保留，只多一个运营身份与运营入口。
   - **团长**：普通用户可添加的身份，由**运营或平台按需赋予**。当前实现里团长=发起接龙的人（`biz_group_buy.leader_id`），`sys_user.role='LEADER'` 只是标识，还没有"运营赋权"接口（要做属于新功能，先问）。
+  - **教务（ACADEMIC）**：v1.3 新增，作为 `sys_user_role` 附加身份（种子教务主身份也是 `ACADEMIC`），靠 `sys_user.school_id` 绑定学校；`UserContext.requireAcademic()` 放行 `ACADEMIC` 与 `ADMIN`（管理员可跨校排查），教务只能看/审本校数据（`AcademicService.schoolIdOf` 校验，跨校 `40300 只能审核本校学生的认证`）。教务审核仍调用 `AdminService.verifyStudent`，平台保留兜底入口。
 - **商户没有学生身份**：商户账号（主身份 `MERCHANT` 或已挂店铺 `merchant_id > 0`）不参与学生认证——`IdentityService` 对商户只要求实名：`verifyStudent` 直接 `40900 商户账号不需要学生认证`，`requireTradePermission` 跳过 `student_verified` 校验，实名通过即把 `verify_state` 置 `VERIFIED`，`status()` 增 `merchant` 标记且 `canTrade = idVerified`。前端 `store.isMerchant`、我的页菜单（商户显示「实名认证」）、`/verify-center`（隐藏学生认证卡片与步骤）、`/verify`（商户进入自动回实名页）同步（2026-12-04 改）。
 - **权限按能力判定，不按角色硬切**：交易看实名 + 学生认证（`sys_verify_record`）与信用分；商户模块看 `merchantId`（入驻审核通过才有）；运营端看 `UserContext.requireOperator()`（等价于 `hasRole("OPERATOR")`，读 `sys_user_role`）。**不要写"必须是 STUDENT 才能买/卖"这类判断**，也不要为一个用户建多套账号。
 - `sys_user.role` 只是"最主要那重身份"的标签，不代表能力全集；判断"能不能"一律用 `LoginUser.hasRole(...)` / `UserRoleService.has(...)`。
@@ -206,16 +213,16 @@ powershell -NoProfile -ExecutionPolicy Bypass -File tools\gen-demo-media.ps1
 ## 11. 协作规则（给 AI）
 
 - **先推送，再写代码**（硬规则，2026-11-28 起）：每次动手前先 `git status` 与 `git log --oneline origin/main..HEAD`；有未提交改动先提交，有未推送提交先 `git push`，**本地干净了才开始写**。收尾必须"提交 + 推送"成对完成，不留本地领先远端的提交。
-- **严格以任务书为边界**：开发范围以 `docs/11-任务书与选题表对照验证.md` 里那份任务书为准——**11 个功能模块 / 5 类角色（学生·团长·商户·运营·管理员）/ 任务书 37 张表（实现含 `sys_user_role` 与 `biz_promotion_reward` 共 39 张）**。任务书之外的新模块（支付渠道、社交动态、优惠券、竞价推广位、积分商城之类）**先问再决定**，不许"顺手加功能"。
+- **严格以任务书为边界**：开发范围以 `docs/11-任务书与选题表对照验证.md` 里那份任务书为准——**11 个功能模块 / 5 类角色（学生·团长·商户·运营·管理员）/ 任务书 37 张表（实现含 `sys_user_role`、`biz_promotion_reward`、`biz_payment`、`sys_school_college`、`sys_school_major` 共 42 张）**。任务书之外的新模块（支付渠道、社交动态、优惠券、竞价推广位、积分商城之类）**先问再决定**，不许"顺手加功能"。
 - **先读后写**：动任何接口前先看对应 `controller` + `service`，别按记忆猜字段名（实体是生成物，以 `db/schema.sql` 为准）。
 - **改表流程**：`db/schema.sql` → `node tools/gen-entities.js` → `node tools/gen-h2-schema.js` → 删本地 `data/` → 重启。
 - **验证要求**：改后端必须 `.\mvnw.cmd -q -DskipTests compile` 通过；改接口必须跑 `smoke.ps1` / `e2e-trade.ps1`；改前端必须 `pnpm build` 通过；**动了 Service 层交易/商品/认证/ISBN/运营状态机，再加跑 `.\mvnw.cmd -B test`（当前 66 条：`OrderFlowTest` 13 + `ListingFlowTest` 12 + `SchoolCatalogTest` 6 + `VerifyFlowTest` 7 + `IsbnServiceTest` 12 + `OperatorFlowTest` 6 + `MerchantBatchTest` 8 + `MerchantGateTest` 2，H2 内存库不碰 `data/`，约 40 秒）**。**不许说"应该能跑"**。
-  - **全链路回归**：改动横跨多个模块（订单 + 认证 + 商户 + 后台）时，起一个 mock 实例再跑 `node tools\flows.mjs --base=http://127.0.0.1:8090`（126 条断言）。不能直接打 8088：本机 gitignored 的 `application-market-local.yml` 会把实名切成阿里云、ISBN 切成云市场，新账号实名必失败。启动命令（独立库 `data_flow/`、独立端口 8090、三个 provider 全 mock）写在 `docs/09` §5，跑完删 `data_flow/`。
+  - **全链路回归**：改动横跨多个模块（订单 + 认证 + 商户 + 后台）时，起一个 mock 实例再跑 `node tools\flows.mjs --base=http://127.0.0.1:8090`（138 条断言）。不能直接打 8088：本机 gitignored 的 `application-market-local.yml` 会把实名切成阿里云、ISBN 切成云市场，新账号实名必失败。启动命令（独立库 `data_flow/`、独立端口 8090、三个 provider 全 mock）写在 `docs/09` §5，跑完删 `data_flow/`。**8090 必须用 JDK17 全路径启动**（`C:\Users\86180\.jdks\corretto-17.0.20.1\bin\java.exe`），PATH 上的 `java` 是 1.8，会报 `UnsupportedClassVersionError ... class file version 61.0`。
 - **前端每个可点元素都必须有响应**（硬规则，2026-11-28 起）：开发过程中，页面上**每一个按钮、超链接、可点卡片/图标/单元格**都必须绑定点击行为并真的产生结果（跳页、弹层/抽屉、发起请求、Toast/确认框），**禁止留"占位按钮"或点了没反应的死链接**。
   - 新增交互三选一：①跳路由（`router.push`，目标路径必须在 `web/src/router/index.js` / `admin/src/router/index.js` 里存在）②弹层（`showDialog` / `van-popup` / `el-dialog`，必须能关闭）③调接口（成功与失败都要有反馈：Toast / `ElMessage` / 空态）。
   - 只做展示的元素**不要**写成按钮外观（用 `<span>`/`<div class="tag">`），避免用户误以为可点。
-  - 提交前端改动前必须跑 `node tools/check-clicks.mjs`，**必须以"0 个问题"通过**；它静态扫描 `web/src`、`admin/src` 下所有 `.vue`，报告三类问题：A 按钮/链接没有任何点击绑定、B `@click` 调用了未定义的函数、C `router.push` 指向不存在的路由（当前基线：58 个 `.vue` / 249 个可点元素 / 0 问题）。
-  - 改了页面结构或路由后，还要跑一次实机检查（后端 8088 + 前端 dev server 在跑）：`node tools/check-clicks.mjs --live`（默认查 web 5174）与 `node tools/check-clicks.mjs --live --app=admin --url=http://localhost:5173`。它会用无头 Edge 逐条打开路由表里的路径，报告**白屏 / 控制台异常 / 已登录却被踢回登录页**；当前基线：web 28 条、admin 13 条全部正常；权限页（如用学生账号打开 `/operator`）会被识别为"无权限（当前账号跳过）"，不算异常。
+  - 提交前端改动前必须跑 `node tools/check-clicks.mjs`，**必须以"0 个问题"通过**；它静态扫描 `web/src`、`admin/src` 下所有 `.vue`，报告三类问题：A 按钮/链接没有任何点击绑定、B `@click` 调用了未定义的函数、C `router.push` 指向不存在的路由（当前基线：63 个 `.vue` / 274 个可点元素 / 0 问题）。
+  - 改了页面结构或路由后，还要跑一次实机检查（后端 8088 + 前端 dev server 在跑）：`node tools/check-clicks.mjs --live`（默认查 web 5174）与 `node tools/check-clicks.mjs --live --app=admin --url=http://localhost:5173`。它会用无头 Edge 逐条打开路由表里的路径，报告**白屏 / 控制台异常 / 已登录却被踢回登录页**；当前基线：web 28 条、admin 18 条全部正常；权限页（如用学生账号打开 `/operator`）会被识别为"无权限（当前账号跳过）"，不算异常；`/register` 是历史兼容重定向，按 skipped 处理。
   - 关键流程（登录、下单、支付、核销、退款、商户上下架、运营兑换）的按钮，除静态检查外还要用无头 Edge 真的点一遍并读 DOM 结果：点完必须读一个可核对的结果（`.van-toast` 文案 / `location.hash` / 列表条数 / 状态标签），不能只看"页面能打开"。登录和页面地址可用 `--account` / `--password` / `--url` 指定。2026-11-28 实测通过：订单页「售后」筛选（5→4 张卡）、我的发布「下架」确认弹窗 + Toast「已下架」、商户工作台指标格跳 `/merchant/orders`、查看店铺主页跳 `/shop/1`、商户底部导航 5 个 tab 跳结算页，全程 0 控制台异常。
   - 大改版或多页同时改动时，用 `node tools/check-clicks.mjs --clicks` 逐按钮真点（`Input.dispatchMouseEvent` 走真实坐标，能抓到「被装饰层/固定栏压住」这类只有手机上暴露的问题）：`--url= --api= --account= --password= --logintype= --limit= --routes=`，破坏性文案自动跳过，文件选择器算响应，loading 蒙层会等消失，被守卫踢回登录页的路由标记跳过。**2026-11-30 基线**：线上 web 118 次点击 / 0 个没反应、商户账号 69 / 0、后台 27 / 0；本地演示数据 139 / 0。`--clicks` 不通过时必须逐条复验再判定，误报常见于「只改 active class」「打开系统文件选择器」这两类。
 - **提交**：一个主题一次提交，中文说明写清"做了什么/为什么"；`git add` 具体路径，别 `git add -A` 扫进 `.vite`、`dist`、`data`。

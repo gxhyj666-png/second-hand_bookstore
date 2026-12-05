@@ -1,5 +1,6 @@
 package com.textbook.loop.bootstrap;
 
+import com.textbook.loop.common.SchoolCatalog;
 import org.slf4j.Logger;
 import org.slf4j.LoggerFactory;
 import org.springframework.boot.CommandLineRunner;
@@ -46,8 +47,8 @@ public class DataInitializer implements CommandLineRunner {
             return;
         }
         long schoolId = 1L;
-        jdbc.update("insert into sys_school (name, city, province, student_num) values (?,?,?,?)",
-                "桂林航天工业学院", "桂林", "广西", 16000);
+        seedSchools();
+        seedSchoolDirectory();
 
         long adminId = user("管理员", "13800000001", "ADMIN", "教务处", "计算机科学与工程学院", "软件工程", "2023",
                 "行政楼 203", 100, "VERIFIED", "admin123");
@@ -60,6 +61,9 @@ public class DataInitializer implements CommandLineRunner {
                 "梅园 3 栋 301", 100, "VERIFIED", "123456");
         long operatorId = user("赵运营", "13800000006", "OPERATOR", "", "计算机科学与工程学院", "", "", "校外", 100, "VERIFIED", "123456");
         jdbc.update("update sys_user set promo_code=? where id=?", "YUN001", operatorId);
+        // 教务账号：主身份 ACADEMIC + 附加身份，school_id=1 只能管本校（P1 多校隔离的前提）
+        long academicId = user("钱教务", "13800000007", "ACADEMIC", "", "教务处", "", "", "行政楼 305", 100, "VERIFIED", "123456");
+        jdbc.update("insert into sys_user_role (user_id, role, source) values (?,?,?)", academicId, "ACADEMIC", "SEED");
         jdbc.update("insert into biz_promotion (promoter_id, invitee_id, promo_code, source) values (?,?,?,?)",
                 operatorId, buyerId, "YUN001", "CODE");
         // 进阶码只能升级为运营（商户身份改为「商户登录 + 入驻审核」获得，不再有商户进阶码）
@@ -134,6 +138,28 @@ public class DataInitializer implements CommandLineRunner {
                 new BigDecimal("99.60"), "LIKE_NEW", "上下册整套出售，不单卖；内页干净无笔记，两册一起打包。",
                 "梅园 5 栋", 1, true, 2);
 
+        // 多校演示：桂电、深大各有课程与在售商品，切换学校后列表不会空
+        long gdComm = course(2L, "TE201", "通信原理（第 7 版）", "信息与通信学院", "通信工程", "2026-2027-1",
+                "黄振国", new BigDecimal("4.0"));
+        long gdCircuit = course(2L, "EE101", "电路分析基础", "信息与通信学院", "电子信息工程", "2026-2027-1",
+                "梁文", new BigDecimal("3.5"));
+        long szDs = course(3L, "CS301", "数据结构与算法分析", "计算机与软件学院", "软件工程", "2026-2027-1",
+                "陈嘉", new BigDecimal("4.0"));
+        long szEcon = course(3L, "EC101", "微观经济学", "经济学院", "金融学", "2026-2027-1", "罗敏",
+                new BigDecimal("3.0"));
+        bind(gdComm, netBook, "REQUIRED", "黄振国");
+        bind(gdCircuit, mathBook, "REQUIRED", "梁文");
+        bind(szDs, dsBook, "REQUIRED", "陈嘉");
+        bind(szEcon, probBook, "REQUIRED", "罗敏");
+        listing(leaderId, netBook, gdComm, "通信原理（第 7 版）樊昌信 8成新 划重点", new BigDecimal("26.00"),
+                new BigDecimal("59.00"), "GOOD", "重点章节有横线，思考题做过一半，其他干净。", "桂电·公寓 12 栋", 4);
+        listing(sellerId, mathBook, gdCircuit, "电路分析基础 第五版 带习题册", new BigDecimal("17.00"),
+                new BigDecimal("42.00"), "LIKE_NEW", "习题册几乎全新，主教材有少量笔记。", "桂电·公寓 7 栋", 6);
+        listing(buyerId, dsBook, szDs, "数据结构与算法分析 C 语言描述 9成新", new BigDecimal("29.00"),
+                new BigDecimal("69.00"), "LIKE_NEW", "算法章节通读一遍，无划线，附带打印讲义。", "深大·斋区 3 栋", 3);
+        listing(leaderId, probBook, szEcon, "微观经济学 第七版 高鸿业 有笔记", new BigDecimal("21.00"),
+                new BigDecimal("45.00"), "GOOD", "前六章有听课笔记，适合期末复习直接背。", "深大·斋区 5 栋", 5);
+
         jdbc.update("insert into biz_group_buy (course_id, textbook_id, leader_id, title, target_count, unit_price, "
                         + "invite_code, current_count, deadline, status, commission_rate) values (?,?,?,?,?,?,?,?,?,?,?)",
                 mathCourse, mathBook, leaderId, "高数 A（上）第七版 教材接龙", 40, new BigDecimal("20.00"),
@@ -161,6 +187,70 @@ public class DataInitializer implements CommandLineRunner {
         jdbc.update("update biz_listing set merchant_id=? where seller_id=?", 1L, 3L);
 
         log.info("示例数据初始化完成：admin/13800000001 admin123；其余账号密码 123456；团长陈班长 13800000005，接龙码 JY2026");
+    }
+
+    /**
+     * 学校种子（幂等）：多校演示至少 3 所，经纬度用 GCJ-02，与前端定位同一坐标系；
+     * 距离排序由 SchoolService 在内存里算 Haversine，不依赖 MySQL 空间函数。
+     */
+    private void seedSchools() {
+        insertSchoolIfAbsent("桂林航天工业学院", "桂林", "七星区", "广西", 110.329769, 25.286951,
+                "本科二批", "UNDERGRADUATE", "", 16000);
+        insertSchoolIfAbsent("桂林电子科技大学", "桂林", "七星区", "广西", 110.356512, 25.288073,
+                "本科一批", "UNDERGRADUATE", "", 41000);
+        insertSchoolIfAbsent("深圳大学", "深圳", "南山区", "广东", 113.935917, 22.533337,
+                "本科批", "UNDERGRADUATE", "双一流", 43000);
+    }
+
+    private void insertSchoolIfAbsent(String name, String city, String district, String province,
+                                      double lng, double lat, String batch, String level, String tags,
+                                      int studentNum) {
+        Long count = jdbc.queryForObject("select count(*) from sys_school where name=?", Long.class, name);
+        if (count != null && count > 0) {
+            return;
+        }
+        jdbc.update("insert into sys_school (name, city, district, province, longitude, latitude, batch, level, "
+                        + "tags, student_num, status) values (?,?,?,?,?,?,?,?,?,?,?)",
+                name, city, district, province, new BigDecimal(lng), new BigDecimal(lat), batch, level, tags,
+                studentNum, "ENABLED");
+    }
+
+    /** 院系专业种子（幂等）：桂林航天工业学院用 SchoolCatalog 的 11 院 41 专业，另两校只给演示用的子集。 */
+    private void seedSchoolDirectory() {
+        seedColleges(schoolId("桂林航天工业学院"), SchoolCatalog.COLLEGES);
+        seedColleges(schoolId("桂林电子科技大学"), List.of(
+                new SchoolCatalog.College("计算机与信息安全学院", List.of("计算机科学与技术", "软件工程", "信息安全")),
+                new SchoolCatalog.College("信息与通信学院", List.of("通信工程", "电子信息工程")),
+                new SchoolCatalog.College("商学院", List.of("会计学", "市场营销"))));
+        seedColleges(schoolId("深圳大学"), List.of(
+                new SchoolCatalog.College("计算机与软件学院", List.of("软件工程", "计算机科学与技术")),
+                new SchoolCatalog.College("经济学院", List.of("金融学", "国际经济与贸易")),
+                new SchoolCatalog.College("管理学院", List.of("工商管理", "市场营销"))));
+    }
+
+    private long schoolId(String name) {
+        return jdbc.queryForObject("select id from sys_school where name=?", Long.class, name);
+    }
+
+    private void seedColleges(long schoolId, List<SchoolCatalog.College> colleges) {
+        Long count = jdbc.queryForObject("select count(*) from sys_school_college where school_id=?", Long.class,
+                schoolId);
+        if (count != null && count > 0) {
+            return;
+        }
+        int sortNo = 0;
+        for (SchoolCatalog.College college : colleges) {
+            jdbc.update("insert into sys_school_college (school_id, name, sort_no) values (?,?,?)",
+                    schoolId, college.name(), sortNo++);
+            long collegeId = jdbc.queryForObject(
+                    "select id from sys_school_college where school_id=? and name=? order by id desc limit 1",
+                    Long.class, schoolId, college.name());
+            int majorSort = 0;
+            for (String major : college.majors()) {
+                jdbc.update("insert into sys_school_major (school_id, college_id, name, sort_no) values (?,?,?,?)",
+                        schoolId, collegeId, major, majorSort++);
+            }
+        }
     }
 
     /**
@@ -199,8 +289,18 @@ public class DataInitializer implements CommandLineRunner {
             courses += jdbc.update("update sys_course set college='外语外贸学院' where college='外国语学院'");
             courses += jdbc.update("update sys_course set college='管理学院' where college='商学院'");
             courses += jdbc.update("update sys_course set college='理学院' where college='数学学院'");
-            if (school > 0 || users > 0 || courses > 0) {
-                log.info("学校字典迁移：学校 {} 处，用户学院/年级 {} 处，课程 {} 处", school, users, courses);
+            // P1 多校：补经纬度/区县/批次等新列，补齐另两所学校与院系字典，回填商品 school_id
+            int multi = jdbc.update("update sys_school set district='七星区', longitude=110.329769, "
+                    + "latitude=25.286951, batch='本科二批', level='UNDERGRADUATE' "
+                    + "where id=1 and (latitude=0 or latitude is null or district='')");
+            seedSchools();
+            seedSchoolDirectory();
+            int listings = jdbc.update("update biz_listing set school_id = coalesce("
+                    + "(select c.school_id from sys_course c where c.id = biz_listing.course_id), 1) "
+                    + "where school_id = 0");
+            if (school > 0 || users > 0 || courses > 0 || multi > 0 || listings > 0) {
+                log.info("学校字典迁移：学校 {} 处，用户学院/年级 {} 处，课程 {} 处，多校 {} 处，商品回填 {} 处",
+                        school, users, courses, multi, listings);
             }
         } catch (RuntimeException e) {
             log.warn("学校字典迁移跳过：{}", e.getMessage());
@@ -220,8 +320,14 @@ public class DataInitializer implements CommandLineRunner {
 
     private long course(String code, String name, String college, String major, String term, String teacher,
                         BigDecimal credit) {
+        return course(1L, code, name, college, major, term, teacher, credit);
+    }
+
+    /** 多校种子：课程挂在指定学校下，前端切换学校后课程/教材/商品才有内容 */
+    private long course(long schoolId, String code, String name, String college, String major, String term,
+                        String teacher, BigDecimal credit) {
         jdbc.update("insert into sys_course (school_id, code, name, college, major, term, teacher, credit, status) "
-                + "values (?,?,?,?,?,?,?,?,?)", 1L, code, name, college, major, term, teacher, credit, "ENABLED");
+                + "values (?,?,?,?,?,?,?,?,?)", schoolId, code, name, college, major, term, teacher, credit, "ENABLED");
         return jdbc.queryForObject("select id from sys_course where code = ?", Long.class, code);
     }
 
@@ -259,12 +365,16 @@ public class DataInitializer implements CommandLineRunner {
                          boolean isSet, int volumeCount) {
         int seq = ++listingSeq;
         String[] images = demoImages(seq);
-        jdbc.update("insert into biz_listing (seller_id, textbook_id, course_id, title, price, original_price, "
-                        + "condition_level, description, cover_url, image_count, is_set, volume_count, dorm, "
-                        + "status, view_count, favorite_count, published_at) "
-                        + "values (?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?)",
-                sellerId, textbookId, courseId, title, price, original, condition, desc, images[0],
-                images.length, isSet ? 1 : 0, isSet ? Math.max(2, Math.min(volumeCount, 50)) : 1, dorm,
+        Long schoolId = courseId > 0
+                ? jdbc.queryForObject("select school_id from sys_course where id=?", Long.class, courseId)
+                : 1L;
+        jdbc.update("insert into biz_listing (seller_id, school_id, textbook_id, course_id, title, price, "
+                        + "original_price, condition_level, description, cover_url, image_count, is_set, "
+                        + "volume_count, dorm, status, view_count, favorite_count, published_at) "
+                        + "values (?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?)",
+                sellerId, schoolId == null ? 1L : schoolId, textbookId, courseId, title, price, original, condition,
+                desc, images[0], images.length, isSet ? 1 : 0,
+                isSet ? Math.max(2, Math.min(volumeCount, 50)) : 1, dorm,
                 "ON_SALE", 12, 2, LocalDateTime.now().minusDays(daysAgo));
         Long listingId = jdbc.queryForObject("select max(id) from biz_listing", Long.class);
         for (int i = 0; i < images.length; i++) {

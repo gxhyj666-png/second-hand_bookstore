@@ -11,6 +11,12 @@
         </div>
 
         <h1 class="greet">{{ greeting }}，{{ store.isLogin ? store.nickname : '同学' }}</h1>
+        <button class="school-chip" type="button" @click="openSchools">
+          <van-icon name="location-o" size="14" />
+          <span class="school-name">{{ school.name || '选择学校' }}</span>
+          <em v-if="school.loc?.label">{{ school.loc.label }}</em>
+          <van-icon name="arrow-down" size="12" />
+        </button>
         <p class="sub">
           <template v-if="store.isLogin">
             <span class="credit-pill">信用分 <strong>{{ store.creditScore }}</strong></span>
@@ -103,14 +109,54 @@
         </div>
       </div>
     </van-pull-refresh>
+
+    <!-- 多校：切换当前浏览的学校（列表接口按学校过滤） -->
+    <van-popup v-model:show="showSchools" position="bottom" round>
+      <div class="school-popup">
+        <div class="between popup-head">
+          <strong>选择学校</strong>
+          <div class="popup-actions">
+            <button type="button" class="link-btn" :disabled="school.locating" @click="useMyLocation">
+              {{ school.locating ? '定位中…' : '使用我的定位' }}
+            </button>
+            <button type="button" class="link-btn" @click="showSchools = false">关闭</button>
+          </div>
+        </div>
+        <p class="muted popup-tip">
+          {{ school.loc?.label === '当前位置' ? '已按你的位置排序' : `当前按「${school.loc?.label || '默认位置'}」计算距离` }}
+        </p>
+        <div class="school-list">
+          <button
+            v-for="s in school.list"
+            :key="s.id"
+            type="button"
+            class="school-item"
+            :class="{ active: s.id === school.id }"
+            @click="chooseSchool(s)"
+          >
+            <span class="school-main">
+              <strong>{{ s.name }}</strong>
+              <small class="muted">{{ [s.city, s.district].filter(Boolean).join(' · ') }}</small>
+            </span>
+            <span class="school-meta">
+              <em v-if="s.distanceKm != null">{{ s.distanceKm }} km</em>
+              <van-icon v-if="s.id === school.id" name="success" />
+            </span>
+          </button>
+          <p v-if="!school.list.length" class="muted popup-tip">附近暂时没有入驻学校</p>
+        </div>
+      </div>
+    </van-popup>
   </div>
 </template>
 
 <script setup>
 import { computed, onActivated, onMounted, ref } from 'vue'
 import { useRouter } from 'vue-router'
+import { showToast } from 'vant'
 import { catalogApi, groupBuyApi } from '@/api'
 import { useUserStore } from '@/store/user'
+import { useSchoolStore } from '@/store/school'
 import { money, shortDate } from '@/utils/format'
 import ListingCard from '@/components/ListingCard.vue'
 import EmptyState from '@/components/EmptyState.vue'
@@ -120,6 +166,31 @@ defineOptions({ name: 'HomeView' })
 
 const router = useRouter()
 const store = useUserStore()
+const school = useSchoolStore()
+const showSchools = ref(false)
+
+function openSchools() {
+  showSchools.value = true
+  if (!school.list.length) school.load()
+}
+
+function chooseSchool(s) {
+  if (s.id !== school.id) {
+    school.select(s)
+    showToast(`已切换到 ${s.name}`)
+    loadRecommend()
+  }
+  showSchools.value = false
+}
+
+async function useMyLocation() {
+  const ok = await school.locate()
+  if (!ok) {
+    showToast('定位失败，可手动选择学校')
+    return
+  }
+  showToast('已按当前位置排序')
+}
 
 const recommend = ref([])
 const groups = ref([])
@@ -219,7 +290,9 @@ async function onRefresh() {
 }
 
 let activatedOnce = false
-onMounted(() => {
+onMounted(async () => {
+  // 先确定当前学校，列表请求才能带上 schoolId
+  await school.load()
   loadAll()
   if (store.isLogin) store.refreshUnread()
 })
@@ -553,4 +626,101 @@ onActivated(() => {
     font-size: 22px;
   }
 }
-</style>
+
+.school-chip {
+  display: inline-flex;
+  align-items: center;
+  gap: 5px;
+  margin-top: 10px;
+  padding: 5px 12px;
+  border-radius: 999px;
+  border: 1px solid rgba(255, 255, 255, 0.32);
+  background: rgba(255, 255, 255, 0.14);
+  color: #fff;
+  font-size: 12px;
+  cursor: pointer;
+}
+.school-chip .school-name {
+  font-weight: 600;
+  max-width: 190px;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+.school-chip em {
+  font-style: normal;
+  color: rgba(255, 255, 255, 0.75);
+}
+.school-popup {
+  padding: 16px 16px calc(16px + env(safe-area-inset-bottom));
+  max-height: 74vh;
+  overflow-y: auto;
+}
+.popup-head strong {
+  font-size: 16px;
+}
+.popup-actions {
+  display: flex;
+  gap: 12px;
+}
+.link-btn {
+  border: 0;
+  background: none;
+  color: var(--brand);
+  font-size: 13px;
+  padding: 2px;
+  cursor: pointer;
+}
+.link-btn:disabled {
+  color: var(--muted);
+}
+.popup-tip {
+  margin: 6px 0 10px;
+  font-size: 12px;
+}
+.school-list {
+  display: flex;
+  flex-direction: column;
+  gap: 8px;
+}
+.school-item {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 10px;
+  width: 100%;
+  padding: 12px;
+  border-radius: 12px;
+  border: 1px solid var(--line);
+  background: #fff;
+  text-align: left;
+  cursor: pointer;
+}
+.school-item.active {
+  border-color: var(--brand);
+  background: var(--brand-weak);
+}
+.school-main {
+  display: flex;
+  flex-direction: column;
+  gap: 2px;
+  min-width: 0;
+}
+.school-main strong {
+  font-size: 14px;
+}
+.school-main small {
+  font-size: 12px;
+}
+.school-meta {
+  display: flex;
+  align-items: center;
+  gap: 6px;
+  color: var(--brand);
+  font-size: 12px;
+  flex: none;
+}
+.school-meta em {
+  font-style: normal;
+  color: var(--muted);
+}</style>

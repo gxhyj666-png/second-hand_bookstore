@@ -78,6 +78,8 @@ public class ListingService {
         List<String> photoUrls = cleanImages(images);
         BizListing l = new BizListing();
         l.setSellerId(sellerId);
+        // 所属学校：优先跟课程走（同一本教材在不同学校不同课），没选课程就落卖家所在学校
+        l.setSchoolId(resolveSchoolId(sellerId, courseId));
         l.setTextbookId(textbookId);
         l.setCourseId(courseId);
         l.setTitle(book.getTitle() + (book.getEdition() == null ? "" : " " + book.getEdition()));
@@ -118,15 +120,25 @@ public class ListingService {
         return search(currentUserId, textbookId, courseId, keyword, condition, sort, sellerId, null, null, page, size);
     }
 
-    /**
-     * 带价格区间的检索。校园二手教材成交价集中在 5–50 元，买家常按「10 元以下 / 20–30 元」粗筛；
-     * 必须在 SQL 里 ge/le 过滤，不能捞回整页再在内存里筛（否则分页和 total 都会算错）。
-     */
     public PageResult<BizListing> search(Long currentUserId, Long textbookId, Long courseId, String keyword,
                                          String condition, String sort, Long sellerId,
                                          BigDecimal minPrice, BigDecimal maxPrice, long page, long size) {
+        return search(currentUserId, textbookId, courseId, keyword, condition, sort, sellerId,
+                minPrice, maxPrice, null, page, size);
+    }
+
+    /**
+     * 带价格区间与校区过滤的检索。校园二手教材成交价集中在 5–50 元，买家常按「10 元以下 / 20–30 元」粗筛；
+     * 必须在 SQL 里 ge/le 过滤，不能捞回整页再在内存里筛（否则分页和 total 都会算错）。
+     * schoolId 为空表示不限定校区（老调用方与平台侧查询保持全量）。
+     */
+    public PageResult<BizListing> search(Long currentUserId, Long textbookId, Long courseId, String keyword,
+                                         String condition, String sort, Long sellerId,
+                                         BigDecimal minPrice, BigDecimal maxPrice, Long schoolId,
+                                         long page, long size) {
         LambdaQueryWrapper<BizListing> q = new LambdaQueryWrapper<BizListing>()
                 .eq(BizListing::getStatus, "ON_SALE")
+                .eq(schoolId != null && schoolId > 0, BizListing::getSchoolId, schoolId)
                 .eq(textbookId != null, BizListing::getTextbookId, textbookId)
                 .eq(courseId != null, BizListing::getCourseId, courseId)
                 .eq(condition != null && !condition.isBlank(), BizListing::getConditionLevel, condition)
@@ -217,8 +229,9 @@ public class ListingService {
             l.setOriginalPrice(book.getPrice());
         }
         if (full) {
-            // 整表单保存时课程允许被清空（选「不指定课程」）
+            // 整表单保存时课程允许被清空（选「不指定课程」），所属学校跟着课程重算
             l.setCourseId(courseId);
+            l.setSchoolId(resolveSchoolId(userId, courseId));
         }
         if (price != null) {
             if (price.compareTo(BigDecimal.ZERO) <= 0) {
@@ -321,6 +334,23 @@ public class ListingService {
         // 上架时间按本次上架算，否则「最新发布」排序会把刚上架的书压到列表底部
         l.setPublishedAt(LocalDateTime.now());
         listingMapper.updateById(l);
+    }
+
+    /** 商品归属学校：课程优先（课程自带 school_id），否则卖家资料里的学校，兜底 1（演示主校区）。 */
+    private Long resolveSchoolId(Long sellerId, Long courseId) {
+        if (courseId != null && courseId > 0) {
+            SysCourse course = courseMapper.selectById(courseId);
+            if (course != null && course.getSchoolId() != null && course.getSchoolId() > 0) {
+                return course.getSchoolId();
+            }
+        }
+        if (sellerId != null) {
+            SysUser seller = userMapper.selectById(sellerId);
+            if (seller != null && seller.getSchoolId() != null && seller.getSchoolId() > 0) {
+                return seller.getSchoolId();
+            }
+        }
+        return 1L;
     }
 
     private BizListing owned(Long userId, Long id) {

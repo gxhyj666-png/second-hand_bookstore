@@ -28,18 +28,20 @@ public class AuthService {
     private final SmsService smsService;
     private final NoticeService noticeService;
     private final UserRoleService roleService;
+    private final SchoolService schoolService;
     private final AppProps props;
     private final BCryptPasswordEncoder encoder = new BCryptPasswordEncoder();
 
     public AuthService(SysUserMapper userMapper, UserAuthMapper authMapper, JwtUtil jwtUtil,
                        SmsService smsService, NoticeService noticeService, UserRoleService roleService,
-                       AppProps props) {
+                       SchoolService schoolService, AppProps props) {
         this.userMapper = userMapper;
         this.authMapper = authMapper;
         this.jwtUtil = jwtUtil;
         this.smsService = smsService;
         this.noticeService = noticeService;
         this.roleService = roleService;
+        this.schoolService = schoolService;
         this.props = props;
     }
 
@@ -258,18 +260,30 @@ public class AuthService {
     }
 
     public SysUser updateProfile(Long userId, String nickname, String avatar, String college,
-                                 String major, String grade, String dorm) {
+                                 String major, String grade, String dorm, Long schoolId) {
         SysUser user = me(userId);
         if (nickname != null) user.setNickname(nickname);
         if (avatar != null) user.setAvatar(avatar);
+        if (schoolId != null && schoolId > 0 && !schoolId.equals(user.getSchoolId())) {
+            if (!schoolService.exists(schoolId)) {
+                throw BizException.badRequest("学校不存在");
+            }
+            user.setSchoolId(schoolId);
+        }
         if (college != null) user.setCollege(college.trim());
         if (major != null) user.setMajor(major.trim());
+        // 学院/专业必须落在本校字典里，否则教务端按学院统计与审核都会失准
+        if ((college != null || major != null || schoolId != null)
+                && !schoolService.hasMajor(user.getSchoolId(), user.getCollege(), user.getMajor())) {
+            throw BizException.badRequest("学院或专业不在本校字典内，请重新选择");
+        }
         if (grade != null) {
             String value = SchoolCatalog.normalizeGrade(grade);
-            int span = SchoolCatalog.yearSpan(props.getSchoolLevel());
+            String level = schoolService.levelOf(user.getSchoolId());
+            int span = SchoolCatalog.yearSpan(level);
             if (!SchoolCatalog.validGrade(value, span, SchoolCatalog.currentYear())) {
                 throw BizException.badRequest("年级不在可选范围内：本校为"
-                        + SchoolCatalog.levelLabel(props.getSchoolLevel()) + "，可选 "
+                        + SchoolCatalog.levelLabel(level) + "，可选 "
                         + SchoolCatalog.gradeHint(span, SchoolCatalog.currentYear()));
             }
             user.setGrade(value);

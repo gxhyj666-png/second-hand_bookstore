@@ -17,15 +17,51 @@ CREATE TABLE sys_school (
     id           BIGINT       NOT NULL AUTO_INCREMENT COMMENT '主键',
     name         VARCHAR(64)  NOT NULL COMMENT '学校名称',
     city         VARCHAR(32)  NOT NULL DEFAULT '' COMMENT '所在城市',
+    district     VARCHAR(32)  NOT NULL DEFAULT '' COMMENT '所在区县（多校距离排序展示用）',
     province     VARCHAR(32)  NOT NULL DEFAULT '' COMMENT '所在省份',
+    latitude     DECIMAL(10,7) NOT NULL DEFAULT 0 COMMENT '纬度（GCJ-02，与前端定位同一坐标系）',
+    longitude    DECIMAL(10,7) NOT NULL DEFAULT 0 COMMENT '经度（GCJ-02）',
+    batch        VARCHAR(16)  NOT NULL DEFAULT '' COMMENT '招生批次：本科一批/本科二批/专科批',
+    level        VARCHAR(16)  NOT NULL DEFAULT 'UNDERGRADUATE' COMMENT '办学层次 UNDERGRADUATE/JUNIOR',
+    tags         VARCHAR(64)  NOT NULL DEFAULT '' COMMENT '学校标签，逗号分隔 985/211/双一流',
     student_num  INT          NOT NULL DEFAULT 0 COMMENT '在校生规模（用于渗透率测算）',
     status       VARCHAR(16)  NOT NULL DEFAULT 'ENABLED' COMMENT 'ENABLED/DISABLED',
     created_at   DATETIME     NOT NULL DEFAULT CURRENT_TIMESTAMP,
     updated_at   DATETIME     NOT NULL DEFAULT CURRENT_TIMESTAMP ON UPDATE CURRENT_TIMESTAMP,
     deleted      TINYINT      NOT NULL DEFAULT 0,
     PRIMARY KEY (id),
-    KEY idx_city (city)
+    KEY idx_city (city),
+    KEY idx_status (status)
 ) ENGINE=InnoDB DEFAULT CHARSET=utf8mb4 COMMENT='学校';
+
+-- -----------------------------------------------------------------------------
+-- 1.1 学校院系字典（教务端维护；SchoolCatalog 只作为首次种子，运行时一律读库）
+-- -----------------------------------------------------------------------------
+CREATE TABLE sys_school_college (
+    id         BIGINT      NOT NULL AUTO_INCREMENT,
+    school_id  BIGINT      NOT NULL COMMENT '学校 ID',
+    name       VARCHAR(64) NOT NULL COMMENT '二级学院名称',
+    sort_no    INT         NOT NULL DEFAULT 0 COMMENT '排序号（越小越靠前）',
+    created_at DATETIME    NOT NULL DEFAULT CURRENT_TIMESTAMP,
+    updated_at DATETIME    NOT NULL DEFAULT CURRENT_TIMESTAMP ON UPDATE CURRENT_TIMESTAMP,
+    deleted    TINYINT     NOT NULL DEFAULT 0,
+    PRIMARY KEY (id),
+    KEY idx_school (school_id, sort_no)
+) ENGINE=InnoDB DEFAULT CHARSET=utf8mb4 COMMENT='学校二级学院';
+
+CREATE TABLE sys_school_major (
+    id         BIGINT      NOT NULL AUTO_INCREMENT,
+    school_id  BIGINT      NOT NULL COMMENT '学校 ID（冗余，便于按校一次取全）',
+    college_id BIGINT      NOT NULL COMMENT '所属二级学院 ID',
+    name       VARCHAR(64) NOT NULL COMMENT '专业名称',
+    sort_no    INT         NOT NULL DEFAULT 0 COMMENT '排序号',
+    created_at DATETIME    NOT NULL DEFAULT CURRENT_TIMESTAMP,
+    updated_at DATETIME    NOT NULL DEFAULT CURRENT_TIMESTAMP ON UPDATE CURRENT_TIMESTAMP,
+    deleted    TINYINT     NOT NULL DEFAULT 0,
+    PRIMARY KEY (id),
+    KEY idx_school (school_id, sort_no),
+    KEY idx_college (college_id, sort_no)
+) ENGINE=InnoDB DEFAULT CHARSET=utf8mb4 COMMENT='学校专业';
 
 -- -----------------------------------------------------------------------------
 -- 2. 用户（学生 / 团长 / 自提点店员 / 管理员 四角色共表）
@@ -161,6 +197,7 @@ CREATE TABLE biz_listing (
     id             BIGINT       NOT NULL AUTO_INCREMENT,
     seller_id      BIGINT       NOT NULL COMMENT '卖家',
     merchant_id    BIGINT       NOT NULL DEFAULT 0 COMMENT '所属商户 ID，0 表示个人卖家',
+    school_id      BIGINT       NOT NULL DEFAULT 0 COMMENT '所属学校 ID（由课程或卖家学校推导，多校隔离用）',
     textbook_id    BIGINT       NOT NULL COMMENT '教材 ID',
     course_id      BIGINT       NOT NULL DEFAULT 0 COMMENT '关联课程（用于同课匹配）',
     title          VARCHAR(160) NOT NULL COMMENT '展示标题（书名+版次）',
@@ -187,7 +224,8 @@ CREATE TABLE biz_listing (
     KEY idx_textbook_status (textbook_id, status),
     KEY idx_course_status (course_id, status),
     KEY idx_status_time (status, published_at),
-    KEY idx_merchant_status (merchant_id, status)
+    KEY idx_merchant_status (merchant_id, status),
+    KEY idx_school_status (school_id, status)
 ) ENGINE=InnoDB DEFAULT CHARSET=utf8mb4 COMMENT='二手书商品';
 
 -- -----------------------------------------------------------------------------

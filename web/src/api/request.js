@@ -13,10 +13,23 @@ const request = axios.create({
 
 const TOKEN_KEY = 'tl_token'
 const USER_KEY = 'tl_user'
+const SCHOOL_KEY = 'tl_school_id'
+
+// 这些列表接口统一按「当前浏览的学校」过滤；详情页/写入接口不受影响
+const SCHOOL_SCOPED = ['/v1/listings', '/v1/courses', '/v1/textbooks', '/v1/recommend']
 
 request.interceptors.request.use((config) => {
   const token = localStorage.getItem(TOKEN_KEY)
   if (token) config.headers.Authorization = `Bearer ${token}`
+  const method = (config.method || 'get').toLowerCase()
+  const path = (config.url || '').split('?')[0]
+  if (method === 'get' && SCHOOL_SCOPED.includes(path)) {
+    const schoolId = Number(localStorage.getItem(SCHOOL_KEY)) || 0
+    if (schoolId) {
+      config.params = { ...(config.params || {}) }
+      if (config.params.schoolId == null) config.params.schoolId = schoolId
+    }
+  }
   return config
 })
 

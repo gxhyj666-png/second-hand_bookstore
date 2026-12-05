@@ -37,9 +37,10 @@ public class CatalogController {
 
     @GetMapping("/courses")
     public ApiResponse<PageResult<SysCourse>> courses(@RequestParam(required = false) String keyword,
+                                                      @RequestParam(required = false) Long schoolId,
                                                       @RequestParam(defaultValue = "1") long page,
                                                       @RequestParam(defaultValue = "20") long size) {
-        return ApiResponse.ok(catalogService.courses(keyword, page, size));
+        return ApiResponse.ok(catalogService.courses(keyword, schoolId, page, size));
     }
 
     @GetMapping("/courses/{id}")
@@ -55,9 +56,10 @@ public class CatalogController {
     @GetMapping("/textbooks")
     public ApiResponse<PageResult<SysTextbook>> textbooks(@RequestParam(required = false) String keyword,
                                                           @RequestParam(required = false) String isbn,
+                                                          @RequestParam(required = false) Long schoolId,
                                                           @RequestParam(defaultValue = "1") long page,
                                                           @RequestParam(defaultValue = "20") long size) {
-        return ApiResponse.ok(catalogService.textbooks(keyword, isbn, page, size));
+        return ApiResponse.ok(catalogService.textbooks(keyword, isbn, schoolId, page, size));
     }
 
     @GetMapping("/textbooks/{id}")
@@ -81,7 +83,8 @@ public class CatalogController {
     }
 
     @GetMapping("/recommend")
-    public ApiResponse<List<BizListing>> recommend(@RequestParam(defaultValue = "8") int limit) {
-        return ApiResponse.ok(catalogService.recommend(UserContext.currentUserIdOrNull(), limit));
+    public ApiResponse<List<BizListing>> recommend(@RequestParam(defaultValue = "8") int limit,
+                                                   @RequestParam(required = false) Long schoolId) {
+        return ApiResponse.ok(catalogService.recommend(UserContext.currentUserIdOrNull(), schoolId, limit));
     }
 }

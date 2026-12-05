@@ -26,6 +26,14 @@
       <van-cell-group inset class="form-group">
         <van-field v-model="form.nickname" label="昵称" maxlength="16" placeholder="同学们看到的名字" clearable />
         <van-field
+          v-model="schoolText"
+          label="学校"
+          readonly
+          is-link
+          placeholder="请选择学校"
+          @click="openPicker('school')"
+        />
+        <van-field
           v-model="collegeText"
           label="学院"
           readonly
@@ -120,9 +128,11 @@ import { useRouter } from 'vue-router'
 import { showConfirmDialog, showToast } from 'vant'
 import { authApi, fileApi, meApi, metaApi } from '@/api'
 import { useUserStore } from '@/store/user'
+import { useSchoolStore } from '@/store/school'
 
 const router = useRouter()
 const store = useUserStore()
+const schoolStore = useSchoolStore()
 
 const saving = ref(false)
 const savingPwd = ref(false)
@@ -135,6 +145,7 @@ const status = reactive({ idVerified: false, studentVerified: false })
 const form = reactive({
   nickname: '',
   avatar: '',
+  schoolId: 0,
   college: '',
   major: '',
   grade: ''
@@ -147,6 +158,7 @@ const pickerType = ref('college')
 // Vant 4 的 van-picker 不接受字符串数组（getColumnsType 会 `'children' in '文本'` 抛错），统一用 { text, value }
 const toOptions = (list) => (list || []).map((text) => ({ text, value: text }))
 const pickerColumns = computed(() => {
+  if (pickerType.value === 'school') return toOptions(schoolStore.list.map((s) => s.name))
   if (pickerType.value === 'college') return toOptions(options.colleges.map((c) => c.name))
   if (pickerType.value === 'major') {
     const college = options.colleges.find((c) => c.name === form.college)
@@ -155,6 +167,7 @@ const pickerColumns = computed(() => {
   return toOptions(options.grades)
 })
 
+const schoolText = computed(() => form.schoolId ? schoolStore.name || '' : '')
 const collegeText = computed(() => form.college || '')
 const majorText = computed(() => form.major || '')
 const gradeText = computed(() => (form.grade ? `${form.grade}级` : ''))
@@ -176,6 +189,7 @@ function fill(user) {
   if (!user) return
   form.nickname = user.nickname || ''
   form.avatar = user.avatar || ''
+  form.schoolId = Number(user.schoolId) || 0
   form.college = user.college || ''
   form.major = user.major || ''
   form.grade = user.grade || ''
@@ -213,13 +227,27 @@ async function onAvatarChange(e) {
 
 function openPicker(type) {
   if (type === 'major' && !form.college) return showToast('请先选择学院')
+  if (type === 'school' && !schoolStore.list.length) schoolStore.load()
   pickerType.value = type
   pickerShow.value = true
 }
 
 function onPickerConfirm({ selectedValues }) {
   const value = selectedValues?.[0] || ''
-  if (pickerType.value === 'college') {
+  if (pickerType.value === 'school') {
+    const school = schoolStore.list.find((s) => s.name === value)
+    if (!school) {
+      pickerShow.value = false
+      return
+    }
+    if (form.schoolId !== school.id) {
+      form.schoolId = school.id
+      form.college = ''
+      form.major = ''
+      schoolStore.select(school)
+      loadMeta()
+    }
+  } else if (pickerType.value === 'college') {
     if (form.college !== value) form.major = ''
     form.college = value
   } else if (pickerType.value === 'major') {
@@ -238,6 +266,7 @@ async function save() {
     await store.updateProfile({
       nickname: form.nickname.trim(),
       avatar: form.avatar,
+      schoolId: form.schoolId || undefined,
       college: form.college,
       major: form.major,
       grade: form.grade
@@ -329,7 +358,7 @@ async function logout() {
 
 async function loadMeta() {
   try {
-    const res = await metaApi.profileOptions()
+    const res = await metaApi.profileOptions(form.schoolId ? { schoolId: form.schoolId } : {})
     options.colleges = res.colleges || []
     options.grades = res.grades || []
     options.gradeHint = res.gradeHint || ''
@@ -351,6 +380,10 @@ async function loadStatus() {
 
 onMounted(async () => {
   fill(store.user)
+  await schoolStore.load()
+  if (!form.schoolId) form.schoolId = schoolStore.id
+  const current = schoolStore.list.find((s) => s.id === form.schoolId)
+  if (current && current.name !== schoolStore.name) schoolStore.select(current)
   loadMeta()
   if (!store.user) {
     try {

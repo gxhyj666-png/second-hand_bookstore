@@ -203,7 +203,7 @@ second-hand_bookstore/
 ├── mvnw / mvnw.cmd         # Maven Wrapper（无需预装 Maven，首次自动下载 3.9.9）
 ├── .run/                   # IDEA 共享运行配置（后端 dev / 后端 mysql / Web / Admin / 一键全启）
 ├── db/
-│   ├── schema.sql          # MySQL 8 正式 DDL（39 张表，说明见 docs/02-数据库设计.md）
+│   ├── schema.sql          # MySQL 8 正式 DDL（42 张表，说明见 docs/02-数据库设计.md）
 │   └── seed.sql            # 纯 SQL 示例数据（后端已有 DataInitializer，二选一）
 ├── docs/
 │   ├── 01-项目模块介绍.md   # 模块划分 / 功能点 / 技术难点

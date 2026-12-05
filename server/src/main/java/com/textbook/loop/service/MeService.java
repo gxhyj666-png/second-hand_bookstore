@@ -43,18 +43,20 @@ public class MeService {
     private final SysUserMapper userMapper;
     private final SysMerchantMapper merchantMapper;
     private final NoticeService noticeService;
+    private final SchoolService schoolService;
     private final AppProps props;
 
     public MeService(BizListingMapper listingMapper, BizReviewMapper reviewMapper,
                      BizOrdersMapper ordersMapper, SysUserMapper userMapper,
                      SysMerchantMapper merchantMapper, NoticeService noticeService,
-                     AppProps props) {
+                     SchoolService schoolService, AppProps props) {
         this.listingMapper = listingMapper;
         this.reviewMapper = reviewMapper;
         this.ordersMapper = ordersMapper;
         this.userMapper = userMapper;
         this.merchantMapper = merchantMapper;
         this.noticeService = noticeService;
+        this.schoolService = schoolService;
         this.props = props;
     }
 
@@ -250,18 +252,12 @@ public class MeService {
 
     /** 资料页字典：学院 / 专业 / 年级（年级区间随学校学制变化）。 */
     public Map<String, Object> profileOptions() {
-        String level = props.getSchoolLevel();
-        int span = SchoolCatalog.yearSpan(level);
-        int year = SchoolCatalog.currentYear();
+        return profileOptions(null);
+    }
 
-        Map<String, Object> map = new LinkedHashMap<>();
-        map.put("schoolName", SchoolCatalog.SCHOOL_NAME);
-        map.put("educationLevel", SchoolCatalog.levelLabel(level));
-        map.put("yearSpan", span);
-        map.put("colleges", SchoolCatalog.collegeOptions());
-        map.put("grades", SchoolCatalog.gradeLabels(span, year));
-        map.put("gradeYears", SchoolCatalog.gradeYears(span, year));
-        map.put("gradeHint", SchoolCatalog.gradeHint(span, year));
+    /** 按学校返回资料页字典；院系专业以学校字典表为准，老库没有院系数据时退回内置目录。 */
+    public Map<String, Object> profileOptions(Long schoolId) {
+        Map<String, Object> map = new LinkedHashMap<>(schoolService.profileOptions(schoolId));
         map.put("conditions", List.of(
                 Map.of("value", "NEW", "label", "全新"),
                 Map.of("value", "LIKE_NEW", "label", "几乎全新"),
