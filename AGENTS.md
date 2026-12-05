@@ -181,7 +181,7 @@ powershell -NoProfile -ExecutionPolicy Bypass -File tools\gen-demo-media.ps1
 
 ## 9. 当前状态（详见 docs/09）
 
-- **判定：v1.1 毕设完工版**（2026-12-05，v1.0 冻结于 2026-12-04，版本标记见 `VERSION.md`）：11 个功能模块全部落地，主链路与纠纷链路自动化断言全绿（单测 63/63、flows 125/125、smoke 17/17、e2e 24/24），线上 `https://114-55-1-139.sslip.io` 已用真实账号跑通买卖、商户、运营、后台四条链路。此后只修缺陷、不加功能；新需求先问。**问卷回收不纳入本版**（作者 2026-12-04 确认）。
+- **当前版本：v1.2 商业化 P0**（2026-12-05；v1.1 同日早先冻结、v1.0 冻结于 2026-12-04，版本标记见 `VERSION.md`）：11 个功能模块全部落地，主链路与纠纷链路自动化断言全绿（单测 66/66、flows 126/126、smoke 17/17、e2e 24/24），线上 `https://114-55-1-139.sslip.io` 已用真实账号跑通买卖、商户、运营、后台四条链路。**2026-12-05 作者确认开启商业化开发**，按需求文档 V1.2 演进：P0（服务费卖方阶梯付 / 支付流水 / 订单确认流）已完成上线，**下一步 P1 = 多校与教务端**，之后 P2（商户会员、两级分销、提现）、P3（OSS、AI 审查与推荐）。阶段台账、P0 明细、已知偏差与待决策项**只维护在 `docs/09-项目状态与交接.md` 第 11 节**。问卷回收不纳入本版（作者 2026-12-04 确认）。
 - **已交付**：后端 40 表 / 152 个 Java 文件 / 144 个路由映射（去重 137 个端点）、web 35 个视图、admin 页面、`docs/01–13`、Word 版、部署脚本与 ECS 手册、Spug 真实短信、阿里云二要素实名、ISBN 双通道、一键环境配置与 IDEA `.run` 配置。
 - **学校字典**：`server/src/main/java/com/textbook/loop/common/SchoolCatalog.java` 内置桂林航天工业学院 11 个二级学院 / 41 个本科专业；年级按入学年份（`2023级`），可选区间 = 当年及往前 `yearSpan-1` 年（本科四年制 4 个年份、专科三年制 3 个，`app.school-level=UNDERGRADUATE|JUNIOR` 切换），`AuthService.updateProfile` 归一化并校验，越界 `40000`；资料页已去掉「宿舍」。
 - **验证基线**：`tools/smoke.ps1` 17/17、`tools/e2e-trade.ps1` 24/24（mock 实例，8088 切真实实名后商户补实名会失败）、`tools/flows.mjs` **126/126**（14 段全链路）、`.\mvnw.cmd -B test` **66/66**（OrderFlowTest 13 + ListingFlowTest 12 + SchoolCatalogTest 6 + VerifyFlowTest 7 + IsbnServiceTest 12 + OperatorFlowTest 6 + MerchantBatchTest 8 + MerchantGateTest 2）；后端编译与两端 `pnpm build` 均通过。
