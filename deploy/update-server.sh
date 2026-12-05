@@ -267,7 +267,7 @@ done
 
 echo "[7/8] 校验表数量"
 TABLES=$(docker exec tl-mysql mysql -uroot -proot textbook_loop -N -e 'show tables' 2>/dev/null | wc -l | tr -d ' ')
-[ "$TABLES" = "40" ] || fail E_TABLES "表数量是 $TABLES，期望 40"
+[ "$TABLES" = "42" ] || fail E_TABLES "表数量是 $TABLES，期望 42"
 
 echo "[8/8] 校验前端与登录"
 WEB=$(curl -s -o /dev/null -w '%{http_code}' http://127.0.0.1/)
