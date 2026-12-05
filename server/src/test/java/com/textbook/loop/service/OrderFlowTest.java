@@ -78,6 +78,12 @@ class OrderFlowTest {
         return l;
     }
 
+    /** 卖家确认订单并支付服务费 → 买家确认地点时间，返回 WAIT_VERIFY 的订单。 */
+    private BizOrders confirmAndAccept(String orderNo) {
+        orderService.confirm(SELLER, orderNo, "MOCK");
+        return orderService.confirmMeetChange(BUYER, orderNo);
+    }
+
     private int bizCode(Runnable action) {
         BizException ex = assertThrows(BizException.class, action::run);
         return ex.getCode();
@@ -149,7 +155,7 @@ class OrderFlowTest {
     void expiredVerifyCodeIsRejected() {
         BizListing listing = freshListing();
         BizOrders created = orderService.create(BUYER, listing.getId(), null, "ut-code-expire");
-        orderService.pay(BUYER, created.getOrderNo(), "MOCK");
+        confirmAndAccept(created.getOrderNo());
 
         Map<String, Object> codeView = orderService.verifyCode(created.getOrderNo(), BUYER);
         String code = String.valueOf(codeView.get("code"));
@@ -171,7 +177,7 @@ class OrderFlowTest {
     void wrongVerifyCodeIsRejected() {
         BizListing listing = freshListing();
         BizOrders created = orderService.create(BUYER, listing.getId(), null, "ut-code-wrong");
-        orderService.pay(BUYER, created.getOrderNo(), "MOCK");
+        confirmAndAccept(created.getOrderNo());
         String right = String.valueOf(orderService.verifyCode(created.getOrderNo(), BUYER).get("code"));
         String wrong = right.equals("000000") ? "111111" : "000000";
 
@@ -185,7 +191,7 @@ class OrderFlowTest {
     void completedOrderCanOnlyRefundOnce() {
         BizListing listing = freshListing();
         BizOrders created = orderService.create(BUYER, listing.getId(), null, "ut-refund-once");
-        orderService.pay(BUYER, created.getOrderNo(), "MOCK");
+        confirmAndAccept(created.getOrderNo());
         String code = String.valueOf(orderService.verifyCode(created.getOrderNo(), BUYER).get("code"));
         BizOrders done = orderService.verify(SELLER, created.getOrderNo(), code, "ut-sign.jpg");
         assertEquals("COMPLETED", done.getStatus());
@@ -198,24 +204,27 @@ class OrderFlowTest {
     }
 
     @Test
-    @DisplayName("平台抽成：按成交额 5% 收服务费，结算给卖家 = 金额 − 服务费")
+    @DisplayName("平台服务费：卖家确认时按阶梯支付，结算给卖家 = 全额货款")
     void platformFeeIsCollectedOnSettlement() {
-        BizListing listing = freshListing(); // 18.00
+        BizListing listing = freshListing(); // 18.00 → 10-20 元档 2.00
         BizOrders created = orderService.create(BUYER, listing.getId(), null, "ut-fee");
-        // 下单时就按当前费率落库，避免核销时费率变化影响已成交订单
-        assertEquals(new BigDecimal("0.90"), created.getCommission());
+        assertEquals(new BigDecimal("2.00"), created.getCommission());
 
-        orderService.pay(BUYER, created.getOrderNo(), "MOCK");
+        BizOrders accepted = confirmAndAccept(created.getOrderNo());
+        assertEquals("WAIT_VERIFY", accepted.getStatus());
+        assertEquals("PAID", accepted.getFeeStatus());
+        assertEquals(new BigDecimal("2.00"), accepted.getCommission());
+
         String code = String.valueOf(orderService.verifyCode(created.getOrderNo(), BUYER).get("code"));
         BizOrders done = orderService.verify(SELLER, created.getOrderNo(), code, "ut-sign.jpg");
 
-        assertEquals(new BigDecimal("0.90"), done.getCommission());
+        assertEquals(new BigDecimal("2.00"), done.getCommission());
         BizSettlement settlement = settlementMapper.selectOne(new LambdaQueryWrapper<BizSettlement>()
                 .eq(BizSettlement::getOrderId, done.getId()));
         assertNotNull(settlement);
         assertEquals("DONE", settlement.getStatus());
-        assertEquals(new BigDecimal("0.90"), settlement.getCommission());
-        assertEquals(new BigDecimal("17.10"), settlement.getAmount());
+        assertEquals(new BigDecimal("2.00"), settlement.getCommission());
+        assertEquals(new BigDecimal("18.00"), settlement.getAmount());
     }
 
     @Test
@@ -223,7 +232,7 @@ class OrderFlowTest {
     void refundReversesPlatformFee() {
         BizListing listing = freshListing();
         BizOrders created = orderService.create(BUYER, listing.getId(), null, "ut-fee-refund");
-        orderService.pay(BUYER, created.getOrderNo(), "MOCK");
+        confirmAndAccept(created.getOrderNo());
         String code = String.valueOf(orderService.verifyCode(created.getOrderNo(), BUYER).get("code"));
         BizOrders done = orderService.verify(SELLER, created.getOrderNo(), code, "ut-sign.jpg");
         assertEquals("COMPLETED", done.getStatus());
@@ -238,7 +247,7 @@ class OrderFlowTest {
         assertNotNull(settlement);
         assertEquals("FAILED", settlement.getStatus());
         // 原始服务费金额仍保留在结算行里，便于对账追溯
-        assertEquals(new BigDecimal("0.90"), settlement.getCommission());
+        assertEquals(new BigDecimal("2.00"), settlement.getCommission());
     }
 
     @Test
@@ -255,5 +264,57 @@ class OrderFlowTest {
         // 买卖双方自己看是正常的
         assertNotNull(orderService.detail(created.getOrderNo(), BUYER));
         assertNotNull(orderService.detail(created.getOrderNo(), SELLER));
+    }
+
+    @Test
+    @DisplayName("阶梯服务费：8 元 1 元、15 元 2 元、25 元 3 元、50 元按 10%")
+    void platformFeeUsesTieredRules() {
+        BigDecimal[][] cases = {
+                {new BigDecimal("8.00"), new BigDecimal("1.00")},
+                {new BigDecimal("15.00"), new BigDecimal("2.00")},
+                {new BigDecimal("25.00"), new BigDecimal("3.00")},
+                {new BigDecimal("50.00"), new BigDecimal("5.00")}
+        };
+        for (BigDecimal[] c : cases) {
+            BizListing l = listingService.publish(SELLER, TEXTBOOK, COURSE, c[0], "LIKE_NEW",
+                    "阶梯服务费用例", "梅园", SEVEN_PHOTOS);
+            listingService.online(SELLER, l.getId());
+            BizOrders o = orderService.create(BUYER, l.getId(), null, "ut-tier-" + c[0]);
+            assertEquals(c[1], o.getCommission(), "服务费不符：" + c[0]);
+            orderService.cancel(BUYER, o.getOrderNo());
+        }
+    }
+
+    @Test
+    @DisplayName("只有卖家能确认订单；确认后地点时间只能改一次")
+    void sellerConfirmsAndMeetCanChangeOnlyOnce() {
+        BizListing listing = freshListing();
+        BizOrders order = orderService.create(BUYER, listing.getId(), null, "ut-confirm-role");
+
+        assertEquals(40300, bizCode(() -> orderService.confirm(BUYER, order.getOrderNo(), "MOCK")));
+        BizOrders confirmed = orderService.confirm(SELLER, order.getOrderNo(), "MOCK");
+        assertEquals("MEET_PENDING", confirmed.getStatus());
+        assertEquals("PAID", confirmed.getFeeStatus());
+
+        orderService.changeMeet(SELLER, order.getOrderNo(), "图书馆西门",
+                LocalDateTime.now().plusHours(3));
+        assertEquals(40900, bizCode(() -> orderService.changeMeet(SELLER, order.getOrderNo(),
+                "三食堂门口", LocalDateTime.now().plusHours(4))));
+
+        BizOrders accepted = orderService.confirmMeetChange(BUYER, order.getOrderNo());
+        assertEquals("WAIT_VERIFY", accepted.getStatus());
+        assertEquals("图书馆西门", accepted.getMeetPlace());
+    }
+
+    @Test
+    @DisplayName("确认前取消：服务费原路退回，流水记 REFUND")
+    void cancelRefundsPaidFee() {
+        BizListing listing = freshListing();
+        BizOrders order = orderService.create(BUYER, listing.getId(), null, "ut-cancel-fee");
+        orderService.confirm(SELLER, order.getOrderNo(), "MOCK");
+
+        BizOrders canceled = orderService.cancel(BUYER, order.getOrderNo());
+        assertEquals("CLOSED", canceled.getStatus());
+        assertEquals("REFUNDED", canceled.getFeeStatus());
     }
 }

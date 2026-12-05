@@ -115,6 +115,54 @@ SET @sql2 := IF(@has_volume = 0,
   'SELECT 1');
 PREPARE stmt2 FROM @sql2; EXECUTE stmt2; DEALLOCATE PREPARE stmt2;
 SQL
+  # 商业化 v1.2：订单增加服务费与确认流程字段，新增支付流水表。
+  docker exec -i tl-mysql mysql --default-character-set=utf8mb4 -uroot -proot textbook_loop >/dev/null 2>&1 <<'SQL' || fail E_DB_MIGRATE "支付与订单流程迁移失败"
+SET @has_fee_status := (SELECT COUNT(*) FROM information_schema.COLUMNS
+  WHERE TABLE_SCHEMA = DATABASE() AND TABLE_NAME = 'biz_orders' AND COLUMN_NAME = 'fee_status');
+SET @sql3 := IF(@has_fee_status = 0,
+  'ALTER TABLE biz_orders ADD COLUMN fee_status VARCHAR(16) NOT NULL DEFAULT ''UNPAID'' COMMENT ''平台服务费状态：UNPAID/PAID/REFUNDED''',
+  'SELECT 1');
+PREPARE stmt3 FROM @sql3; EXECUTE stmt3; DEALLOCATE PREPARE stmt3;
+SET @has_fee_paid := (SELECT COUNT(*) FROM information_schema.COLUMNS
+  WHERE TABLE_SCHEMA = DATABASE() AND TABLE_NAME = 'biz_orders' AND COLUMN_NAME = 'fee_paid_at');
+SET @sql4 := IF(@has_fee_paid = 0,
+  'ALTER TABLE biz_orders ADD COLUMN fee_paid_at DATETIME NULL COMMENT ''服务费支付时间''',
+  'SELECT 1');
+PREPARE stmt4 FROM @sql4; EXECUTE stmt4; DEALLOCATE PREPARE stmt4;
+SET @has_deadline := (SELECT COUNT(*) FROM information_schema.COLUMNS
+  WHERE TABLE_SCHEMA = DATABASE() AND TABLE_NAME = 'biz_orders' AND COLUMN_NAME = 'confirm_deadline');
+SET @sql5 := IF(@has_deadline = 0,
+  'ALTER TABLE biz_orders ADD COLUMN confirm_deadline DATETIME NULL COMMENT ''卖家确认截止时间（下单后 10 分钟）''',
+  'SELECT 1');
+PREPARE stmt5 FROM @sql5; EXECUTE stmt5; DEALLOCATE PREPARE stmt5;
+SET @has_meet_change := (SELECT COUNT(*) FROM information_schema.COLUMNS
+  WHERE TABLE_SCHEMA = DATABASE() AND TABLE_NAME = 'biz_orders' AND COLUMN_NAME = 'meet_change_count');
+SET @sql6 := IF(@has_meet_change = 0,
+  'ALTER TABLE biz_orders ADD COLUMN meet_change_count INT NOT NULL DEFAULT 0 COMMENT ''卖家修改地点时间次数（只允许 1 次）''',
+  'SELECT 1');
+PREPARE stmt6 FROM @sql6; EXECUTE stmt6; DEALLOCATE PREPARE stmt6;
+CREATE TABLE IF NOT EXISTS biz_payment (
+  id BIGINT NOT NULL AUTO_INCREMENT,
+  pay_no VARCHAR(40) NOT NULL COMMENT '平台支付流水号',
+  order_id BIGINT NOT NULL,
+  order_no VARCHAR(32) NOT NULL,
+  user_id BIGINT NOT NULL COMMENT '付款方（卖家付服务费）',
+  scene VARCHAR(16) NOT NULL DEFAULT 'ORDER_FEE' COMMENT 'ORDER_FEE 服务费 / REFUND 退款',
+  channel VARCHAR(16) NOT NULL DEFAULT 'MOCK' COMMENT 'WECHAT / ALIPAY / MOCK',
+  amount DECIMAL(10,2) NOT NULL DEFAULT 0.00,
+  status VARCHAR(16) NOT NULL DEFAULT 'CREATED' COMMENT 'CREATED / PAID / FAILED / REFUNDED',
+  trade_no VARCHAR(64) NOT NULL DEFAULT '',
+  pay_url VARCHAR(512) NOT NULL DEFAULT '',
+  paid_at DATETIME NULL,
+  refunded_at DATETIME NULL,
+  created_at DATETIME NOT NULL DEFAULT CURRENT_TIMESTAMP,
+  updated_at DATETIME NOT NULL DEFAULT CURRENT_TIMESTAMP ON UPDATE CURRENT_TIMESTAMP,
+  PRIMARY KEY (id),
+  UNIQUE KEY uk_pay_no (pay_no),
+  KEY idx_order_scene (order_id, scene),
+  KEY idx_user_status (user_id, status)
+) ENGINE=InnoDB DEFAULT CHARSET=utf8mb4 COMMENT='支付流水';
+SQL
 fi
 
 echo "[5/8] 构建并启动容器（含前端，约 5-10 分钟）"
@@ -132,7 +180,7 @@ done
 
 echo "[7/8] 校验表数量"
 TABLES=$(docker exec tl-mysql mysql -uroot -proot textbook_loop -N -e 'show tables' 2>/dev/null | wc -l | tr -d ' ')
-[ "$TABLES" = "39" ] || fail E_TABLES "表数量是 $TABLES，期望 39"
+[ "$TABLES" = "40" ] || fail E_TABLES "表数量是 $TABLES，期望 40"
 
 echo "[8/8] 校验前端与登录"
 WEB=$(curl -s -o /dev/null -w '%{http_code}' http://127.0.0.1/)

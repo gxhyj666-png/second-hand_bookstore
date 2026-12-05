@@ -11,7 +11,8 @@ export const CONDITION_LABEL = {
 export const CONDITION_OPTIONS = Object.entries(CONDITION_LABEL).map(([value, text]) => ({ value, text }))
 
 export const ORDER_STATUS = {
-  PENDING_PAY: { text: '待支付', tone: 'warn' },
+  PENDING_PAY: { text: '待卖家确认', tone: 'warn' },
+  MEET_PENDING: { text: '地点时间待确认', tone: 'warn' },
   WAIT_VERIFY: { text: '待核销', tone: 'info' },
   COMPLETED: { text: '已完成', tone: 'ok' },
   REFUNDING: { text: '退款中', tone: 'warn' },

@@ -208,8 +208,8 @@
               <span class="val">{{ money(order.amount) }}</span>
             </div>
             <div class="row-item">
-              <span>平台佣金</span>
-              <span class="val">{{ money(order.commission || 0) }}</span>
+              <span>平台服务费（卖家付）</span>
+              <span class="val">{{ money(order.commission || 0) }} · {{ feeStatusText }}</span>
             </div>
             <div class="row-item">
               <span>自提点</span>
@@ -270,7 +270,23 @@
         <div class="action-inner">
           <template v-if="isBuyer && order.status === 'PENDING_PAY'">
             <van-button round plain :loading="cancelling" @click="cancel">取消订单</van-button>
-            <van-button round type="primary" :loading="paying" @click="pay">去支付</van-button>
+            <span class="muted wait-tip">等待卖家确认并支付平台服务费</span>
+          </template>
+          <template v-else-if="isSeller && order.status === 'PENDING_PAY'">
+            <van-button round plain :loading="cancelling" @click="cancel">取消订单</van-button>
+            <van-button round type="primary" :loading="confirming" @click="confirmOrder">
+              确认订单（¥{{ feeAmount }}）
+            </van-button>
+          </template>
+          <template v-else-if="order.status === 'MEET_PENDING'">
+            <van-button v-if="isSeller" round plain type="primary" @click="openMeetChange">
+              修改地点时间
+            </van-button>
+            <van-button v-if="isBuyer" round plain :loading="cancelling" @click="cancel">取消订单</van-button>
+            <van-button v-if="isBuyer" round type="primary" :loading="confirmingMeet" @click="confirmMeetChange">
+              确认地点时间
+            </van-button>
+            <span v-else class="muted wait-tip">等你确认地点与时间</span>
           </template>
           <template v-else-if="isBuyer && order.status === 'WAIT_VERIFY'">
             <van-button round plain :loading="cancelling" @click="cancel">取消订单</van-button>
@@ -341,6 +357,25 @@
         <p class="muted tip-line">对方确认后生效；约定时间 30 分钟后可上报爽约。</p>
       </div>
     </van-popup>
+
+    <!-- 卖家修改交易地点与时间（只允许一次） -->
+    <van-popup v-model:show="meetChangePopup" position="bottom" round>
+      <div class="popup">
+        <div class="between popup-head">
+          <strong>修改交易地点与时间</strong>
+          <van-icon name="cross" size="18" @click="meetChangePopup = false" />
+        </div>
+        <van-field v-model="meetChangeForm.place" label="地点" maxlength="60" placeholder="例如：图书馆西门" />
+        <label class="native-field">
+          <span>时间</span>
+          <input v-model="meetChangeForm.datetime" type="datetime-local" />
+        </label>
+        <van-button block round type="primary" class="submit-btn" :loading="changingMeet" @click="changeMeet">
+          提交修改
+        </van-button>
+        <p class="muted tip-line">按平台规则，交易地点和时间只能修改一次，修改后需买家确认。</p>
+      </div>
+    </van-popup>
   </div>
 </template>
 
@@ -381,7 +416,9 @@ const codeLoading = ref(false)
 let timer = null
 let clock = null
 
-const paying = ref(false)
+const confirming = ref(false)
+const confirmingMeet = ref(false)
+const changingMeet = ref(false)
 const cancelling = ref(false)
 const verifying = ref(false)
 const regenerating = ref(false)
@@ -397,8 +434,10 @@ const confirmingId = ref(null)
 const verifyForm = reactive({ code: '', signPhotoUrl: '' })
 const refundForm = reactive({ reason: '', photoUrl: '', type: 'RETURN' })
 const meetForm = reactive({ type: 'TRADE', place: '', datetime: '' })
+const meetChangeForm = reactive({ place: '', datetime: '' })
 const refundPopup = ref(false)
 const meetPopup = ref(false)
+const meetChangePopup = ref(false)
 
 const meets = ref([])
 const nowTs = ref(Date.now())
@@ -524,16 +563,36 @@ const canReportNoShow = computed(() => {
 const showActionBar = computed(() => {
   if (!order.value || readonly.value) return false
   const s = order.value.status
+  if (s === 'MEET_PENDING') return isBuyer.value || isSeller.value
   if (isBuyer.value) return ['PENDING_PAY', 'WAIT_VERIFY', 'COMPLETED', 'REFUND_AGREED'].includes(s)
-  if (isSeller.value) return s === 'WAIT_VERIFY'
+  if (isSeller.value) return ['PENDING_PAY', 'WAIT_VERIFY'].includes(s)
   return false
+})
+
+/** 卖家确认订单时要付的平台服务费：按需求文档的阶梯口径本地预估，最终以服务端为准。 */
+const feeAmount = computed(() => {
+  const amount = Number(order.value?.amount || 0)
+  if (order.value?.commission != null && Number(order.value.commission) > 0) {
+    return Number(order.value.commission).toFixed(2)
+  }
+  if (amount <= 10) return '1.00'
+  if (amount <= 20) return '2.00'
+  if (amount <= 30) return '3.00'
+  return (Math.round(amount * 0.1 * 100) / 100).toFixed(2)
+})
+
+const feeStatusText = computed(() => {
+  const s = order.value?.feeStatus
+  if (s === 'PAID') return '已支付'
+  if (s === 'REFUNDED') return '已退回'
+  return '未支付'
 })
 
 const timeline = computed(() => {
   if (!order.value) return []
   return [
     { label: '提交订单', value: order.value.createdAt },
-    { label: '买家付款', value: order.value.paidAt },
+    { label: '卖家确认并支付服务费', value: order.value.paidAt },
     { label: '完成核销', value: order.value.verifiedAt || order.value.completedAt },
     { label: '退款关闭', value: order.value.closedAt }
   ].filter((t) => t.value)
@@ -768,37 +827,98 @@ async function openChat() {
   }
 }
 
-async function pay() {
-  if (paying.value) return
+async function confirmOrder() {
+  if (confirming.value) return
   try {
     await showConfirmDialog({
-      title: '确认支付',
-      message: `当前为演示环境，将使用模拟支付 ${money(order.value.amount)}，不会产生真实扣款。`,
-      confirmButtonText: '模拟支付'
+      title: '确认订单并支付服务费',
+      message: `确认后需支付平台服务费 ¥${feeAmount.value}（按卖家成交收益阶梯计费，演示环境走模拟支付、不会真实扣款）。买家未在 10 分钟内等到确认，订单将自动取消。`,
+      confirmButtonText: '确认并支付'
     })
   } catch {
     return
   }
-  paying.value = true
+  confirming.value = true
   try {
-    await orderApi.pay(orderNo, 'MOCK')
-    showToast('支付成功，等待当面核销')
+    await orderApi.confirm(orderNo, 'MOCK')
+    showToast('已确认，等待与买家确认交易地点和时间')
     await load()
   } catch {
     // 请求层已经提示
   } finally {
-    paying.value = false
+    confirming.value = false
   }
+}
+
+function openMeetChange() {
+  meetChangeForm.place = order.value?.meetPlace || ''
+  meetChangeForm.datetime = toInputTime(order.value?.meetTime)
+  meetChangePopup.value = true
+}
+
+async function changeMeet() {
+  if (changingMeet.value) return
+  const place = meetChangeForm.place.trim()
+  const time = fromInputTime(meetChangeForm.datetime)
+  if (!place) return showToast('请填写交易地点')
+  if (!time) return showToast('请选择交易时间')
+  try {
+    await showConfirmDialog({
+      title: '修改交易地点和时间',
+      message: '按平台规则，每个订单只能修改一次，修改后需要买家确认。确定提交？',
+      confirmButtonText: '提交修改'
+    })
+  } catch {
+    return
+  }
+  changingMeet.value = true
+  try {
+    await orderApi.changeMeet(orderNo, { type: 'TRADE', place, time })
+    meetChangePopup.value = false
+    showToast('已提交，等待买家确认')
+    await load()
+  } catch {
+    // 请求层已经提示
+  } finally {
+    changingMeet.value = false
+  }
+}
+
+async function confirmMeetChange() {
+  if (confirmingMeet.value) return
+  try {
+    await confirmMeetDialog()
+  } catch {
+    return
+  }
+  confirmingMeet.value = true
+  try {
+    await orderApi.confirmMeetChange(orderNo)
+    showToast('已确认，等待当面核销')
+    await load()
+  } catch {
+    // 请求层已经提示
+  } finally {
+    confirmingMeet.value = false
+  }
+}
+
+function confirmMeetDialog() {
+  return showConfirmDialog({
+    title: '确认交易地点和时间',
+    message: `地点：${order.value?.meetPlace || '未填写'}\n时间：${fmtTime(order.value?.meetTime)}\n确认后进入待核销，卖家当面核销并上传签到照。`,
+    confirmButtonText: '确认'
+  })
 }
 
 async function cancel() {
   if (cancelling.value) return
-  const paid = order.value?.status === 'WAIT_VERIFY'
+  const paid = ['MEET_PENDING', 'WAIT_VERIFY'].includes(order.value?.status)
   try {
     await showConfirmDialog({
       title: '取消订单',
       message: paid
-        ? '该订单已支付。取消后订单关闭、款项原路退回；若在约定时间后取消或卖家已到场，可能扣除 3 点信誉分。确定取消？'
+        ? '该订单已支付平台服务费。取消后订单关闭、服务费原路退回；若在约定时间后取消或卖家已到场，可能扣除 3 点信誉分。确定取消？'
         : '取消后订单将关闭，确定吗？',
       confirmButtonText: '取消订单'
     })
@@ -986,6 +1106,18 @@ function openMeetPopup() {
   meetPopup.value = true
 }
 
+/** 后端 LocalDateTime ↔ <input type="datetime-local">（yyyy-MM-ddTHH:mm）。 */
+function toInputTime(value) {
+  if (!value) return ''
+  const s = String(value).replace(' ', 'T')
+  return s.length >= 16 ? s.slice(0, 16) : s
+}
+
+function fromInputTime(value) {
+  if (!value) return ''
+  return value.length === 16 ? `${value}:00` : value
+}
+
 async function createMeet() {
   if (creatingMeet.value) return
   if (!meetForm.place.trim()) return showToast('请填写约见地点')
@@ -1073,6 +1205,7 @@ onBeforeUnmount(() => {
 </script>
 
 <style scoped>
+.wait-tip { flex:1; text-align:right; font-size:12px; line-height:1.4; }
 .order-detail-page {
   background: var(--bg);
   padding-bottom: 96px;

@@ -214,7 +214,11 @@ CREATE TABLE IF NOT EXISTS biz_orders (
     point_id       BIGINT       NOT NULL,
     amount         DECIMAL(10,2) NOT NULL,
     commission     DECIMAL(10,2) NOT NULL DEFAULT 0.00,
+    fee_status     VARCHAR(16)  NOT NULL DEFAULT 'UNPAID',
+    fee_paid_at    DATETIME     NULL,
     status         VARCHAR(16)  NOT NULL DEFAULT 'PENDING_PAY',
+    confirm_deadline DATETIME   NULL,
+    meet_change_count INT       NOT NULL DEFAULT 0,
     close_type     VARCHAR(24)  NOT NULL DEFAULT '',
     verify_code    VARCHAR(16)  NOT NULL DEFAULT '',
     verify_expire_at DATETIME   NULL,
@@ -305,6 +309,30 @@ CREATE TABLE IF NOT EXISTS biz_settlement (
     created_at DATETIME     NOT NULL DEFAULT CURRENT_TIMESTAMP,
     PRIMARY KEY (id),
     CONSTRAINT biz_settlement_uk_order UNIQUE (order_id)
+);
+
+-- -----------------------------------------------------------------------------
+-- 支付流水（订单服务费由卖方支付；真实通道开关见 app.pay-provider）
+-- -----------------------------------------------------------------------------
+CREATE TABLE IF NOT EXISTS biz_payment (
+    id          BIGINT       NOT NULL AUTO_INCREMENT,
+    pay_no      VARCHAR(40)  NOT NULL,
+    order_id    BIGINT       NOT NULL DEFAULT 0,
+    order_no    VARCHAR(32)  NOT NULL DEFAULT '',
+    user_id     BIGINT       NOT NULL,
+    scene       VARCHAR(16)  NOT NULL DEFAULT 'ORDER_FEE',
+    channel     VARCHAR(16)  NOT NULL DEFAULT 'MOCK',
+    amount      DECIMAL(10,2) NOT NULL DEFAULT 0.00,
+    status      VARCHAR(16)  NOT NULL DEFAULT 'CREATED',
+    trade_no    VARCHAR(64)  NOT NULL DEFAULT '',
+    pay_url     VARCHAR(512) NOT NULL DEFAULT '',
+    paid_at     DATETIME     NULL,
+    refunded_at DATETIME     NULL,
+    created_at  DATETIME     NOT NULL DEFAULT CURRENT_TIMESTAMP,
+    updated_at  DATETIME     NOT NULL DEFAULT CURRENT_TIMESTAMP,
+    deleted     TINYINT      NOT NULL DEFAULT 0,
+    PRIMARY KEY (id),
+    CONSTRAINT biz_payment_uk_pay_no UNIQUE (pay_no)
 );
 
 -- -----------------------------------------------------------------------------
@@ -757,6 +785,8 @@ CREATE INDEX IF NOT EXISTS biz_orders_idx_merchant_status ON biz_orders (merchan
 CREATE INDEX IF NOT EXISTS biz_pickup_point_idx_school ON biz_pickup_point (school_id, status);
 CREATE INDEX IF NOT EXISTS biz_pickup_verify_idx_point_time ON biz_pickup_verify (point_id, verified_at);
 CREATE INDEX IF NOT EXISTS biz_settlement_idx_seller_status ON biz_settlement (seller_id, status);
+CREATE INDEX IF NOT EXISTS biz_payment_idx_order_scene ON biz_payment (order_no, scene);
+CREATE INDEX IF NOT EXISTS biz_payment_idx_user_status ON biz_payment (user_id, status);
 CREATE INDEX IF NOT EXISTS biz_review_idx_target ON biz_review (target_id, status);
 CREATE INDEX IF NOT EXISTS biz_credit_log_idx_user_time ON biz_credit_log (user_id, created_at);
 CREATE INDEX IF NOT EXISTS biz_ticket_idx_order ON biz_ticket (order_id);

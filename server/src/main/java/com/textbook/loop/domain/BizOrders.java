@@ -40,11 +40,23 @@ public class BizOrders implements Serializable {
     /** 商品金额 */
     private BigDecimal amount;
 
-    /** 平台服务费 */
+    /** 平台服务费（卖方在确认订单时支付，按阶梯计费） */
     private BigDecimal commission;
 
-    /** PENDING_PAY/WAIT_VERIFY/COMPLETED/REFUNDING/REFUND_AGREED/REFUNDED/ARBITRATING/CLOSED（旧值 FROZEN/VERIFIED/SETTLED 兼容读取） */
+    /** 服务费支付状态：UNPAID/PAID/REFUNDED */
+    private String feeStatus;
+
+    /** 服务费支付时间 */
+    private LocalDateTime feePaidAt;
+
+    /** PENDING_PAY 待卖家确认(10分钟)/MEET_PENDING 地点时间待确认/WAIT_VERIFY 待核销/COMPLETED/REFUNDING/REFUND_AGREED/REFUNDED/ARBITRATING/CLOSED（旧值 FROZEN/VERIFIED/SETTLED 兼容读取） */
     private String status;
+
+    /** 卖家确认截止时间（下单后 10 分钟，超时自动取消） */
+    private LocalDateTime confirmDeadline;
+
+    /** 卖家修改交易地点/时间次数（只允许 1 次） */
+    private Integer meetChangeCount;
 
     /** 关闭原因：TIMEOUT 超时/BUYER_CANCEL 买家取消/SELLER_CANCEL 卖家取消/PAID_CANCEL 付款后取消 */
     private String closeType;
@@ -80,7 +92,7 @@ public class BizOrders implements Serializable {
 
     private String refundReason;
 
-    /** 支付超时时间（下单后 5 分钟） */
+    /** 卖家确认超时时间（下单后 10 分钟） */
     private LocalDateTime expireAt;
 
     private LocalDateTime paidAt;

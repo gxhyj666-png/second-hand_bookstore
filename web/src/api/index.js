@@ -67,7 +67,10 @@ export const orderApi = {
   list: (params) => request.get('/v1/orders', { params }), // { role: buyer|seller, status, page, size }
   detail: (orderNo) => request.get(`/v1/orders/${orderNo}`),
   refunds: (orderNo) => request.get(`/v1/orders/${orderNo}/refunds`),
-  pay: (orderNo, channel = 'MOCK') => request.post(`/v1/orders/${orderNo}/pay`, { channel }),
+  confirm: (orderNo, channel = 'MOCK') => request.post(`/v1/orders/${orderNo}/confirm`, { channel }), // 卖家确认并支付服务费
+  changeMeet: (orderNo, data) => request.post(`/v1/orders/${orderNo}/meet/change`, data), // 卖家 { type, place, time }
+  confirmMeetChange: (orderNo) => request.post(`/v1/orders/${orderNo}/meet/confirm`), // 买家确认地点时间
+  payments: (orderNo) => request.get(`/v1/orders/${orderNo}/payments`),
   cancel: (orderNo) => request.post(`/v1/orders/${orderNo}/cancel`),
   verifyCode: (orderNo) => request.get(`/v1/orders/${orderNo}/verify-code`),
   regenerateVerifyCode: (orderNo) => request.post(`/v1/orders/${orderNo}/verify-code/regenerate`),

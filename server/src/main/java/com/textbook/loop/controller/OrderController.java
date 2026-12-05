@@ -7,6 +7,7 @@ import com.textbook.loop.domain.BizOrders;
 import com.textbook.loop.domain.BizRefund;
 import com.textbook.loop.security.UserContext;
 import com.textbook.loop.service.OrderService;
+import com.textbook.loop.service.PaymentService;
 import org.springframework.web.bind.annotation.*;
 
 import java.time.LocalDateTime;
@@ -20,9 +21,11 @@ import java.util.Map;
 public class OrderController {
 
     private final OrderService orderService;
+    private final PaymentService paymentService;
 
-    public OrderController(OrderService orderService) {
+    public OrderController(OrderService orderService, PaymentService paymentService) {
         this.orderService = orderService;
+        this.paymentService = paymentService;
     }
 
     public record CreateReq(Long listingId, Long pointId, String requestId) {
@@ -80,10 +83,31 @@ public class OrderController {
         return ApiResponse.ok(orderService.refunds(orderNo, UserContext.requireUserId()));
     }
 
-    @PostMapping("/{orderNo}/pay")
-    public ApiResponse<BizOrders> pay(@PathVariable String orderNo, @RequestBody(required = false) PayReq req) {
-        return ApiResponse.ok(orderService.pay(UserContext.requireUserId(), orderNo,
+    /** 卖家确认订单并支付平台服务费（阶梯计费）：PENDING_PAY → MEET_PENDING。 */
+    @PostMapping("/{orderNo}/confirm")
+    public ApiResponse<BizOrders> confirm(@PathVariable String orderNo, @RequestBody(required = false) PayReq req) {
+        return ApiResponse.ok(orderService.confirm(UserContext.requireUserId(), orderNo,
                 req == null ? null : req.channel()));
+    }
+
+    /** 卖家修改交易地点与时间（只允许一次）。 */
+    @PostMapping("/{orderNo}/meet/change")
+    public ApiResponse<BizOrders> changeMeet(@PathVariable String orderNo, @RequestBody MeetReq req) {
+        return ApiResponse.ok(orderService.changeMeet(UserContext.requireUserId(), orderNo,
+                req.place(), req.time()));
+    }
+
+    /** 买家确认变更后的交易地点与时间：进入待核销。 */
+    @PostMapping("/{orderNo}/meet/confirm")
+    public ApiResponse<BizOrders> confirmMeetChange(@PathVariable String orderNo) {
+        return ApiResponse.ok(orderService.confirmMeetChange(UserContext.requireUserId(), orderNo));
+    }
+
+    /** 该订单的支付流水（服务费 / 退款）。 */
+    @GetMapping("/{orderNo}/payments")
+    public ApiResponse<java.util.List<com.textbook.loop.domain.BizPayment>> payments(@PathVariable String orderNo) {
+        orderService.detail(orderNo, UserContext.requireUserId());
+        return ApiResponse.ok(paymentService.history(orderNo));
     }
 
     @PostMapping("/{orderNo}/cancel")

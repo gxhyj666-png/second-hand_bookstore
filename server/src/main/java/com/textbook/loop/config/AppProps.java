@@ -13,8 +13,17 @@ public class AppProps {
     /** JWT 有效期（小时） */
     private int jwtTtlHours = 168;
     /** 订单支付超时（分钟）：待支付仅维持 5 分钟，超时自动关闭 */
-    private int orderExpireMinutes = 5;
+    private int orderExpireMinutes = 10;
     /** 平台服务费比例 */
+    /** 支付通道：mock 本地直接成功 / wechat / alipay（需先配置商户号与证书） */
+    private String payProvider = "mock";
+
+    private String wechatMchId = "";
+
+    private String wechatAppId = "";
+
+    private String alipayAppId = "";
+
     private double commissionRate = 0.05;
     /** 运营推广提成比例（下线订单核销后按成交额计提） */
     private double promoterRate = 0.01;
@@ -238,6 +247,22 @@ public class AppProps {
     public void setCommissionRate(double commissionRate) {
         this.commissionRate = commissionRate;
     }
+
+    public String getPayProvider() { return payProvider; }
+
+    public void setPayProvider(String payProvider) { this.payProvider = payProvider; }
+
+    public String getWechatMchId() { return wechatMchId; }
+
+    public void setWechatMchId(String wechatMchId) { this.wechatMchId = wechatMchId; }
+
+    public String getWechatAppId() { return wechatAppId; }
+
+    public void setWechatAppId(String wechatAppId) { this.wechatAppId = wechatAppId; }
+
+    public String getAlipayAppId() { return alipayAppId; }
+
+    public void setAlipayAppId(String alipayAppId) { this.alipayAppId = alipayAppId; }
 
     public double getPromoterRate() {
         return promoterRate;

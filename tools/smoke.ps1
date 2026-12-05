@@ -1,4 +1,4 @@
-# 同窗书 · 主链路冒烟（打磨后的三态交易流程）
+﻿# 同窗书 · 主链路冒烟（打磨后的三态交易流程）
 # 用法：powershell -NoProfile -ExecutionPolicy Bypass -File tools\smoke.ps1
 # 说明：短信验证码在 mock 模式下由 /v1/auth/sms-code 直接回传 devCode，无需真实短信。
 
@@ -148,10 +148,13 @@ $order = Step '买家下单' {
 }
 if ($order) { Write-Host ("     订单 {0} 状态 {1}" -f $order.orderNo, $order.status) }
 
-$paid = Step '买家支付' {
+$paid = Step '卖家确认订单并支付服务费' {
     if (-not $order) { throw '无订单' }
-    $o = Api 'POST' "/v1/orders/$($order.orderNo)/pay" $buyerToken @{ channel = 'MOCK' }
-    if ($o.status -ne 'WAIT_VERIFY') { throw "支付后状态异常：$($o.status)" }
+    $o = Api 'POST' "/v1/orders/$($order.orderNo)/confirm" $sellerToken @{ channel = 'MOCK' }
+    if ($o.status -ne 'MEET_PENDING') { throw "确认后状态异常：$($o.status)" }
+    if ($o.feeStatus -ne 'PAID') { throw "服务费未支付：$($o.feeStatus)" }
+    Write-Host ("     服务费 {0}" -f $o.commission)
+    Api 'POST' "/v1/orders/$($order.orderNo)/meet/confirm" $buyerToken $null | Out-Null
     $o
 }
 

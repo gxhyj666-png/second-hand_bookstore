@@ -230,8 +230,12 @@ CREATE TABLE biz_orders (
     textbook_id    BIGINT       NOT NULL DEFAULT 0,
     point_id       BIGINT       NOT NULL COMMENT '自提点',
     amount         DECIMAL(10,2) NOT NULL COMMENT '商品金额',
-    commission     DECIMAL(10,2) NOT NULL DEFAULT 0.00 COMMENT '平台服务费',
-    status         VARCHAR(16)  NOT NULL DEFAULT 'PENDING_PAY' COMMENT 'PENDING_PAY/WAIT_VERIFY/COMPLETED/REFUNDING/REFUND_AGREED/REFUNDED/ARBITRATING/CLOSED（旧值 FROZEN/VERIFIED/SETTLED 兼容读取）',
+    commission     DECIMAL(10,2) NOT NULL DEFAULT 0.00 COMMENT '平台服务费（卖方在确认订单时支付，按阶梯计费）',
+    fee_status     VARCHAR(16)  NOT NULL DEFAULT 'UNPAID' COMMENT '服务费支付状态：UNPAID/PAID/REFUNDED',
+    fee_paid_at    DATETIME     NULL COMMENT '服务费支付时间',
+    status         VARCHAR(16)  NOT NULL DEFAULT 'PENDING_PAY' COMMENT 'PENDING_PAY 待卖家确认(10分钟)/MEET_PENDING 地点时间待确认/WAIT_VERIFY 待核销/COMPLETED/REFUNDING/REFUND_AGREED/REFUNDED/ARBITRATING/CLOSED（旧值 FROZEN/VERIFIED/SETTLED 兼容读取）',
+    confirm_deadline DATETIME   NULL COMMENT '卖家确认截止时间（下单后 10 分钟，超时自动取消）',
+    meet_change_count INT       NOT NULL DEFAULT 0 COMMENT '卖家修改交易地点/时间次数（只允许 1 次）',
     close_type     VARCHAR(24)  NOT NULL DEFAULT '' COMMENT '关闭原因：TIMEOUT 超时/BUYER_CANCEL 买家取消/SELLER_CANCEL 卖家取消/PAID_CANCEL 付款后取消',
     verify_code    VARCHAR(16)  NOT NULL DEFAULT '' COMMENT '6 位随机核销码，买家出示、卖家输入',
     verify_expire_at DATETIME   NULL COMMENT '核销码有效期（生成后 15 分钟，且不超过约定交易时间后 15 分钟）',
@@ -244,7 +248,7 @@ CREATE TABLE biz_orders (
     trade_no       VARCHAR(64)  NOT NULL DEFAULT '' COMMENT '第三方支付流水号',
     remark         VARCHAR(255) NOT NULL DEFAULT '',
     refund_reason  VARCHAR(255) NOT NULL DEFAULT '',
-    expire_at      DATETIME     NOT NULL COMMENT '支付超时时间（下单后 5 分钟）',
+    expire_at      DATETIME     NOT NULL COMMENT '卖家确认超时时间（下单后 10 分钟）',
     paid_at        DATETIME     NULL,
     verified_at    DATETIME     NULL,
     settled_at     DATETIME     NULL,
@@ -321,7 +325,7 @@ CREATE TABLE biz_settlement (
     order_id   BIGINT       NOT NULL,
     order_no   VARCHAR(32)  NOT NULL DEFAULT '',
     seller_id  BIGINT       NOT NULL,
-    amount     DECIMAL(10,2) NOT NULL COMMENT '结算给卖家金额 = 订单金额 - 服务费',
+    amount     DECIMAL(10,2) NOT NULL COMMENT '结算给卖家金额（服务费由卖家在确认订单时单独支付，不再从这里扣）',
     commission DECIMAL(10,2) NOT NULL DEFAULT 0.00 COMMENT '平台服务费',
     status     VARCHAR(16)  NOT NULL DEFAULT 'PENDING' COMMENT 'PENDING/DONE/FAILED',
     batch_no   VARCHAR(32)  NOT NULL DEFAULT '' COMMENT '结算批次',
@@ -331,6 +335,32 @@ CREATE TABLE biz_settlement (
     UNIQUE KEY uk_order (order_id),
     KEY idx_seller_status (seller_id, status)
 ) ENGINE=InnoDB DEFAULT CHARSET=utf8mb4 COMMENT='结算流水';
+
+-- -----------------------------------------------------------------------------
+-- 支付流水（订单服务费由卖方支付；真实通道开关见 app.pay-provider）
+-- -----------------------------------------------------------------------------
+CREATE TABLE biz_payment (
+    id          BIGINT       NOT NULL AUTO_INCREMENT,
+    pay_no      VARCHAR(40)  NOT NULL COMMENT '支付单号 PAY+yyyyMMddHHmmss+6位随机',
+    order_id    BIGINT       NOT NULL DEFAULT 0,
+    order_no    VARCHAR(32)  NOT NULL DEFAULT '',
+    user_id     BIGINT       NOT NULL COMMENT '付款人：服务费为卖家，退款为原路退回',
+    scene       VARCHAR(16)  NOT NULL DEFAULT 'ORDER_FEE' COMMENT 'ORDER_FEE 订单服务费 / REFUND 退款',
+    channel     VARCHAR(16)  NOT NULL DEFAULT 'MOCK' COMMENT 'WECHAT/ALIPAY/MOCK',
+    amount      DECIMAL(10,2) NOT NULL DEFAULT 0.00,
+    status      VARCHAR(16)  NOT NULL DEFAULT 'CREATED' COMMENT 'CREATED/PAID/FAILED/REFUNDED',
+    trade_no    VARCHAR(64)  NOT NULL DEFAULT '' COMMENT '第三方支付流水号',
+    pay_url     VARCHAR(512) NOT NULL DEFAULT '' COMMENT '支付链接或二维码内容（预下单返回）',
+    paid_at     DATETIME     NULL,
+    refunded_at DATETIME     NULL,
+    created_at  DATETIME     NOT NULL DEFAULT CURRENT_TIMESTAMP,
+    updated_at  DATETIME     NOT NULL DEFAULT CURRENT_TIMESTAMP ON UPDATE CURRENT_TIMESTAMP,
+    deleted     TINYINT      NOT NULL DEFAULT 0,
+    PRIMARY KEY (id),
+    UNIQUE KEY uk_pay_no (pay_no),
+    KEY idx_order_scene (order_no, scene),
+    KEY idx_user_status (user_id, status)
+) ENGINE=InnoDB DEFAULT CHARSET=utf8mb4 COMMENT='支付流水';
 
 -- -----------------------------------------------------------------------------
 -- 15. 评价（买卖双向）

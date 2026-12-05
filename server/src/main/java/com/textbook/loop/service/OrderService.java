@@ -61,6 +61,7 @@ public class OrderService {
     private final NoticeService noticeService;
     private final IdentityService identityService;
     private final AppProps props;
+    private final PaymentService paymentService;
 
     public OrderService(BizOrdersMapper ordersMapper, BizListingMapper listingMapper,
                         SysIdempotentMapper idempotentMapper, BizPickupPointMapper pointMapper,
@@ -68,7 +69,8 @@ public class OrderService {
                         BizMeetMapper meetMapper, BizRefundMapper refundMapper, BizNoShowMapper noShowMapper,
                         BizPromotionMapper promotionMapper, BizCommissionMapper commissionMapper,
                         SysUserMapper userMapper, BizCreditLogMapper creditLogMapper,
-                        NoticeService noticeService, IdentityService identityService, AppProps props) {
+                        NoticeService noticeService, IdentityService identityService, AppProps props,
+                        PaymentService paymentService) {
         this.ordersMapper = ordersMapper;
         this.listingMapper = listingMapper;
         this.idempotentMapper = idempotentMapper;
@@ -85,6 +87,7 @@ public class OrderService {
         this.noticeService = noticeService;
         this.identityService = identityService;
         this.props = props;
+        this.paymentService = paymentService;
     }
 
     // ------------------------------------------------------------------ 下单/支付
@@ -146,13 +149,16 @@ public class OrderService {
             order.setMeetPlace("");
         }
         order.setAmount(listing.getPrice());
-        // 平台服务费在成交时收取，下单时就按当前费率算好并落库，核销时直接用这个数（费率事后调整不影响已下单的订单）
+        // 平台服务费由卖家在「确认订单」时支付：下单时按阶梯价算好并落库，卖家确认时照此金额收款
         order.setCommission(platformFee(listing.getPrice()));
+        order.setFeeStatus("UNPAID");
         order.setStatus("PENDING_PAY");
         order.setVerifyCode("");
         order.setPayChannel("");
         order.setRemark("");
-        order.setExpireAt(LocalDateTime.now().plusMinutes(props.getOrderExpireMinutes()));
+        order.setConfirmDeadline(LocalDateTime.now().plusMinutes(props.getOrderExpireMinutes()));
+        order.setExpireAt(order.getConfirmDeadline());
+        order.setMeetChangeCount(0);
         ordersMapper.insert(order);
 
         if (requestId != null && !requestId.isBlank()) {
@@ -175,25 +181,94 @@ public class OrderService {
         return order;
     }
 
+    /**
+     * 卖家确认订单并支付平台服务费：PENDING_PAY → MEET_PENDING。
+     * 待确认只维持 10 分钟；卖家有未结清服务费的历史订单时先拦下。
+     */
     @Transactional
-    public BizOrders pay(Long buyerId, String orderNo, String channel) {
+    public BizOrders confirm(Long sellerId, String orderNo, String channel) {
         BizOrders order = byNo(orderNo);
-        if (!order.getBuyerId().equals(buyerId)) {
-            throw BizException.forbidden("只能支付自己的订单");
+        if (!order.getSellerId().equals(sellerId)) {
+            throw BizException.forbidden("只有卖家可以确认订单");
         }
         if (!"PENDING_PAY".equals(order.getStatus())) {
-            throw BizException.conflict("订单当前状态不可支付：" + order.getStatus());
+            throw BizException.conflict("订单当前状态不可确认：" + order.getStatus());
         }
-        if (order.getExpireAt() != null && order.getExpireAt().isBefore(LocalDateTime.now())) {
-            closeOrder(order, "超时未支付自动关闭", "TIMEOUT");
-            throw BizException.conflict("订单已超时关闭");
+        LocalDateTime now = LocalDateTime.now();
+        if (order.getExpireAt() != null && order.getExpireAt().isBefore(now)) {
+            closeOrder(order, "超时未确认自动取消", "TIMEOUT");
+            throw BizException.conflict("订单已超时自动取消");
+        }
+        long unpaid = ordersMapper.selectCount(new LambdaQueryWrapper<BizOrders>()
+                .eq(BizOrders::getSellerId, sellerId)
+                .eq(BizOrders::getFeeStatus, "UNPAID")
+                .eq(BizOrders::getStatus, "MEET_PENDING"));
+        if (unpaid > 0) {
+            throw BizException.conflict("你有 " + unpaid + " 笔订单的平台服务费尚未结清，请先支付后再确认新订单");
+        }
+        order.setCommission(settlementFee(order));
+        paymentService.chargeOrderFee(order, sellerId, channel);
+        order.setStatus("MEET_PENDING");
+        if (order.getMeetPlace() == null) {
+            order.setMeetPlace("");
+        }
+        ordersMapper.updateById(order);
+        noticeService.push(order.getBuyerId(), "ORDER", "卖家已确认订单",
+                "订单 " + orderNo + " 已确认，平台服务费已支付。请与卖家确认见面地点与时间。", "ORDER", order.getId());
+        return order;
+    }
+
+    /** 卖家修改交易地点与时间：地点时间待确认阶段只允许修改一次。 */
+    @Transactional
+    public BizOrders changeMeet(Long sellerId, String orderNo, String place, LocalDateTime time) {
+        BizOrders order = byNo(orderNo);
+        if (!order.getSellerId().equals(sellerId)) {
+            throw BizException.forbidden("只有卖家可以修改交易地点和时间");
+        }
+        if (!"MEET_PENDING".equals(order.getStatus())) {
+            throw BizException.conflict("订单当前状态不可修改地点时间：" + order.getStatus());
+        }
+        if (place == null || place.isBlank()) {
+            throw BizException.badRequest("请填写交易地点");
+        }
+        if (time == null) {
+            throw BizException.badRequest("请选择交易时间");
+        }
+        int changed = order.getMeetChangeCount() == null ? 0 : order.getMeetChangeCount();
+        if (changed >= 1) {
+            throw BizException.conflict("交易地点和时间只允许修改一次");
+        }
+        order.setMeetPlace(place.trim());
+        order.setMeetTime(time);
+        order.setMeetChangeCount(changed + 1);
+        ordersMapper.updateById(order);
+        noticeService.push(order.getBuyerId(), "MEET", "卖家修改了交易地点和时间",
+                order.getMeetPlace() + " / " + order.getMeetTime() + "，请确认。", "ORDER", order.getId());
+        return order;
+    }
+
+    /** 买家确认变更后的交易地点与时间：MEET_PENDING → WAIT_VERIFY，并生成核销码。 */
+    @Transactional
+    public BizOrders confirmMeetChange(Long buyerId, String orderNo) {
+        BizOrders order = byNo(orderNo);
+        if (!order.getBuyerId().equals(buyerId)) {
+            throw BizException.forbidden("只有买家可以确认交易地点和时间");
+        }
+        if (!"MEET_PENDING".equals(order.getStatus())) {
+            throw BizException.conflict("订单当前状态不可确认地点时间：" + order.getStatus());
+        }
+        // 卖家没改过地点时间时，用下单时选的自提点兜底，保证买家可以确认推进
+        if (order.getMeetPlace() == null || order.getMeetPlace().isBlank()) {
+            order.setMeetPlace("校园内当面交易（地点可再约）");
+        }
+        if (order.getMeetTime() == null) {
+            order.setMeetTime(LocalDateTime.now().plusHours(2));
         }
         order.setStatus("WAIT_VERIFY");
-        order.setPaidAt(LocalDateTime.now());
-        order.setPayChannel(channel == null || channel.isBlank() ? "MOCK" : channel);
+        issueCode(order);
         ordersMapper.updateById(order);
-        noticeService.push(order.getSellerId(), "ORDER", "买家已支付",
-                "订单 " + orderNo + " 已支付，请与买家约定见面时间地点，见面后由你输入核销码完成交易。", "ORDER", order.getId());
+        noticeService.push(order.getSellerId(), "ORDER", "买家已确认交易地点和时间",
+                "订单 " + orderNo + " 已进入待核销，见面后请输入买家出示的 6 位核销码。", "ORDER", order.getId());
         return order;
     }
 
@@ -211,15 +286,16 @@ public class OrderService {
                     isBuyer ? "BUYER_CANCEL" : "SELLER_CANCEL");
             return order;
         }
-        if ("WAIT_VERIFY".equals(order.getStatus())) {
+        if ("MEET_PENDING".equals(order.getStatus()) || "WAIT_VERIFY".equals(order.getStatus())) {
+            paymentService.refundOrderFee(order);
             boolean meetPassed = order.getMeetTime() != null && now.isAfter(order.getMeetTime());
             String closeType = isBuyer ? "PAID_CANCEL" : "SELLER_CANCEL";
             closeOrder(order,
-                    isBuyer ? "买家付款后取消，款项原路退回" : "卖家取消交易，款项原路退回", closeType);
+                    isBuyer ? "买家取消订单，平台服务费原路退回" : "卖家取消交易，平台服务费原路退回", closeType);
             noticeService.push(isBuyer ? order.getSellerId() : order.getBuyerId(), "ORDER", "订单已取消",
-                    "订单 " + orderNo + " 已取消，款项原路退回买家。", "ORDER", order.getId());
+                    "订单 " + orderNo + " 已取消，平台服务费原路退回。", "ORDER", order.getId());
             if (isSeller) {
-                addCredit(order.getSellerId(), -3, "SELLER_CANCEL", "卖家取消已付款订单", "ORDER", order.getId());
+                addCredit(order.getSellerId(), -3, "SELLER_CANCEL", "卖家取消已确认订单", "ORDER", order.getId());
             } else if (meetPassed) {
                 addCredit(order.getBuyerId(), -3, "PAID_CANCEL", "约定时间已到仍取消交易", "ORDER", order.getId());
             }
@@ -364,8 +440,8 @@ public class OrderService {
         settlement.setOrderId(order.getId());
         settlement.setOrderNo(order.getOrderNo());
         settlement.setSellerId(order.getSellerId());
-        // 结算给卖家 = 订单金额 − 平台服务费；两笔都落库，费率调整后历史单据仍能对上账
-        settlement.setAmount(order.getAmount().subtract(fee));
+        // 服务费已由卖家单独支付，结算金额 = 成交价（不再从货款里扣）
+        settlement.setAmount(order.getAmount());
         settlement.setCommission(fee);
         settlement.setStatus("DONE");
         settlement.setSettleAt(now);
@@ -380,15 +456,24 @@ public class OrderService {
     }
 
     /**
-     * 平台服务费 = 订单金额 × app.commission-rate（默认 5%），四舍五入到分。
-     * 单独抽出来是为了「下单时记一次、核销时按同一条公式兜底」两处用同一个口径。
+     * 平台服务费按 V1.2 需求阶梯计费（由卖方在确认订单时支付）：
+     * 10 元以内 1 元、10-20 元 2 元、20-30 元 3 元、30 元以上按成交价的 10%。
      */
     private BigDecimal platformFee(BigDecimal amount) {
         if (amount == null || amount.compareTo(BigDecimal.ZERO) <= 0) {
             return BigDecimal.ZERO;
         }
-        BigDecimal rate = BigDecimal.valueOf(props.getCommissionRate()).setScale(4, RoundingMode.HALF_UP);
-        return amount.multiply(rate).setScale(2, RoundingMode.HALF_UP);
+        BigDecimal fee;
+        if (amount.compareTo(new BigDecimal("10")) <= 0) {
+            fee = new BigDecimal("1");
+        } else if (amount.compareTo(new BigDecimal("20")) <= 0) {
+            fee = new BigDecimal("2");
+        } else if (amount.compareTo(new BigDecimal("30")) <= 0) {
+            fee = new BigDecimal("3");
+        } else {
+            fee = amount.multiply(new BigDecimal("0.10")).setScale(2, RoundingMode.HALF_UP);
+        }
+        return fee.setScale(2, RoundingMode.HALF_UP);
     }
 
     /** 核销时结算用的服务费：优先用下单时落库的金额，历史订单（记为 0）按当前费率补算。 */
@@ -791,7 +876,7 @@ public class OrderService {
                 .lt(BizOrders::getExpireAt, LocalDateTime.now()));
         for (BizOrders order : list) {
             try {
-                closeOrder(order, "超时未支付自动关闭", "TIMEOUT");
+                closeOrder(order, "超时未确认自动取消", "TIMEOUT");
             } catch (Exception e) {
                 log.warn("关闭订单失败 orderNo={} err={}", order.getOrderNo(), e.getMessage());
             }

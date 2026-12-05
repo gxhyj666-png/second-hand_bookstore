@@ -28,7 +28,7 @@ public class BizSettlement implements Serializable {
 
     private Long sellerId;
 
-    /** 结算给卖家金额 = 订单金额 - 服务费 */
+    /** 结算给卖家金额（服务费由卖家在确认订单时单独支付，不再从这里扣） */
     private BigDecimal amount;
 
     /** 平台服务费 */

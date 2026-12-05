@@ -142,7 +142,8 @@ async function completeOrder(buyerToken, sellerToken, listingId) {
     token: buyerToken,
     body: { listingId, pointId: 0, requestId: `FLOW-${uniq()}` },
   });
-  await api('POST', `/v1/orders/${order.orderNo}/pay`, { token: buyerToken, body: { channel: 'MOCK' } });
+  await api('POST', `/v1/orders/${order.orderNo}/confirm`, { token: sellerToken, body: { channel: 'MOCK' } });
+  await api('POST', `/v1/orders/${order.orderNo}/meet/confirm`, { token: buyerToken });
   const meet = await api('POST', `/v1/orders/${order.orderNo}/meets`, {
     token: sellerToken,
     body: { type: 'TRADE', place: '图书馆西门', time: localIso(10) },
@@ -154,10 +155,11 @@ async function completeOrder(buyerToken, sellerToken, listingId) {
     body: { code: code.code, signPhotoUrl: 'demo/sign-flow.jpg' },
   });
   if (done.status !== 'COMPLETED') throw new Error(`订单未完成：${done.status}`);
-  // 平台服务费：下单时按 5% 落库，核销完成后金额不变
-  const expectedFee = Math.round(Number(order.amount) * 0.05 * 100) / 100;
+  // 平台服务费：卖方在确认订单时按阶梯支付（≤10 元 1 元 / 10-20 元 2 元 / 20-30 元 3 元 / 30 元以上 10%）
+  const amount = Number(order.amount);
+  const expectedFee = amount <= 10 ? 1 : amount <= 20 ? 2 : amount <= 30 ? 3 : Math.round(amount * 0.1 * 100) / 100;
   if (Number(done.commission) !== expectedFee) {
-    throw new Error(`平台服务费应为 ¥${expectedFee}（${order.amount} × 5%），实际 ¥${done.commission}`);
+    throw new Error(`平台服务费应为 ¥${expectedFee}（阶梯计费，成交 ¥${order.amount}），实际 ¥${done.commission}`);
   }
   return done;
 }
@@ -686,15 +688,25 @@ await expectFail(
   /40900/
 );
 
-await step('支付订单', async () => {
-  const p = await api('POST', `/v1/orders/${order.orderNo}/pay`, { token: buyerToken, body: { channel: 'MOCK' } });
-  if (p.status !== 'WAIT_VERIFY') throw new Error(`支付后状态异常：${p.status}`);
+await step('卖家确认订单并支付服务费', async () => {
+  const p = await api('POST', `/v1/orders/${order.orderNo}/confirm`, { token: sellerToken, body: { channel: 'MOCK' } });
+  if (p.status !== 'MEET_PENDING') throw new Error(`确认后状态异常：${p.status}`);
+  if (p.feeStatus !== 'PAID') throw new Error(`服务费未支付：${p.feeStatus}`);
+  const pays = await api('GET', `/v1/orders/${order.orderNo}/payments`, { token: buyerToken });
+  const rows = pays.records || pays;
+  if (!rows.some((x) => x.scene === 'ORDER_FEE' && x.status === 'PAID')) throw new Error('缺少服务费支付流水');
+  return `status=${p.status} fee=${p.commission} feeStatus=${p.feeStatus}`;
+});
+
+await step('买家确认地点时间', async () => {
+  const p = await api('POST', `/v1/orders/${order.orderNo}/meet/confirm`, { token: buyerToken });
+  if (p.status !== 'WAIT_VERIFY') throw new Error(`确认地点后状态异常：${p.status}`);
   return `status=${p.status}`;
 });
 
 await expectFail(
-  '重复支付应 40900',
-  () => api('POST', `/v1/orders/${order.orderNo}/pay`, { token: buyerToken, body: { channel: 'MOCK' } }),
+  '重复确认订单应 40900',
+  () => api('POST', `/v1/orders/${order.orderNo}/confirm`, { token: sellerToken, body: { channel: 'MOCK' } }),
   /40900/
 );
 

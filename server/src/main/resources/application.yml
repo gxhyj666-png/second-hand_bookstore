@@ -40,9 +40,15 @@ mybatis-plus:
 app:
   jwt-secret: ${APP_JWT_SECRET:textbook-loop-dev-secret-change-me-0123456789abcdef}
   jwt-ttl-hours: 168
-  # 待支付订单仅维持 5 分钟，超时自动关闭（文档口径）
-  order-expire-minutes: 5
+  # 订单待卖家确认仅维持 10 分钟，超时自动取消（V1.2 需求口径）
+  order-expire-minutes: 10
   commission-rate: 0.05
+  # 平台服务费由卖方在确认订单时支付：≤10 元 1 元 / ≤20 元 2 元 / ≤30 元 3 元 / 30 元以上 10%
+  # 支付通道：mock 本地直接成功；wechat / alipay 需配置商户号与证书后才可用
+  pay-provider: ${APP_PAY_PROVIDER:mock}
+  wechat-mch-id: ${APP_WECHAT_MCH_ID:}
+  wechat-app-id: ${APP_WECHAT_APP_ID:}
+  alipay-app-id: ${APP_ALIPAY_APP_ID:}
   # 运营推广提成比例：下线订单核销完成后按成交额计提
   promoter-rate: ${APP_PROMOTER_RATE:0.01}
   # 运营拉新奖励：凭推广链接完成登录/注册的人头奖励（元/人，只计一次）
