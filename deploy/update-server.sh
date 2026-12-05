@@ -157,11 +157,18 @@ CREATE TABLE IF NOT EXISTS biz_payment (
   refunded_at DATETIME NULL,
   created_at DATETIME NOT NULL DEFAULT CURRENT_TIMESTAMP,
   updated_at DATETIME NOT NULL DEFAULT CURRENT_TIMESTAMP ON UPDATE CURRENT_TIMESTAMP,
+  deleted TINYINT NOT NULL DEFAULT 0,
   PRIMARY KEY (id),
   UNIQUE KEY uk_pay_no (pay_no),
-  KEY idx_order_scene (order_id, scene),
+  KEY idx_order_scene (order_no, scene),
   KEY idx_user_status (user_id, status)
 ) ENGINE=InnoDB DEFAULT CHARSET=utf8mb4 COMMENT='支付流水';
+SET @has_pay_deleted := (SELECT COUNT(*) FROM information_schema.COLUMNS
+  WHERE TABLE_SCHEMA = DATABASE() AND TABLE_NAME = 'biz_payment' AND COLUMN_NAME = 'deleted');
+SET @sql7 := IF(@has_pay_deleted = 0,
+  'ALTER TABLE biz_payment ADD COLUMN deleted TINYINT NOT NULL DEFAULT 0',
+  'SELECT 1');
+PREPARE stmt7 FROM @sql7; EXECUTE stmt7; DEALLOCATE PREPARE stmt7;
 SQL
 fi
 
