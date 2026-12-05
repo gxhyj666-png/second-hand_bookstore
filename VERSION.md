@@ -20,7 +20,7 @@
 | `tools\smoke.ps1` | 17 / 17 通过 |
 | `tools\e2e-trade.ps1`（mock 实例） | 24 / 24 通过 |
 | `node tools\flows.mjs --base=http://127.0.0.1:8090` | 126 / 126 通过（14 段全链路） |
-| `node tools\check-clicks.mjs` | 58 个 `.vue` / 247 个可点元素 / 0 问题 |
+| `node tools\check-clicks.mjs` | 58 个 `.vue` / 249 个可点元素 / 0 问题 |
 | `pnpm --dir web build`、`pnpm --dir admin build` | 通过 |
 
 ## 本版范围
