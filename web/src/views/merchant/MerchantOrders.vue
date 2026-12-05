@@ -24,7 +24,21 @@
       </p>
       <div class="foot">
         <van-button
-          v-if="o.status === 'WAIT_VERIFY'"
+          v-if="o.status === 'PENDING_PAY'"
+          size="mini"
+          round
+          type="primary"
+          @click.stop="router.push(`/order/${o.orderNo}`)"
+        >去确认</van-button>
+        <van-button
+          v-else-if="o.status === 'MEET_PENDING'"
+          size="mini"
+          round
+          type="primary"
+          @click.stop="router.push(`/order/${o.orderNo}`)"
+        >约定地点时间</van-button>
+        <van-button
+          v-else-if="o.status === 'WAIT_VERIFY'"
           size="mini"
           round
           type="primary"
@@ -53,7 +67,8 @@ const route = useRoute()
 const router = useRouter()
 const tabs = [
   { text: '全部', value: 'ALL' },
-  { text: '待支付', value: 'PENDING_PAY' },
+  { text: '待确认', value: 'PENDING_PAY' },
+  { text: '待约见', value: 'MEET_PENDING' },
   { text: '待核销', value: 'WAIT_VERIFY' },
   { text: '已完成', value: 'COMPLETED' },
   { text: '售后中', value: 'REFUNDING' },

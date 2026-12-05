@@ -63,9 +63,9 @@
             </div>
 
             <div v-if="role === 'buyer' && o.status === 'PENDING_PAY'" class="order-actions">
-              <span v-if="countdownOf(o)" class="countdown">剩余 {{ countdownOf(o) }} 付款</span>
+              <span v-if="countdownOf(o)" class="countdown">剩余 {{ countdownOf(o) }} 等待卖家确认</span>
               <van-button size="small" round plain @click.stop="cancel(o)">取消订单</van-button>
-              <van-button size="small" round type="primary" @click.stop="pay(o)">去支付</van-button>
+              <van-button size="small" round plain type="primary" @click.stop="goDetail(o)">去催一下</van-button>
             </div>
             <div v-else-if="['WAIT_VERIFY', 'REFUNDING', 'REFUND_AGREED', 'ARBITRATING'].includes(o.status)" class="order-hint">
               <van-icon name="info-o" />
@@ -103,7 +103,8 @@ const router = useRouter()
 
 const STATUS_TABS = [
   { text: '全部', value: '' },
-  { text: '待支付', value: 'PENDING_PAY' },
+  { text: '待确认', value: 'PENDING_PAY' },
+  { text: '待约见', value: 'MEET_PENDING' },
   { text: '待核销', value: 'WAIT_VERIFY' },
   { text: '售后', value: '__afterSale' },
   { text: '已完成', value: 'COMPLETED' }
@@ -145,7 +146,7 @@ function counterpartOf(o) {
 }
 
 function statusTone(s) {
-  if (s === 'PENDING_PAY' || s === 'REFUNDING' || s === 'REFUND_AGREED') return 'warn'
+  if (s === 'PENDING_PAY' || s === 'MEET_PENDING' || s === 'REFUNDING' || s === 'REFUND_AGREED') return 'warn'
   if (s === 'ARBITRATING') return 'danger'
   if (s === 'REFUNDED' || s === 'CLOSED') return 'muted'
   return ''
@@ -155,6 +156,9 @@ function hintOf(o) {
   const s = o.status
   if (s === 'WAIT_VERIFY') {
     return role.value === 'buyer' ? '到店后请出示核销码' : '等待买家到店核销'
+  }
+  if (s === 'MEET_PENDING') {
+    return role.value === 'buyer' ? '等待卖家确认交易地点和时间' : '服务费已支付，请与买家约定地点时间'
   }
   if (s === 'REFUNDING') return role.value === 'buyer' ? '退款申请等待卖家处理' : '买家申请退款，请尽快处理'
   if (s === 'REFUND_AGREED') return '已同意退货，等待买家确认退货完成'
@@ -251,7 +255,7 @@ function onSearch() {
   fetchPage(true)
 }
 
-/** 待支付倒计时：后端 expireAt 为本地时间字符串，直接按本地时区解析 */
+/** 等待卖家确认的倒计时：后端 expireAt 为本地时间字符串，直接按本地时区解析 */
 const clock = ref(Date.now())
 let clockTimer = null
 
@@ -267,20 +271,6 @@ function countdownOf(o) {
 
 function goDetail(o) {
   router.push(`/order/${o.orderNo}`)
-}
-
-async function pay(o) {
-  if (busyNo.value) return
-  busyNo.value = o.orderNo
-  try {
-    await orderApi.pay(o.orderNo, 'MOCK')
-    showToast('支付成功，等待到店核销')
-    reload()
-  } catch {
-    // 请求层已经提示
-  } finally {
-    busyNo.value = ''
-  }
 }
 
 async function cancel(o) {

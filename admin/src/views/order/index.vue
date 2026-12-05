@@ -127,7 +127,8 @@ import { onMounted, ref } from 'vue'
 import { getOrders } from '@/api/modules'
 
 const statusOptions = [
-  { label: '待支付', value: 'PENDING_PAY' },
+  { label: '待卖家确认', value: 'PENDING_PAY' },
+  { label: '地点时间待确认', value: 'MEET_PENDING' },
   { label: '待核销', value: 'WAIT_VERIFY' },
   { label: '已完成', value: 'COMPLETED' },
   { label: '退款中', value: 'REFUNDING' },
@@ -138,7 +139,8 @@ const statusOptions = [
 ]
 
 const statusMap = {
-  PENDING_PAY: { text: '待支付', type: 'warning' },
+  PENDING_PAY: { text: '待卖家确认', type: 'warning' },
+  MEET_PENDING: { text: '地点时间待确认', type: 'warning' },
   WAIT_VERIFY: { text: '待核销', type: 'warning' },
   COMPLETED: { text: '已完成', type: 'success' },
   REFUNDING: { text: '退款中', type: 'warning' },
