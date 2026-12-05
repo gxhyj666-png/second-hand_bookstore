@@ -32,6 +32,15 @@
               placeholder="选择品相"
               @click="conditionShow = true"
             />
+            <van-cell :title="form.isSet ? `成套出售 · ${form.volumeCount} 册` : '单册出售'" center>
+              <template #right-icon>
+                <div class="set-line">
+                  <van-switch v-model="form.isSet" size="18" @update:model-value="onSetChange" />
+                  <van-stepper v-if="form.isSet" v-model="form.volumeCount" :min="2" :max="50" integer />
+                </div>
+              </template>
+            </van-cell>
+            <p v-if="form.isSet" class="muted small set-tip">缺册的套书也可以正常上架，请在描述里写清「原本几册、缺哪一册」。</p>
             <van-field
               v-model="form.description"
               type="textarea"
@@ -129,8 +138,16 @@ const form = reactive({
   images: [],
   videoUrl: '',
   textbookId: 0,
-  courseId: 0
+  courseId: 0,
+  isSet: false,
+  volumeCount: 1
 })
+
+/** 打开成套出售时默认 3 册（上中下），关掉回归 1 册。 */
+function onSetChange(on) {
+  if (on && (!form.volumeCount || form.volumeCount < 2)) form.volumeCount = 3
+  if (!on) form.volumeCount = 1
+}
 
 const conditionLabel = computed(() => {
   const hit = CONDITION_OPTIONS.find((o) => o.value === form.conditionLevel)
@@ -229,6 +246,8 @@ async function load() {
     form.videoUrl = l.videoUrl || ''
     form.textbookId = l.textbookId || 0
     form.courseId = l.courseId || 0
+    form.isSet = Boolean(l.isSet)
+    form.volumeCount = Number(l.volumeCount || 1)
     form.images = (detail.images || []).map(imageUrl).filter(Boolean)
     if (!form.images.length && l.coverUrl) form.images = [l.coverUrl]
   } catch {
@@ -248,6 +267,9 @@ async function save() {
   if (!title) return showToast('请填写书名')
   if (!form.price || Number.isNaN(price) || price <= 0) return showToast('售价必须大于 0')
   if (!form.images.length) return showToast('请至少上传 1 张实拍图')
+  if (form.isSet && !(Number(form.volumeCount) >= 2 && Number(form.volumeCount) <= 50)) {
+    return showToast('成套书请填写册数（2-50 册）')
+  }
   const original = Number(form.originalPrice)
   saving.value = true
   try {
@@ -261,7 +283,9 @@ async function save() {
       images: form.images.slice(),
       videoUrl: form.videoUrl || '',
       textbookId: form.textbookId,
-      courseId: form.courseId
+      courseId: form.courseId,
+      isSet: Boolean(form.isSet),
+      volumeCount: form.isSet ? Number(form.volumeCount) : 1
     })
     showToast('已保存修改')
     router.replace('/merchant/listings')
@@ -298,6 +322,17 @@ onMounted(load)
 .unit {
   color: var(--muted);
   font-size: 13px;
+}
+.set-line {
+  display: flex;
+  align-items: center;
+  gap: 10px;
+}
+.set-tip {
+  margin: 0;
+  padding: 0 16px 8px;
+  line-height: 1.5;
+  color: var(--brand);
 }
 .media-head {
   padding: 4px 2px 8px;

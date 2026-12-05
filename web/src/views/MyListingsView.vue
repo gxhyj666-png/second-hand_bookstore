@@ -39,7 +39,8 @@
           <div class="info">
             <h3 class="title">{{ item.title }}</h3>
             <p class="meta">
-              <span class="price">¥{{ Number(item.price).toFixed(2) }}</span>
+              <span class="price">¥{{ Number(item.price).toFixed(2) }}<em v-if="item.isSet" class="per">/套</em></span>
+              <span v-if="item.isSet" class="tag set-tag">套装 {{ item.volumeCount || 1 }} 册</span>
               <span class="tag" :class="statusClass(item.status)">{{ statusText(item.status) }}</span>
             </p>
             <p class="meta muted">
@@ -370,6 +371,17 @@ onMounted(() => fetchPage(true))
   color: var(--price, #e8541e);
   font-weight: 700;
   font-size: 15px;
+}
+.price .per {
+  font-size: 11px;
+  font-style: normal;
+  font-weight: 500;
+  color: var(--muted);
+  margin-left: 1px;
+}
+.tag.set-tag {
+  background: #fdeee8;
+  color: var(--accent);
 }
 .tag {
   font-size: 11px;

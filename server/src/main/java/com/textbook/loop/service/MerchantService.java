@@ -180,6 +180,9 @@ public class MerchantService {
             l.setDescription(d.description() == null ? "" : d.description());
             l.setCoverUrl(images.get(0));
             l.setImageCount(images.size());
+            boolean asSet = Boolean.TRUE.equals(d.isSet());
+            l.setIsSet(asSet ? 1 : 0);
+            l.setVolumeCount(ListingService.normalizeVolume(asSet, d.volumeCount()));
             l.setVideoUrl(d.videoUrl() == null ? "" : d.videoUrl().trim());
             l.setDorm(d.dorm() == null ? "商户仓库" : d.dorm());
             l.setStatus("ON_SALE");
@@ -232,6 +235,10 @@ public class MerchantService {
             l.setDorm(d.dorm().trim());
         }
         l.setVideoUrl(d.videoUrl() == null ? "" : d.videoUrl().trim());
+        if (d.isSet() != null) {
+            l.setIsSet(d.isSet() ? 1 : 0);
+            l.setVolumeCount(ListingService.normalizeVolume(d.isSet(), d.volumeCount()));
+        }
         if (d.textbookId() != null && d.textbookId() > 0) {
             l.setTextbookId(d.textbookId());
         }
@@ -695,6 +702,7 @@ public class MerchantService {
     /** 批量上传的单条图书信息：图片不限张数（images 顺序即展示顺序），视频可选。 */
     public record Draft(String title, Long textbookId, Long courseId, BigDecimal price, BigDecimal originalPrice,
                         String conditionLevel, String description, String coverUrl, Integer imageCount,
-                        String dorm, List<String> images, String videoUrl) {
+                        String dorm, List<String> images, String videoUrl,
+                        Boolean isSet, Integer volumeCount) {
     }
 }

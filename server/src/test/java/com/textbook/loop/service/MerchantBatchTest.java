@@ -47,7 +47,12 @@ class MerchantBatchTest {
 
     private MerchantService.Draft draft(String title, List<String> images, String videoUrl) {
         return new MerchantService.Draft(title, null, null, new BigDecimal("19.90"), new BigDecimal("45.00"),
-                "GOOD", "批量上架测试用书", null, null, "商户仓库", images, videoUrl);
+                "GOOD", "批量上架测试用书", null, null, "商户仓库", images, videoUrl, null, null);
+    }
+
+    private MerchantService.Draft setDraft(String title, List<String> images, boolean isSet, int volumeCount) {
+        return new MerchantService.Draft(title, null, null, new BigDecimal("46.00"), new BigDecimal("99.60"),
+                "LIKE_NEW", "上下册整套出售，不单卖", null, null, "", images, "", isSet, volumeCount);
     }
 
     private List<BizListingImage> imagesOf(Long listingId) {
@@ -94,13 +99,37 @@ class MerchantBatchTest {
     @DisplayName("批量上架：只传 coverUrl 的老写法兼容成一张图")
     void batchPublishFallsBackToCoverUrl() {
         MerchantService.Draft legacy = new MerchantService.Draft("老格式书", null, null, new BigDecimal("9.90"),
-                null, "LIKE_NEW", "", "demo/books/2/cover.jpg", 1, "", null, null);
+                null, "LIKE_NEW", "", "demo/books/2/cover.jpg", 1, "", null, null, null, null);
         Map<String, Object> res = merchantService.batchPublish(MERCHANT_USER, List.of(legacy));
         List<Long> ids = (List<Long>) res.get("listingIds");
         BizListing saved = listingMapper.selectById(ids.get(0));
         assertEquals("demo/books/2/cover.jpg", saved.getCoverUrl());
         assertEquals(1, saved.getImageCount());
         assertEquals(1, imagesOf(saved.getId()).size());
+    }
+
+    @Test
+    @DisplayName("批量上架套装书：册数落库，单册批量书册数恒为 1")
+    void batchPublishKeepsSetVolume() {
+        Map<String, Object> res = merchantService.batchPublish(MERCHANT_USER, List.of(
+                setDraft("上下册套装书", List.of("demo/books/4/cover.jpg", "demo/books/4/back.jpg"), true, 2),
+                setDraft("普通单册书", List.of("demo/books/4/cover.jpg"), false, 7)));
+        List<Long> ids = (List<Long>) res.get("listingIds");
+        BizListing set = listingMapper.selectById(ids.get(0));
+        assertEquals(1, set.getIsSet());
+        assertEquals(2, set.getVolumeCount());
+        BizListing single = listingMapper.selectById(ids.get(1));
+        assertEquals(0, single.getIsSet());
+        assertEquals(1, single.getVolumeCount(), "单册批量上架时册数必须归一为 1");
+    }
+
+    @Test
+    @DisplayName("批量上架套装书：册数不合法时 40000，整批不入库")
+    void batchPublishSetRejectsBadVolume() {
+        BizException ex = assertThrows(BizException.class, () -> merchantService.batchPublish(MERCHANT_USER,
+                List.of(setDraft("册数不对的套装", List.of("demo/books/4/cover.jpg"), true, 0))));
+        assertEquals(40000, ex.getCode());
+        assertTrue(ex.getMessage().contains("成套书请填写册数"), ex.getMessage());
     }
 
     private Long publishedThenOffline() {
@@ -119,7 +148,7 @@ class MerchantBatchTest {
         MerchantService.Draft edit = new MerchantService.Draft("改过名的书", null, null,
                 new BigDecimal("12.30"), new BigDecimal("50.00"), "FAIR", "改过描述：有笔记",
                 null, null, "梅园 2 栋", List.of("demo/books/4/cover.jpg", "demo/books/4/p1.jpg", "demo/books/4/p2.jpg"),
-                "/api/v1/files/202612/new-intro.mp4");
+                "/api/v1/files/202612/new-intro.mp4", null, null);
         merchantService.updateListing(MERCHANT_USER, id, edit);
 
         BizListing saved = listingMapper.selectById(id);

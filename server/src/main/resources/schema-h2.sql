@@ -162,6 +162,8 @@ CREATE TABLE IF NOT EXISTS biz_listing (
     cover_url      VARCHAR(255) NOT NULL DEFAULT '',
     video_url      VARCHAR(255) NOT NULL DEFAULT '',
     image_count    INT          NOT NULL DEFAULT 0,
+    is_set         TINYINT      NOT NULL DEFAULT 0,
+    volume_count   INT          NOT NULL DEFAULT 1,
     dorm           VARCHAR(64)  NOT NULL DEFAULT '',
     status         VARCHAR(16)  NOT NULL DEFAULT 'ON_SALE',
     view_count     INT          NOT NULL DEFAULT 0,

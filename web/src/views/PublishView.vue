@@ -138,6 +138,19 @@
           input-align="right"
         />
         <van-cell title="品相" :value="form.condition ? conditionText(form.condition) : '请选择'" is-link @click="conditionPopup = true" />
+        <van-cell title="成套出售" :label="form.isSet ? '整套按一件商品出售，不拆卖单册' : '单册出售'">
+          <template #right-icon>
+            <van-switch v-model="form.isSet" size="20" @update:model-value="onSetChange" />
+          </template>
+        </van-cell>
+        <van-field v-if="form.isSet" label="册数" input-align="right">
+          <template #input>
+            <van-stepper v-model="form.volumeCount" :min="2" :max="50" integer />
+          </template>
+        </van-field>
+        <p v-if="form.isSet" class="muted small set-tip">
+          缺册的套书也可以正常上架，请在成色描述里写清「原本几册、缺哪一册」。
+        </p>
         <van-field
           v-model="form.description"
           label="成色描述"
@@ -158,7 +171,12 @@
           <span class="muted small" :class="{ warn: photoCount < REQUIRED_PHOTOS }">{{ photoCount }} / {{ REQUIRED_PHOTOS }}</span>
         </div>
         <p class="muted photo-tip">
-          7 张照片全部必传：封面、封底、版权页 + 4 张内页（内页可拍书名页、目录、笔记较多处、磨损处）。照片上传到平台存储，发布后直接展示。
+          <template v-if="form.isSet">
+            7 张照片全部必传：建议第 1 张拍{{ form.volumeCount }} 册书脊并排的整套合影，其余拍全套封面、封底、版权页与内页，尽量体现是成套出售。
+          </template>
+          <template v-else>
+            7 张照片全部必传：封面、封底、版权页 + 4 张内页（内页可拍书名页、目录、笔记较多处、磨损处）。照片上传到平台存储，发布后直接展示。
+          </template>
         </p>
         <div class="photo-grid">
           <div v-for="slot in PHOTO_SLOTS" :key="slot.type" class="photo-item">
@@ -345,8 +363,16 @@ const form = reactive({
   price: '',
   condition: '',
   description: '',
-  dorm: ''
+  dorm: '',
+  isSet: false,
+  volumeCount: 3
 })
+
+/** 打开成套出售时给个常用默认值（上中下三册），关掉时册数回归 1 册。 */
+function onSetChange(on) {
+  if (on && (!form.volumeCount || form.volumeCount < 2)) form.volumeCount = 3
+  if (!on) form.volumeCount = 1
+}
 
 const PHOTO_SLOTS = [
   { type: 'COVER', label: '封面', required: true },
@@ -591,6 +617,8 @@ async function loadForEdit() {
     form.condition = one.conditionLevel || one.condition || ''
     form.description = one.description || ''
     form.dorm = one.dorm || ''
+    form.isSet = Boolean(one.isSet)
+    form.volumeCount = Number(one.volumeCount || 1)
     videoUrl.value = one.videoUrl || ''
     const urls = (d.images || []).map((i) => i.url).filter(Boolean)
     PHOTO_SLOTS.forEach((slot, index) => {
@@ -611,6 +639,9 @@ async function submit() {
   const price = Number(form.price)
   if (!(price > 0)) return showToast('请填写大于 0 的售价')
   if (!form.condition) return showToast('请选择教材品相')
+  if (form.isSet && !(Number(form.volumeCount) >= 2 && Number(form.volumeCount) <= 50)) {
+    return showToast('成套书请填写册数（2-50 册）')
+  }
   if (photoCount.value < REQUIRED_PHOTOS) {
     return showToast(`请上传全部 ${REQUIRED_PHOTOS} 张照片（还差 ${REQUIRED_PHOTOS - photoCount.value} 张）`)
   }
@@ -629,7 +660,9 @@ async function submit() {
         description: form.description.trim(),
         dorm: form.dorm.trim(),
         images: urls,
-        videoUrl: videoUrl.value
+        videoUrl: videoUrl.value,
+        isSet: Boolean(form.isSet),
+        volumeCount: form.isSet ? Number(form.volumeCount) : 1
       })
       // 带类型的照片行（详情页「7 张实拍」按类型标注），失败不影响图廊，图库已由 update 写好
       try {
@@ -649,7 +682,9 @@ async function submit() {
       description: form.description.trim(),
       dorm: form.dorm.trim(),
       images: urls,
-      videoUrl: videoUrl.value
+      videoUrl: videoUrl.value,
+      isSet: Boolean(form.isSet),
+      volumeCount: form.isSet ? Number(form.volumeCount) : 1
     })
     if (res?.id) {
       try {
@@ -815,6 +850,12 @@ onMounted(() => {
   margin: 0;
   padding: 10px 16px 12px;
   line-height: 1.5;
+}
+.set-tip {
+  margin: 0;
+  padding: 2px 16px 12px;
+  line-height: 1.5;
+  color: var(--brand);
 }
 .form-group {
   margin: 12px 0 0;

@@ -59,6 +59,12 @@ public class BizListing implements Serializable {
     /** 图片数 */
     private Integer imageCount;
 
+    /** 是否套装：0 单册 / 1 成套（整套按一件商品交易，不拆卖） */
+    private Integer isSet;
+
+    /** 册数：单册固定 1，套装 2-50 */
+    private Integer volumeCount;
+
     /** 所在宿舍楼 */
     private String dorm;
 

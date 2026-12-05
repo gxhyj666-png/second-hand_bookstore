@@ -129,6 +129,10 @@ public class DataInitializer implements CommandLineRunner {
                 new BigDecimal("32.00"), "GOOD", "做过前四单元练习，其余空白，性价比高。", "竹园 6 栋", 4);
         listing(sellerId, linearBook, linearCourse, "线性代数（第六版）同济 带习题册", new BigDecimal("10.00"),
                 new BigDecimal("28.00"), "LIKE_NEW", "习题册只写了两页，书本身很新。", "竹园 6 栋", 5);
+        // 套装示例：整套按一件商品出售、不拆卖单册，用于演示「套装 · 共 N 册」角标与整套价
+        listing(leaderId, mathBook, mathCourse, "高等数学（第七版）上下册 套装 同济 整套出售", new BigDecimal("30.00"),
+                new BigDecimal("99.60"), "LIKE_NEW", "上下册整套出售，不单卖；内页干净无笔记，两册一起打包。",
+                "梅园 5 栋", 1, true, 2);
 
         jdbc.update("insert into biz_group_buy (course_id, textbook_id, leader_id, title, target_count, unit_price, "
                         + "invite_code, current_count, deadline, status, commission_rate) values (?,?,?,?,?,?,?,?,?,?,?)",
@@ -245,13 +249,23 @@ public class DataInitializer implements CommandLineRunner {
 
     private void listing(long sellerId, long textbookId, long courseId, String title, BigDecimal price,
                          BigDecimal original, String condition, String desc, String dorm, int daysAgo) {
+        listing(sellerId, textbookId, courseId, title, price, original, condition, desc, dorm, daysAgo,
+                false, 1);
+    }
+
+    /** 套装书（isSet=true）必须给出 2-50 的册数；单册无论传什么都按 1 处理。 */
+    private void listing(long sellerId, long textbookId, long courseId, String title, BigDecimal price,
+                         BigDecimal original, String condition, String desc, String dorm, int daysAgo,
+                         boolean isSet, int volumeCount) {
         int seq = ++listingSeq;
         String[] images = demoImages(seq);
         jdbc.update("insert into biz_listing (seller_id, textbook_id, course_id, title, price, original_price, "
-                        + "condition_level, description, cover_url, image_count, dorm, status, view_count, "
-                        + "favorite_count, published_at) values (?,?,?,?,?,?,?,?,?,?,?,?,?,?,?)",
+                        + "condition_level, description, cover_url, image_count, is_set, volume_count, dorm, "
+                        + "status, view_count, favorite_count, published_at) "
+                        + "values (?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?)",
                 sellerId, textbookId, courseId, title, price, original, condition, desc, images[0],
-                images.length, dorm, "ON_SALE", 12, 2, LocalDateTime.now().minusDays(daysAgo));
+                images.length, isSet ? 1 : 0, isSet ? Math.max(2, Math.min(volumeCount, 50)) : 1, dorm,
+                "ON_SALE", 12, 2, LocalDateTime.now().minusDays(daysAgo));
         Long listingId = jdbc.queryForObject("select max(id) from biz_listing", Long.class);
         for (int i = 0; i < images.length; i++) {
             jdbc.update("insert into biz_listing_image (listing_id, url, md5, sort_no) values (?,?,?,?)",
@@ -263,7 +277,9 @@ public class DataInitializer implements CommandLineRunner {
 
     /** 演示商品的 7 张实拍图：由 tools/gen-demo-media.ps1 生成，放在 web/public/demo 下，构建后按站点根路径访问。 */
     private static String[] demoImages(int seq) {
-        String dir = "demo/books/" + seq + "/";
+        // 演示图只有 1..10 套，商品变多时循环复用，避免 404
+        int dirIdx = ((seq - 1) % 10) + 1;
+        String dir = "demo/books/" + dirIdx + "/";
         return new String[]{
                 dir + "cover.jpg", dir + "back.jpg", dir + "pubdate.jpg",
                 dir + "p1.jpg", dir + "p2.jpg", dir + "p3.jpg", dir + "p4.jpg"

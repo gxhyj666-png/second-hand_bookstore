@@ -33,11 +33,13 @@ public class ListingController {
     }
 
     public record PublishReq(Long textbookId, Long courseId, BigDecimal price, String condition,
-                             String description, String dorm, List<String> images, String videoUrl) {
+                             String description, String dorm, List<String> images, String videoUrl,
+                             Boolean isSet, Integer volumeCount) {
     }
 
     public record UpdateReq(Long textbookId, Long courseId, BigDecimal price, String condition,
-                            String description, String dorm, List<String> images, String videoUrl) {
+                            String description, String dorm, List<String> images, String videoUrl,
+                            Boolean isSet, Integer volumeCount) {
     }
 
     public record TrackReq(String event, String refType, Long refId, String page, String sessionId) {
@@ -46,7 +48,8 @@ public class ListingController {
     @PostMapping("/listings")
     public ApiResponse<BizListing> publish(@RequestBody PublishReq req) {
         return ApiResponse.ok(listingService.publish(UserContext.requireUserId(), req.textbookId(), req.courseId(),
-                req.price(), req.condition(), req.description(), req.dorm(), req.images(), req.videoUrl()));
+                req.price(), req.condition(), req.description(), req.dorm(), req.images(), req.videoUrl(),
+                Boolean.TRUE.equals(req.isSet()), req.volumeCount()));
     }
 
     @GetMapping("/listings")
@@ -81,7 +84,7 @@ public class ListingController {
     public ApiResponse<BizListing> update(@PathVariable Long id, @RequestBody UpdateReq req) {
         return ApiResponse.ok(listingService.update(UserContext.requireUserId(), id, req.textbookId(),
                 req.courseId(), req.price(), req.condition(), req.description(), req.dorm(),
-                req.images(), req.videoUrl()));
+                req.images(), req.videoUrl(), req.isSet(), req.volumeCount()));
     }
 
     @PostMapping("/listings/{id}/offline")

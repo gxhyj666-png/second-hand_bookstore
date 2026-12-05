@@ -97,8 +97,16 @@
             placeholder="请选择"
             @click="openCondition(idx)"
           />
-          <van-field v-model="row.textbookId" type="number" label="教材 ID" placeholder="选填" />
-          <van-field v-model="row.courseId" type="number" label="课程 ID" placeholder="选填" />
+          <van-cell :title="row.isSet ? `成套出售 · ${row.volumeCount} 册` : '单册出售'" center>
+            <template #right-icon>
+              <div class="set-line">
+                <van-switch v-model="row.isSet" size="18" @update:model-value="(v) => onDraftSetChange(row, v)" />
+                <van-stepper v-if="row.isSet" v-model="row.volumeCount" :min="2" :max="50" integer />
+              </div>
+            </template>
+          </van-cell>
+          <p v-if="row.isSet" class="muted small set-tip">缺册的套书也可以正常上架，请在描述里写清「原本几册、缺哪一册」。</p>
+          <van-field v-model="row.textbookId" type="number" label="教材 ID" placeholder="选填" />          <van-field v-model="row.courseId" type="number" label="课程 ID" placeholder="选填" />
           <van-field
             v-model="row.description"
             type="textarea"
@@ -299,8 +307,16 @@ function newDraft() {
     courseId: '',
     description: '',
     images: [],
-    videoUrl: ''
+    videoUrl: '',
+    isSet: false,
+    volumeCount: 1
   }
+}
+
+/** 每本草稿单独切换套装：打开时默认 3 册（上中下），关掉回归 1 册。 */
+function onDraftSetChange(row, on) {
+  if (on && (!row.volumeCount || row.volumeCount < 2)) row.volumeCount = 3
+  if (!on) row.volumeCount = 1
 }
 
 /** 隐藏 input 复用：记录这次点的是哪一本，选完文件回填对应草稿 */
@@ -463,6 +479,9 @@ async function submitBatch() {
     const price = Number(r.price)
     if (!(price > 0)) return showToast(`第 ${i + 1} 本售价需大于 0`)
     if (!r.images.length) return showToast(`第 ${i + 1} 本至少上传 1 张实拍图`)
+    if (r.isSet && !(Number(r.volumeCount) >= 2 && Number(r.volumeCount) <= 50)) {
+      return showToast(`第 ${i + 1} 本成套书请填写册数（2-50 册）`)
+    }
     payload.push({
       title: r.title.trim(),
       price,
@@ -473,6 +492,8 @@ async function submitBatch() {
       description: r.description.trim(),
       images: r.images.slice(),
       videoUrl: r.videoUrl || '',
+      isSet: Boolean(r.isSet),
+      volumeCount: r.isSet ? Number(r.volumeCount) : 1,
       dorm: ''
     })
   }
@@ -655,6 +676,17 @@ onMounted(() => {
   display: grid;
   place-items: center;
   cursor: pointer;
+}
+.set-line {
+  display: flex;
+  align-items: center;
+  gap: 10px;
+}
+.set-tip {
+  margin: 0;
+  padding: 0 16px 8px;
+  line-height: 1.5;
+  color: var(--brand);
 }
 .draft-media {
   margin-top: 10px;

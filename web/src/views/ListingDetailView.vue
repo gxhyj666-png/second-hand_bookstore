@@ -65,6 +65,7 @@
               <span class="cur">¥</span>
               <span class="int">{{ priceInt }}</span>
               <span class="dec">.{{ priceDec }}</span>
+              <span v-if="isSetListing" class="unit-tag">/ 套</span>
               <span v-if="saving" class="save-tag">省 {{ money(saving) }}</span>
             </div>
             <div class="fame">
@@ -86,6 +87,7 @@
 
           <div class="tag-row">
             <span class="cond-tag">{{ conditionText(condition) }}</span>
+            <span v-if="isSetListing" class="set-tag">套装 · 共 {{ volumeCount }} 册（整套出售）</span>
             <span class="meta"><van-icon name="location-o" /> {{ listing?.dorm || '校内自提点' }}</span>
             <span class="meta"><van-icon name="clock-o" /> {{ relTime(listing?.publishedAt) }}发布</span>
           </div>
@@ -458,6 +460,8 @@ const textbook = computed(() => detail.value?.textbook || null)
 const course = computed(() => detail.value?.course || null)
 const seller = computed(() => detail.value?.seller || null)
 const condition = computed(() => listing.value?.conditionLevel || listing.value?.condition || '')
+const isSetListing = computed(() => Boolean(listing.value?.isSet))
+const volumeCount = computed(() => Number(listing.value?.volumeCount || 1))
 const favored = computed(() => Boolean(detail.value?.favored))
 
 const isOwner = computed(
@@ -1048,6 +1052,20 @@ onMounted(load)
   font-weight: 600;
   color: #fff;
   background: linear-gradient(120deg, var(--brand), var(--brand-2));
+}
+.set-tag {
+  padding: 3px 10px;
+  border-radius: 8px;
+  font-size: 12px;
+  font-weight: 600;
+  color: var(--accent);
+  background: #fdeee8;
+}
+.unit-tag {
+  margin-left: 2px;
+  font-size: 13px;
+  font-weight: 600;
+  color: var(--muted);
 }
 .meta {
   display: inline-flex;

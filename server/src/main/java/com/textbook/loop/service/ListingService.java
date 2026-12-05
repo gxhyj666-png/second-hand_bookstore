@@ -52,12 +52,18 @@ public class ListingService {
 
     public BizListing publish(Long sellerId, Long textbookId, Long courseId, BigDecimal price, String condition,
                               String description, String dorm, List<String> images) {
-        return publish(sellerId, textbookId, courseId, price, condition, description, dorm, images, "");
+        return publish(sellerId, textbookId, courseId, price, condition, description, dorm, images, "", false, 1);
+    }
+
+    public BizListing publish(Long sellerId, Long textbookId, Long courseId, BigDecimal price, String condition,
+                              String description, String dorm, List<String> images, String videoUrl) {
+        return publish(sellerId, textbookId, courseId, price, condition, description, dorm, images, videoUrl, false, 1);
     }
 
     @Transactional
     public BizListing publish(Long sellerId, Long textbookId, Long courseId, BigDecimal price, String condition,
-                              String description, String dorm, List<String> images, String videoUrl) {
+                              String description, String dorm, List<String> images, String videoUrl,
+                              boolean isSet, Integer volumeCount) {
         SysTextbook book = textbookMapper.selectById(textbookId);
         if (book == null) {
             throw BizException.notFound("教材不存在，请先选择教材");
@@ -82,6 +88,9 @@ public class ListingService {
         l.setCoverUrl(photoUrls.isEmpty() ? book.getCoverUrl() : photoUrls.get(0));
         l.setVideoUrl(videoUrl == null ? "" : videoUrl.trim());
         l.setImageCount(photoUrls.size());
+        // 套装：整套按一件商品交易（不拆卖），册数只在套装时有意义
+        l.setIsSet(isSet ? 1 : 0);
+        l.setVolumeCount(normalizeVolume(isSet, volumeCount));
         l.setDorm(dorm);
         // 默认未上架：卖家先在自己的「我的发布」里核对价格与照片，再手动上架才对外可见
         l.setStatus(STATUS_OFFLINE);
@@ -173,7 +182,16 @@ public class ListingService {
     /** 只改价格/描述等文字字段（「我的发布」里的快捷改价走这里）。 */
     @Transactional
     public BizListing update(Long userId, Long id, BigDecimal price, String description, String dorm, String videoUrl) {
-        return update(userId, id, null, null, price, null, description, dorm, null, videoUrl);
+        return update(userId, id, null, null, price, null, description, dorm, null, videoUrl, null, null);
+    }
+
+    /** 发布页整表单保存的旧签名（未涉及套装字段时使用，套装状态保持原值）。 */
+    @Transactional
+    public BizListing update(Long userId, Long id, Long textbookId, Long courseId, BigDecimal price,
+                             String condition, String description, String dorm,
+                             List<String> images, String videoUrl) {
+        return update(userId, id, textbookId, courseId, price, condition, description, dorm,
+                images, videoUrl, null, null);
     }
 
     /**
@@ -183,7 +201,7 @@ public class ListingService {
     @Transactional
     public BizListing update(Long userId, Long id, Long textbookId, Long courseId, BigDecimal price,
                              String condition, String description, String dorm,
-                             List<String> images, String videoUrl) {
+                             List<String> images, String videoUrl, Boolean isSet, Integer volumeCount) {
         BizListing l = owned(userId, id);
         if (!STATUS_ON_SALE.equals(l.getStatus()) && !STATUS_OFFLINE.equals(l.getStatus())) {
             throw BizException.conflict("交易中或已售出的商品不可编辑");
@@ -223,11 +241,33 @@ public class ListingService {
         if (videoUrl != null) {
             l.setVideoUrl(videoUrl.trim());
         }
+        if (isSet != null) {
+            l.setIsSet(isSet ? 1 : 0);
+            l.setVolumeCount(normalizeVolume(isSet, volumeCount));
+        } else if (volumeCount != null && Integer.valueOf(1).equals(l.getIsSet())) {
+            // 只传册数（如批量改价之外的局部保存）也要走同一套校验
+            l.setVolumeCount(normalizeVolume(true, volumeCount));
+        }
         if (full) {
             replaceImages(l, images);
         }
         listingMapper.updateById(l);
         return l;
+    }
+
+    /**
+     * 套装册数归一化：单册固定 1 册；成套必须 2-50 册（缺册的套书允许正常上架，
+     * 由卖家在描述里写清缺哪一册，所以这里不校验"是否齐全"）。
+     */
+    public static int normalizeVolume(boolean isSet, Integer volumeCount) {
+        if (!isSet) {
+            return 1;
+        }
+        int n = volumeCount == null ? 0 : volumeCount;
+        if (n < 2 || n > 50) {
+            throw BizException.badRequest("成套书请填写册数（2-50 册）");
+        }
+        return n;
     }
 
     /** 过滤空白地址并要求至少 {@link #REQUIRED_IMAGES} 张，否则抛 40000。 */

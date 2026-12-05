@@ -171,6 +171,8 @@ CREATE TABLE biz_listing (
     cover_url      VARCHAR(255) NOT NULL DEFAULT '' COMMENT '封面（首图）',
     video_url      VARCHAR(255) NOT NULL DEFAULT '' COMMENT '展示视频（可选，30 秒内）',
     image_count    INT          NOT NULL DEFAULT 0 COMMENT '图片数',
+    is_set         TINYINT      NOT NULL DEFAULT 0 COMMENT '是否套装：0 单册 / 1 成套（整套按一件商品交易，不拆卖）',
+    volume_count   INT          NOT NULL DEFAULT 1 COMMENT '册数：单册固定 1，套装 2-50',
     dorm           VARCHAR(64)  NOT NULL DEFAULT '' COMMENT '所在宿舍楼',
     status         VARCHAR(16)  NOT NULL DEFAULT 'ON_SALE' COMMENT 'ON_SALE/LOCKED/SOLD/OFFLINE/REJECTED',
     view_count     INT          NOT NULL DEFAULT 0,

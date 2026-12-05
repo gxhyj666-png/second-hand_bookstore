@@ -35,7 +35,8 @@
       <div class="main" @click="selecting ? null : router.push(`/listing/${item.id}`)">
         <p class="title">{{ item.title }}</p>
         <p class="meta">
-          <span class="price">{{ money(item.price) }}</span>
+          <span class="price">{{ money(item.price) }}<em v-if="item.isSet" class="per">/套</em></span>
+          <span v-if="item.isSet" class="set-tag">套装 {{ item.volumeCount || 1 }} 册</span>
           <span>{{ conditionText(item.conditionLevel) }}</span>
           <span class="st" :class="item.status?.toLowerCase()">{{ listingStatusText(item.status) }}</span>
         </p>
@@ -222,6 +223,8 @@ onMounted(reload)
 .title { margin: 0 0 6px; font-size: 14px; color: var(--ink); overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
 .meta { margin: 0 0 4px; font-size: 12px; color: var(--muted); display: flex; gap: 10px; }
 .price { color: var(--accent); font-weight: 600; }
+.price .per { font-size: 11px; font-style: normal; font-weight: 500; color: var(--muted); margin-left: 1px; }
+.set-tag { color: var(--accent); background: #fdeee8; border-radius: 6px; padding: 0 5px; font-size: 11px; }
 .st.on_sale { color: var(--brand); }
 .st.offline { color: var(--muted); }
 .st.sold { color: var(--brand); }

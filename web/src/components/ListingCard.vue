@@ -7,13 +7,14 @@
         <span class="initial">{{ initial }}</span>
       </div>
       <span v-if="item.condition" class="cond">{{ conditionText(item.condition) }}</span>
+      <span v-if="item.isSet" class="set-badge">套装 · {{ item.volumeCount || 1 }} 册</span>
       <span v-if="soldOut" class="sold-mask">{{ listingStatusText(item.status) }}</span>
     </div>
     <div class="body">
       <h3 class="title clamp-2">{{ item.title || '未命名教材' }}</h3>
       <div class="meta">
         <span class="price">
-          <small>¥</small>{{ priceText }}
+          <small>¥</small>{{ priceText }}<em v-if="item.isSet" class="per">/套</em>
         </span>
         <del v-if="item.originalPrice" class="origin">¥{{ Number(item.originalPrice).toFixed(2) }}</del>
         <span v-if="discount" class="off">{{ discount }}</span>
@@ -152,6 +153,20 @@ function go() {
   box-shadow: 0 1px 4px rgba(16, 32, 24, 0.12);
 }
 
+.set-badge {
+  position: absolute;
+  right: 8px;
+  bottom: 8px;
+  z-index: 2;
+  padding: 1px 7px;
+  border-radius: 999px;
+  font-size: 11px;
+  font-weight: 600;
+  color: #fff;
+  background: rgba(16, 32, 24, 0.62);
+  backdrop-filter: blur(6px);
+}
+
 .sold-mask {
   position: absolute;
   inset: 0;
@@ -199,6 +214,14 @@ function go() {
   font-size: 12px;
   font-weight: 600;
   margin-right: 1px;
+}
+
+.meta .price .per {
+  font-size: 11px;
+  font-style: normal;
+  font-weight: 500;
+  color: var(--muted);
+  margin-left: 1px;
 }
 
 .origin {

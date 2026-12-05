@@ -237,4 +237,53 @@ class ListingFlowTest {
         assertEquals(40300, update.getCode());
         assertEquals("ON_SALE", listingMapper.selectById(listing.getId()).getStatus());
     }
+
+    @Test
+    @DisplayName("套装书：发布时记录册数，单册书册数强制为 1")
+    void publishRecordsSetVolume() {
+        BizListing set = listingService.publish(SELLER, TEXTBOOK, COURSE, new BigDecimal("30.00"), "LIKE_NEW",
+                "上下册整套出售", "梅园 3 栋 402", SEVEN_PHOTOS, "", true, 2);
+        BizListing saved = listingMapper.selectById(set.getId());
+        assertEquals(1, saved.getIsSet(), "套装标记应落库为 1");
+        assertEquals(2, saved.getVolumeCount(), "册数应按填写值落库");
+
+        // 单册就算前端误传了 9 册，也一律归一为 1
+        BizListing single = listingService.publish(SELLER, TEXTBOOK, COURSE, new BigDecimal("20.00"), "LIKE_NEW",
+                "单册出售", "梅园 3 栋 402", SEVEN_PHOTOS, "", false, 9);
+        BizListing singleSaved = listingMapper.selectById(single.getId());
+        assertEquals(0, singleSaved.getIsSet());
+        assertEquals(1, singleSaved.getVolumeCount(), "单册的册数必须是 1");
+    }
+
+    @Test
+    @DisplayName("套装书册数必须在 2-50 之间，否则 40000")
+    void publishSetRequiresValidVolume() {
+        BizException one = assertThrows(BizException.class, () -> listingService.publish(
+                SELLER, TEXTBOOK, COURSE, new BigDecimal("30.00"), "LIKE_NEW", "只有一册",
+                "梅园 3 栋 402", SEVEN_PHOTOS, "", true, 1));
+        assertEquals(40000, one.getCode());
+        assertTrue(one.getMessage().contains("成套书请填写册数"), one.getMessage());
+
+        BizException tooMany = assertThrows(BizException.class, () -> listingService.publish(
+                SELLER, TEXTBOOK, COURSE, new BigDecimal("30.00"), "LIKE_NEW", "册数离谱",
+                "梅园 3 栋 402", SEVEN_PHOTOS, "", true, 51));
+        assertEquals(40000, tooMany.getCode());
+    }
+
+    @Test
+    @DisplayName("编辑可把单册改成套装，也能改回单册")
+    void editTogglesSetFlags() {
+        BizListing listing = publish("22.00");
+        listingService.update(SELLER, listing.getId(), null, null, new BigDecimal("22.00"), null,
+                "改成上下册套装", null, null, "", true, 2);
+        BizListing asSet = listingMapper.selectById(listing.getId());
+        assertEquals(1, asSet.getIsSet());
+        assertEquals(2, asSet.getVolumeCount());
+
+        listingService.update(SELLER, listing.getId(), null, null, new BigDecimal("11.00"), null,
+                "又拆回单册", null, null, "", false, 3);
+        BizListing backSingle = listingMapper.selectById(listing.getId());
+        assertEquals(0, backSingle.getIsSet());
+        assertEquals(1, backSingle.getVolumeCount(), "改回单册后册数必须回到 1");
+    }
 }

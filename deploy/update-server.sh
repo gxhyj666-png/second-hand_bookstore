@@ -99,6 +99,22 @@ CREATE TABLE IF NOT EXISTS biz_promotion_reward (
 INSERT IGNORE INTO biz_promotion_reward (promoter_id, invitee_id, reward_type, amount, status)
 SELECT promoter_id, invitee_id, 'SIGNUP', 0.10, 'PENDING' FROM biz_promotion;
 SQL
+  # 套装书（v1.1）：biz_listing 增加 is_set / volume_count。MySQL 8 没有 ADD COLUMN IF NOT EXISTS，
+  # 用 information_schema 判存在性后按需 ALTER（幂等）。
+  docker exec -i tl-mysql mysql --default-character-set=utf8mb4 -uroot -proot textbook_loop >/dev/null 2>&1 <<'SQL' || fail E_DB_MIGRATE "套装书字段迁移失败"
+SET @has_is_set := (SELECT COUNT(*) FROM information_schema.COLUMNS
+  WHERE TABLE_SCHEMA = DATABASE() AND TABLE_NAME = 'biz_listing' AND COLUMN_NAME = 'is_set');
+SET @sql := IF(@has_is_set = 0,
+  'ALTER TABLE biz_listing ADD COLUMN is_set TINYINT NOT NULL DEFAULT 0 COMMENT ''是否套装：0 单册 / 1 成套（整套按一件商品交易，不拆卖）''',
+  'SELECT 1');
+PREPARE stmt FROM @sql; EXECUTE stmt; DEALLOCATE PREPARE stmt;
+SET @has_volume := (SELECT COUNT(*) FROM information_schema.COLUMNS
+  WHERE TABLE_SCHEMA = DATABASE() AND TABLE_NAME = 'biz_listing' AND COLUMN_NAME = 'volume_count');
+SET @sql2 := IF(@has_volume = 0,
+  'ALTER TABLE biz_listing ADD COLUMN volume_count INT NOT NULL DEFAULT 1 COMMENT ''册数：单册固定 1，套装 2-50''',
+  'SELECT 1');
+PREPARE stmt2 FROM @sql2; EXECUTE stmt2; DEALLOCATE PREPARE stmt2;
+SQL
 fi
 
 echo "[5/8] 构建并启动容器（含前端，约 5-10 分钟）"

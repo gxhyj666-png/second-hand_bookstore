@@ -430,6 +430,71 @@ await step('商品详情', async () => {
   return `${one.title} / ${one.conditionLevel} / 卖家=${d.seller?.nickname ?? one.sellerId}`;
 });
 
+await step('套装书发布：记录册数，整套按一件商品交易', async () => {
+  const set = await api('POST', '/v1/listings', {
+    token: newToken,
+    body: {
+      textbookId: textbook.id,
+      courseId: course.id,
+      price: 46,
+      condition: 'LIKE_NEW',
+      description: '上下册整套出售，不拆卖单册',
+      dorm: '3-201',
+      images: SEVEN_PHOTOS,
+      isSet: true,
+      volumeCount: 2,
+    },
+  });
+  const d = await api('GET', `/v1/listings/${set.id}`);
+  const one = d.listing || d;
+  if (Number(one.isSet) !== 1) throw new Error(`套装标记应为 1，实际 ${one.isSet}`);
+  if (Number(one.volumeCount) !== 2) throw new Error(`册数应为 2，实际 ${one.volumeCount}`);
+  return `id=${set.id} isSet=${one.isSet} volumeCount=${one.volumeCount}`;
+});
+
+await step('套装书册数非法应 40000（填 1 / 填 51）', async () => {
+  const base = {
+    textbookId: textbook.id,
+    courseId: course.id,
+    price: 46,
+    condition: 'LIKE_NEW',
+    description: '套装册数校验',
+    dorm: '3-201',
+    images: SEVEN_PHOTOS,
+    isSet: true,
+  };
+  await expectFail('套装册数填 1 应 40000', () => api('POST', '/v1/listings', {
+    token: newToken, body: { ...base, volumeCount: 1 },
+  }), /40000[\s\S]*成套书请填写册数/);
+  await expectFail('套装册数填 51 应 40000', () => api('POST', '/v1/listings', {
+    token: newToken, body: { ...base, volumeCount: 51 },
+  }), /40000[\s\S]*成套书请填写册数/);
+  return '1 册与 51 册都被拦下';
+});
+
+await step('单册书误传册数会被归一为 1', async () => {
+  const single = await api('POST', '/v1/listings', {
+    token: newToken,
+    body: {
+      textbookId: textbook.id,
+      courseId: course.id,
+      price: 12,
+      condition: 'GOOD',
+      description: '单册却传了 9 册',
+      dorm: '3-201',
+      images: SEVEN_PHOTOS,
+      isSet: false,
+      volumeCount: 9,
+    },
+  });
+  const d = await api('GET', `/v1/listings/${single.id}`);
+  const one = d.listing || d;
+  if (Number(one.isSet) !== 0 || Number(one.volumeCount) !== 1) {
+    throw new Error(`单册应归一为 isSet=0/volumeCount=1，实际 ${one.isSet}/${one.volumeCount}`);
+  }
+  return '单册 volumeCount=1';
+});
+
 await step('修改售价与描述', async () => {
   const u = await api('PUT', `/v1/listings/${listing.id}`, {
     token: newToken,
@@ -465,6 +530,48 @@ await step('编辑：整表单保存（品相 / 描述 / 照片整组替换）',
   if (one.coverUrl !== 'demo/p1.jpg') throw new Error(`封面未更新：${one.coverUrl}`);
   if (one.description !== '编辑后的描述：换成了完整七图') throw new Error('描述未更新');
   return `price=16 condition=GOOD 照片=${imgs.length} 封面=${one.coverUrl}`;
+});
+
+await step('编辑：单册改成上下册套装，再改回单册', async () => {
+  await api('PUT', `/v1/listings/${listing.id}`, {
+    token: newToken,
+    body: {
+      textbookId: textbook.id,
+      courseId: course.id,
+      price: 32,
+      condition: 'GOOD',
+      description: '改成上下册整套出售',
+      dorm: '3-203',
+      images: SEVEN_PHOTOS,
+      videoUrl: '',
+      isSet: true,
+      volumeCount: 2,
+    },
+  });
+  let one = (await api('GET', `/v1/listings/${listing.id}`)).listing;
+  if (Number(one.isSet) !== 1 || Number(one.volumeCount) !== 2) {
+    throw new Error(`改成套装后应为 1/2，实际 ${one.isSet}/${one.volumeCount}`);
+  }
+  await api('PUT', `/v1/listings/${listing.id}`, {
+    token: newToken,
+    body: {
+      textbookId: textbook.id,
+      courseId: course.id,
+      price: 16,
+      condition: 'GOOD',
+      description: '又拆回单册出售',
+      dorm: '3-203',
+      images: SEVEN_PHOTOS,
+      videoUrl: '',
+      isSet: false,
+      volumeCount: 2,
+    },
+  });
+  one = (await api('GET', `/v1/listings/${listing.id}`)).listing;
+  if (Number(one.isSet) !== 0 || Number(one.volumeCount) !== 1) {
+    throw new Error(`改回单册后应为 0/1，实际 ${one.isSet}/${one.volumeCount}`);
+  }
+  return '套装 1/2 → 单册 0/1';
 });
 
 await expectFail(
