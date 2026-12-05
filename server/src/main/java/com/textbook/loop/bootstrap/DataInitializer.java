@@ -43,6 +43,7 @@ public class DataInitializer implements CommandLineRunner {
         if (count != null && count > 0) {
             migrateRoleModel();
             migrateSchoolCatalog();
+            migrateMultiSchoolDemo();
             migrateListingMedia();
             return;
         }
@@ -306,6 +307,97 @@ public class DataInitializer implements CommandLineRunner {
             log.warn("学校字典迁移跳过：{}", e.getMessage());
         }
     }
+    /**
+     * 多校演示数据补种（幂等）：老库（线上）已有用户与商品，不会走 fresh 种子，
+     * 这里补「教务账号 + 桂电/深大两校的课程与在售商品」，保证切换学校后不是空列表。
+     */
+    private void migrateMultiSchoolDemo() {
+        try {
+            long academicId = ensureAcademicAccount();
+            long netBook = textbookId("9787111544937");
+            long mathBook = textbookId("9787040396638");
+            long dsBook = textbookId("9787302584957");
+            long probBook = textbookId("9787040506969");
+            long seller = userId("13800000003");
+            long buyer = userId("13800000002");
+            long leader = userId("13800000005");
+            if (netBook == 0 || mathBook == 0 || seller == 0) {
+                log.warn("多校演示补种跳过：教材或演示账号缺失（textbook={}，seller={}）", netBook, seller);
+                return;
+            }
+            int added = 0;
+            if (courseCount(2L) == 0) {
+                long gdComm = course(2L, "TE201", "通信原理（第 7 版）", "信息与通信学院", "通信工程",
+                        "2026-2027-1", "黄振国", new BigDecimal("4.0"));
+                long gdCircuit = course(2L, "EE101", "电路分析基础", "信息与通信学院", "电子信息工程",
+                        "2026-2027-1", "梁文", new BigDecimal("3.5"));
+                bind(gdComm, netBook, "REQUIRED", "黄振国");
+                bind(gdCircuit, mathBook, "REQUIRED", "梁文");
+                listing(leader, netBook, gdComm, "通信原理（第 7 版）樊昌信 8成新 划重点", new BigDecimal("26.00"),
+                        new BigDecimal("59.00"), "GOOD", "重点章节有横线，思考题做过一半，其他干净。", "桂电·公寓 12 栋", 4);
+                listing(seller, mathBook, gdCircuit, "电路分析基础 第五版 带习题册", new BigDecimal("17.00"),
+                        new BigDecimal("42.00"), "LIKE_NEW", "习题册几乎全新，主教材有少量笔记。", "桂电·公寓 7 栋", 6);
+                added += 2;
+            }
+            if (courseCount(3L) == 0) {
+                long szDs = course(3L, "CS301", "数据结构与算法分析", "计算机与软件学院", "软件工程",
+                        "2026-2027-1", "陈嘉", new BigDecimal("4.0"));
+                long szEcon = course(3L, "EC101", "微观经济学", "经济学院", "金融学", "2026-2027-1", "罗敏",
+                        new BigDecimal("3.0"));
+                bind(szDs, dsBook, "REQUIRED", "陈嘉");
+                bind(szEcon, probBook, "REQUIRED", "罗敏");
+                listing(buyer, dsBook, szDs, "数据结构与算法分析 C 语言描述 9成新", new BigDecimal("29.00"),
+                        new BigDecimal("69.00"), "LIKE_NEW", "算法章节通读一遍，无划线，附带打印讲义。", "深大·斋区 3 栋", 3);
+                listing(leader, probBook, szEcon, "微观经济学 第七版 高鸿业 有笔记", new BigDecimal("21.00"),
+                        new BigDecimal("45.00"), "GOOD", "课堂笔记集中在后半本，重点已标，适合期末。", "深大·斋区 5 栋", 2);
+                added += 2;
+            }
+            if (added > 0) {
+                log.info("多校演示补种：教务账号 {}，新增外校在售商品 {} 条", academicId, added);
+            }
+        } catch (RuntimeException e) {
+            log.warn("多校演示补种跳过：{}", e.getMessage());
+        }
+    }
+
+    /** 教务账号（幂等）：主身份 ACADEMIC + 附加身份，绑定学校 1。 */
+    private long ensureAcademicAccount() {
+        Long exists = jdbc.queryForObject("select count(*) from sys_user where phone=?", Long.class, "13800000007");
+        if (exists == null || exists == 0) {
+            jdbc.update("insert into sys_user (nickname, phone, real_name, student_no, school_id, college, major, "
+                            + "grade, dorm, credit_score, role, verify_state, status, avatar) "
+                            + "values (?,?,?,?,?,?,?,?,?,?,?,?,?,?)",
+                    "钱教务", "13800000007", "钱教务", "", 1L, "教务处", "", "", "行政楼 305", 100, "ACADEMIC",
+                    "VERIFIED", "NORMAL", "");
+            long userId = jdbc.queryForObject("select id from sys_user where phone=?", Long.class, "13800000007");
+            jdbc.update("insert into user_auth (user_id, auth_type, identifier, credential, verified) values (?,?,?,?,?)",
+                    userId, "PASSWORD", "13800000007", encoder.encode("123456"), 1);
+        }
+        long academicId = jdbc.queryForObject("select id from sys_user where phone=?", Long.class, "13800000007");
+        Long roles = jdbc.queryForObject("select count(*) from sys_user_role where user_id=? and role='ACADEMIC'",
+                Long.class, academicId);
+        if (roles == null || roles == 0) {
+            jdbc.update("insert into sys_user_role (user_id, role, source) values (?,?,?)", academicId, "ACADEMIC",
+                    "SEED");
+        }
+        return academicId;
+    }
+
+    private long userId(String phone) {
+        List<Long> ids = jdbc.queryForList("select id from sys_user where phone=?", Long.class, phone);
+        return ids.isEmpty() ? 0 : ids.get(0);
+    }
+
+    private long textbookId(String isbn13) {
+        List<Long> ids = jdbc.queryForList("select id from sys_textbook where isbn13=?", Long.class, isbn13);
+        return ids.isEmpty() ? 0 : ids.get(0);
+    }
+
+    private long courseCount(long schoolId) {
+        Long n = jdbc.queryForObject("select count(*) from sys_course where school_id=?", Long.class, schoolId);
+        return n == null ? 0 : n;
+    }
+
     private long user(String nickname, String phone, String role, String studentNo, String college, String major,
                       String grade, String dorm, int credit, String verifyState, String password) {
         jdbc.update("insert into sys_user (nickname, phone, real_name, student_no, school_id, college, major, grade, "
