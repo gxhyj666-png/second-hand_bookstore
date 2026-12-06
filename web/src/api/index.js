@@ -272,3 +272,28 @@ export const promoNoteApi = {
   update: (id, data) => request.put(`/v1/promo-notes/${id}`, data),
   remove: (id) => request.delete(`/v1/promo-notes/${id}`)
 }
+
+/** 求购：买家发需求、卖家应征 */
+export const wantApi = {
+  list: (params) => request.get('/v1/wants', { params }),
+  mine: (params) => request.get('/v1/wants/mine', { params }),
+  publish: (data) => request.post('/v1/wants', data),
+  close: (id) => request.post(`/v1/wants/${id}/close`),
+  reply: (id, data) => request.post(`/v1/wants/${id}/reply`, data),
+  replies: (id) => request.get(`/v1/wants/${id}/replies`),
+  myReplies: (params) => request.get('/v1/wants/replies/mine', { params }),
+  accept: (id) => request.post(`/v1/wants/replies/${id}/accept`),
+  reject: (id) => request.post(`/v1/wants/replies/${id}/reject`)
+}
+
+/** 加急置顶 */
+export const boostApi = {
+  buy: (listingId, data) => request.post(`/v1/listings/${listingId}/boost`, data),
+  active: (listingId) => request.get(`/v1/listings/${listingId}/boost`)
+}
+
+/** 榜单与智能推荐 */
+export const discoveryApi = {
+  rankings: (params) => request.get('/v1/rankings', { params }),
+  recommend: (params) => request.get('/v1/recommend/ai', { params })
+}

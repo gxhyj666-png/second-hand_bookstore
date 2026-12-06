@@ -37,10 +37,12 @@ public class ListingService {
     private final SysCourseMapper courseMapper;
     private final SysUserMapper userMapper;
 
+    private final AiContentService contentService;
+
     public ListingService(BizListingMapper listingMapper, BizListingImageMapper imageMapper,
                           BizFavoriteMapper favoriteMapper, BizTrackEventMapper trackMapper,
                           SysTextbookMapper textbookMapper, SysCourseMapper courseMapper,
-                          SysUserMapper userMapper) {
+                          SysUserMapper userMapper, AiContentService contentService) {
         this.listingMapper = listingMapper;
         this.imageMapper = imageMapper;
         this.favoriteMapper = favoriteMapper;
@@ -48,6 +50,7 @@ public class ListingService {
         this.textbookMapper = textbookMapper;
         this.courseMapper = courseMapper;
         this.userMapper = userMapper;
+        this.contentService = contentService;
     }
 
     public BizListing publish(Long sellerId, Long textbookId, Long courseId, BigDecimal price, String condition,
@@ -83,6 +86,9 @@ public class ListingService {
         l.setTextbookId(textbookId);
         l.setCourseId(courseId);
         l.setTitle(book.getTitle() + (book.getEdition() == null ? "" : " " + book.getEdition()));
+        // AI 内容审查（规则版）：高危词直接拒绝，中危词留痕等人工复核
+        String auditText = l.getTitle() + " " + (description == null ? "" : description);
+        contentService.assertAllowed(auditText);
         l.setPrice(price);
         l.setOriginalPrice(book.getPrice());
         l.setConditionLevel(condition);
@@ -100,6 +106,7 @@ public class ListingService {
         l.setFavoriteCount(0);
         l.setPublishedAt(LocalDateTime.now());
         listingMapper.insert(l);
+        contentService.audit("LISTING", l.getId(), sellerId, auditText);
 
         if (!photoUrls.isEmpty()) {
             int sort = 0;
@@ -153,12 +160,23 @@ public class ListingService {
 
     private void applySort(LambdaQueryWrapper<BizListing> q, String sort) {
         String s = sort == null ? "relevance" : sort;
+        // 加急只影响「综合/最新/最热」；价格排序必须严格按价格，否则用户按价格比价会被置顶商品打断
         switch (s) {
             case "price_asc" -> q.orderByAsc(BizListing::getPrice);
             case "price_desc" -> q.orderByDesc(BizListing::getPrice);
-            case "newest" -> q.orderByDesc(BizListing::getPublishedAt);
-            case "hot" -> q.orderByDesc(BizListing::getViewCount);
-            default -> q.orderByDesc(BizListing::getPublishedAt);
+            case "hot" -> {
+                // 加急商品（boost_until 未过期）排最前；DESC 下 NULL 排最后，H2/MySQL 行为一致
+                q.orderByDesc(BizListing::getBoostUntil);
+                q.orderByDesc(BizListing::getViewCount);
+            }
+            case "newest" -> {
+                q.orderByDesc(BizListing::getBoostUntil);
+                q.orderByDesc(BizListing::getPublishedAt);
+            }
+            default -> {
+                q.orderByDesc(BizListing::getBoostUntil);
+                q.orderByDesc(BizListing::getPublishedAt);
+            }
         }
         q.orderByDesc(BizListing::getId);
     }
@@ -261,6 +279,7 @@ public class ListingService {
             // 只传册数（如批量改价之外的局部保存）也要走同一套校验
             l.setVolumeCount(normalizeVolume(true, volumeCount));
         }
+        contentService.checkOrReject("LISTING", l.getId(), userId, l.getTitle() + " " + l.getDescription());
         if (full) {
             replaceImages(l, images);
         }
@@ -410,3 +429,4 @@ public class ListingService {
         trackMapper.insert(e);
     }
 }
+

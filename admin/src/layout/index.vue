@@ -109,7 +109,10 @@ const PLATFORM_MENUS = [
       { path: '/withdrawals', title: '提现审核', icon: 'Wallet' },
       { path: '/distributions', title: '分销明细', icon: 'Share' },
       { path: '/memberships', title: '商户会员', icon: 'Medal' },
-      { path: '/promo-notes', title: '手记审核', icon: 'Document' }
+      { path: '/promo-notes', title: '手记审核', icon: 'Document' },
+      { path: '/audits', title: '内容审核', icon: 'Warning' },
+      { path: '/bans', title: '封禁管理', icon: 'Lock' },
+      { path: '/logs', title: '操作日志', icon: 'Tickets' }
     ]
   }
 ]

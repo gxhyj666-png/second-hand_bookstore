@@ -27,7 +27,11 @@ import com.textbook.loop.mapper.BizSettlementMapper;
 import com.textbook.loop.mapper.BizTicketMapper;
 import com.textbook.loop.mapper.BizTrackEventMapper;
 import com.textbook.loop.mapper.StatDailyMapper;
+import com.textbook.loop.domain.SysContentAudit;
+import com.textbook.loop.domain.SysUserBan;
 import com.textbook.loop.mapper.SysAdminLogMapper;
+import com.textbook.loop.mapper.SysContentAuditMapper;
+import com.textbook.loop.mapper.SysUserBanMapper;
 import com.textbook.loop.mapper.SysCourseMapper;
 import com.textbook.loop.mapper.SysCourseTextbookMapper;
 import com.textbook.loop.mapper.SysTextbookMapper;
@@ -66,6 +70,9 @@ public class AdminService {
     private final SysCourseMapper courseMapper;
     private final BizSettlementMapper settlementMapper;
     private final BizCommissionMapper commissionMapper;
+    private final SysContentAuditMapper auditMapper;
+    private final SysUserBanMapper banMapper;
+    private final AiContentService aiContentService;
 
     public AdminService(SysUserMapper userMapper, BizListingMapper listingMapper, BizOrdersMapper ordersMapper,
                         SysTextbookMapper textbookMapper, BizTicketMapper ticketMapper,
@@ -73,7 +80,9 @@ public class AdminService {
                         BizTrackEventMapper trackMapper, StatDailyMapper statMapper,
                         SysAdminLogMapper adminLogMapper, SysCourseTextbookMapper courseTextbookMapper,
                         SysCourseMapper courseMapper, BizSettlementMapper settlementMapper,
-                        BizCommissionMapper commissionMapper) {
+                        BizCommissionMapper commissionMapper,
+                        SysContentAuditMapper auditMapper, SysUserBanMapper banMapper,
+                        AiContentService aiContentService) {
         this.userMapper = userMapper;
         this.listingMapper = listingMapper;
         this.ordersMapper = ordersMapper;
@@ -88,6 +97,9 @@ public class AdminService {
         this.courseMapper = courseMapper;
         this.settlementMapper = settlementMapper;
         this.commissionMapper = commissionMapper;
+        this.auditMapper = auditMapper;
+        this.banMapper = banMapper;
+        this.aiContentService = aiContentService;
     }
 
     public Map<String, Object> dashboard() {
@@ -420,6 +432,75 @@ public class AdminService {
         log(adminId, "REVIEW_HIDE", "REVIEW:" + reviewId, "");
     }
 
+
+    // ------------------------------------------------------------------
+    // P3：内容审核 / 封禁 / 操作日志
+    // ------------------------------------------------------------------
+
+    public PageResult<SysContentAudit> audits(String status, long page, long size) {
+        return aiContentService.list(status, page, size);
+    }
+
+    public void reviewAudit(Long adminId, Long id, boolean approved, String reason) {
+        aiContentService.review(adminId, id, approved, reason);
+        log(adminId, approved ? "AUDIT_APPROVE" : "AUDIT_REJECT", "AUDIT:" + id, approved ? "" : reason);
+    }
+
+    public PageResult<SysUserBan> bans(String status, long page, long size) {
+        var q = new com.baomidou.mybatisplus.core.conditions.query.LambdaQueryWrapper<SysUserBan>()
+                .eq(status != null && !status.isBlank(), SysUserBan::getStatus, status)
+                .orderByDesc(SysUserBan::getId);
+        var p = banMapper.selectPage(new com.baomidou.mybatisplus.extension.plugins.pagination.Page<>(page, size), q);
+        return new PageResult<>(p.getRecords(), p.getTotal(), page, size);
+    }
+
+    /** 封禁：写 sys_user_ban 留痕，并把账号置 FROZEN（登录被 AuthService 拒绝）。 */
+    public void ban(Long adminId, Long userId, int days, String reason) {
+        SysUser user = userMapper.selectById(userId);
+        if (user == null) {
+            throw com.textbook.loop.common.BizException.notFound("用户不存在");
+        }
+        if ("FROZEN".equals(user.getStatus())) {
+            throw com.textbook.loop.common.BizException.conflict("该账号已被封禁");
+        }
+        LocalDateTime now = LocalDateTime.now();
+        SysUserBan b = new SysUserBan();
+        b.setUserId(userId);
+        b.setOperatorId(adminId);
+        b.setReason(reason == null ? "" : reason.trim());
+        b.setDays(Math.max(0, days));
+        b.setStartAt(now);
+        b.setEndAt(days > 0 ? now.plusDays(days) : null);
+        b.setStatus("ACTIVE");
+        b.setCreatedAt(now);
+        banMapper.insert(b);
+        user.setStatus("FROZEN");
+        userMapper.updateById(user);
+        log(adminId, "USER_BAN", "USER:" + userId, b.getReason());
+    }
+
+    public void unban(Long adminId, Long userId) {
+        SysUser user = userMapper.selectById(userId);
+        if (user == null) {
+            throw com.textbook.loop.common.BizException.notFound("用户不存在");
+        }
+        user.setStatus("NORMAL");
+        userMapper.updateById(user);
+        for (SysUserBan b : banMapper.selectList(new com.baomidou.mybatisplus.core.conditions.query.LambdaQueryWrapper<SysUserBan>()
+                .eq(SysUserBan::getUserId, userId).eq(SysUserBan::getStatus, "ACTIVE"))) {
+            b.setStatus("RELEASED");
+            banMapper.updateById(b);
+        }
+        log(adminId, "USER_UNBAN", "USER:" + userId, "");
+    }
+
+    public PageResult<SysAdminLog> logs(String action, long page, long size) {
+        var q = new com.baomidou.mybatisplus.core.conditions.query.LambdaQueryWrapper<SysAdminLog>()
+                .eq(action != null && !action.isBlank(), SysAdminLog::getAction, action)
+                .orderByDesc(SysAdminLog::getId);
+        var p = adminLogMapper.selectPage(new com.baomidou.mybatisplus.extension.plugins.pagination.Page<>(page, size), q);
+        return new PageResult<>(p.getRecords(), p.getTotal(), page, size);
+    }
     private void log(Long adminId, String action, String target, String detail) {
         SysAdminLog log = new SysAdminLog();
         log.setAdminId(adminId);
@@ -431,3 +512,4 @@ public class AdminService {
         adminLogMapper.insert(log);
     }
 }
+

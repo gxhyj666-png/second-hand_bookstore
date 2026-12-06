@@ -261,4 +261,60 @@ public class AdminController {
         UserContext.requireAdmin();
         return ApiResponse.ok(operatorService.settlePending(id));
     }
-}
+
+    // ---------------- P3：内容审核 / 封禁 / 操作日志 ----------------
+
+    public record AuditReviewReq(boolean approved, String reason) {
+    }
+
+    public record BanReq(int days, String reason) {
+    }
+
+    @GetMapping("/audits")
+    public ApiResponse<PageResult<com.textbook.loop.domain.SysContentAudit>> audits(
+            @RequestParam(required = false) String status,
+            @RequestParam(defaultValue = "1") long page,
+            @RequestParam(defaultValue = "20") long size) {
+        UserContext.requireAdmin();
+        return ApiResponse.ok(adminService.audits(status, page, size));
+    }
+
+    @PostMapping("/audits/{id}/review")
+    public ApiResponse<Void> reviewAudit(@PathVariable Long id, @RequestBody AuditReviewReq req) {
+        UserContext.requireAdmin();
+        adminService.reviewAudit(UserContext.requireUserId(), id, req.approved(), req.reason());
+        return ApiResponse.ok(null);
+    }
+
+    @GetMapping("/bans")
+    public ApiResponse<PageResult<com.textbook.loop.domain.SysUserBan>> bans(
+            @RequestParam(required = false) String status,
+            @RequestParam(defaultValue = "1") long page,
+            @RequestParam(defaultValue = "20") long size) {
+        UserContext.requireAdmin();
+        return ApiResponse.ok(adminService.bans(status, page, size));
+    }
+
+    @PostMapping("/users/{id}/ban")
+    public ApiResponse<Void> ban(@PathVariable Long id, @RequestBody BanReq req) {
+        UserContext.requireAdmin();
+        adminService.ban(UserContext.requireUserId(), id, req.days(), req.reason());
+        return ApiResponse.ok(null);
+    }
+
+    @PostMapping("/users/{id}/unban")
+    public ApiResponse<Void> unban(@PathVariable Long id) {
+        UserContext.requireAdmin();
+        adminService.unban(UserContext.requireUserId(), id);
+        return ApiResponse.ok(null);
+    }
+
+    @GetMapping("/logs")
+    public ApiResponse<PageResult<com.textbook.loop.domain.SysAdminLog>> logs(
+            @RequestParam(required = false) String action,
+            @RequestParam(defaultValue = "1") long page,
+            @RequestParam(defaultValue = "20") long size) {
+        UserContext.requireAdmin();
+        return ApiResponse.ok(adminService.logs(action, page, size));
+    }}
+

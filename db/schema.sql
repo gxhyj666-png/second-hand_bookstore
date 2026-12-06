@@ -218,6 +218,7 @@ CREATE TABLE biz_listing (
     favorite_count INT          NOT NULL DEFAULT 0,
     reject_reason  VARCHAR(255) NOT NULL DEFAULT '',
     published_at   DATETIME     NULL COMMENT '上架时间（排序用）',
+    boost_until    DATETIME     NULL COMMENT '加急置顶到期时间，检索排序优先',
     created_at     DATETIME     NOT NULL DEFAULT CURRENT_TIMESTAMP,
     updated_at     DATETIME     NOT NULL DEFAULT CURRENT_TIMESTAMP ON UPDATE CURRENT_TIMESTAMP,
     deleted        TINYINT      NOT NULL DEFAULT 0,
@@ -227,7 +228,8 @@ CREATE TABLE biz_listing (
     KEY idx_course_status (course_id, status),
     KEY idx_status_time (status, published_at),
     KEY idx_merchant_status (merchant_id, status),
-    KEY idx_school_status (school_id, status)
+    KEY idx_school_status (school_id, status),
+    KEY idx_boost (boost_until, status)
 ) ENGINE=InnoDB DEFAULT CHARSET=utf8mb4 COMMENT='二手书商品';
 
 -- -----------------------------------------------------------------------------
@@ -1025,3 +1027,96 @@ CREATE TABLE biz_promo_note (
     KEY idx_operator (operator_id, status),
     KEY idx_status (status, created_at)
 ) ENGINE=InnoDB DEFAULT CHARSET=utf8mb4 COMMENT='推广手记';
+
+-- -----------------------------------------------------------------------------
+-- 48. 求购需求（买家按 2 元/本付费发布，卖家应征）
+-- -----------------------------------------------------------------------------
+CREATE TABLE biz_want_demand (
+    id          BIGINT        NOT NULL AUTO_INCREMENT,
+    buyer_id    BIGINT        NOT NULL,
+    school_id   BIGINT        NOT NULL DEFAULT 0 COMMENT '所属学校',
+    textbook_id BIGINT        NOT NULL DEFAULT 0 COMMENT '关联教材，0 表示手填',
+    title       VARCHAR(128)  NOT NULL COMMENT '求购书名',
+    price_min   DECIMAL(10,2) NOT NULL DEFAULT 0.00,
+    price_max   DECIMAL(10,2) NOT NULL DEFAULT 0.00,
+    quantity    INT           NOT NULL DEFAULT 1 COMMENT '求购册数（服务费按册计）',
+    status      VARCHAR(16)   NOT NULL DEFAULT 'OPEN' COMMENT 'OPEN/MATCHED/CLOSED',
+    note        VARCHAR(300)  NOT NULL DEFAULT '',
+    created_at  DATETIME      NOT NULL DEFAULT CURRENT_TIMESTAMP,
+    updated_at  DATETIME      NOT NULL DEFAULT CURRENT_TIMESTAMP ON UPDATE CURRENT_TIMESTAMP,
+    deleted     TINYINT       NOT NULL DEFAULT 0,
+    PRIMARY KEY (id),
+    KEY idx_school_status (school_id, status),
+    KEY idx_buyer (buyer_id, status)
+) ENGINE=InnoDB DEFAULT CHARSET=utf8mb4 COMMENT='求购需求';
+
+-- -----------------------------------------------------------------------------
+-- 49. 求购应征（一个卖家对一条需求只能应征一次）
+-- -----------------------------------------------------------------------------
+CREATE TABLE biz_want_reply (
+    id         BIGINT        NOT NULL AUTO_INCREMENT,
+    demand_id  BIGINT        NOT NULL,
+    seller_id  BIGINT        NOT NULL,
+    price      DECIMAL(10,2) NOT NULL DEFAULT 0.00,
+    message    VARCHAR(200)  NOT NULL DEFAULT '',
+    status     VARCHAR(16)   NOT NULL DEFAULT 'PENDING' COMMENT 'PENDING/ACCEPTED/REJECTED',
+    created_at DATETIME      NOT NULL DEFAULT CURRENT_TIMESTAMP,
+    PRIMARY KEY (id),
+    UNIQUE KEY uk_demand_seller (demand_id, seller_id),
+    KEY idx_demand (demand_id, status)
+) ENGINE=InnoDB DEFAULT CHARSET=utf8mb4 COMMENT='求购应征';
+
+-- -----------------------------------------------------------------------------
+-- 50. 加急销售（卖家付费置顶，biz_listing.boost_until 同步刷新）
+-- -----------------------------------------------------------------------------
+CREATE TABLE biz_listing_boost (
+    id         BIGINT        NOT NULL AUTO_INCREMENT,
+    listing_id BIGINT        NOT NULL,
+    seller_id  BIGINT        NOT NULL,
+    days       INT           NOT NULL DEFAULT 3,
+    amount     DECIMAL(10,2) NOT NULL DEFAULT 0.00,
+    pay_no     VARCHAR(40)   NOT NULL DEFAULT '',
+    status     VARCHAR(16)   NOT NULL DEFAULT 'ACTIVE' COMMENT 'ACTIVE/EXPIRED/REFUNDED',
+    start_at   DATETIME      NOT NULL DEFAULT CURRENT_TIMESTAMP,
+    expire_at  DATETIME      NOT NULL,
+    created_at DATETIME      NOT NULL DEFAULT CURRENT_TIMESTAMP,
+    PRIMARY KEY (id),
+    KEY idx_listing (listing_id, status),
+    KEY idx_seller (seller_id, expire_at)
+) ENGINE=InnoDB DEFAULT CHARSET=utf8mb4 COMMENT='商品加急';
+
+-- -----------------------------------------------------------------------------
+-- 51. 内容审核记录（AI 规则审查 / 人工复核共用）
+-- -----------------------------------------------------------------------------
+CREATE TABLE sys_content_audit (
+    id         BIGINT       NOT NULL AUTO_INCREMENT,
+    biz_type   VARCHAR(16)  NOT NULL COMMENT 'LISTING/REVIEW/PROMO_NOTE',
+    biz_id     BIGINT       NOT NULL,
+    user_id    BIGINT       NOT NULL DEFAULT 0,
+    content    VARCHAR(500) NOT NULL DEFAULT '',
+    risk_level VARCHAR(16)  NOT NULL DEFAULT 'LOW' COMMENT 'LOW/MID/HIGH',
+    reason     VARCHAR(200) NOT NULL DEFAULT '',
+    status     VARCHAR(16)  NOT NULL DEFAULT 'PASS' COMMENT 'PASS/REVIEW/REJECT',
+    created_at DATETIME     NOT NULL DEFAULT CURRENT_TIMESTAMP,
+    PRIMARY KEY (id),
+    KEY idx_status_time (status, created_at),
+    KEY idx_biz (biz_type, biz_id)
+) ENGINE=InnoDB DEFAULT CHARSET=utf8mb4 COMMENT='内容审核';
+
+-- -----------------------------------------------------------------------------
+-- 52. 用户封禁记录（sys_user.status=FROZEN 的审计留痕）
+-- -----------------------------------------------------------------------------
+CREATE TABLE sys_user_ban (
+    id          BIGINT       NOT NULL AUTO_INCREMENT,
+    user_id     BIGINT       NOT NULL,
+    operator_id BIGINT       NOT NULL,
+    reason      VARCHAR(200) NOT NULL DEFAULT '',
+    days        INT          NOT NULL DEFAULT 0 COMMENT '0 表示永久',
+    start_at    DATETIME     NOT NULL DEFAULT CURRENT_TIMESTAMP,
+    end_at      DATETIME     NULL,
+    status      VARCHAR(16)  NOT NULL DEFAULT 'ACTIVE' COMMENT 'ACTIVE/RELEASED',
+    created_at  DATETIME     NOT NULL DEFAULT CURRENT_TIMESTAMP,
+    PRIMARY KEY (id),
+    KEY idx_user (user_id, status),
+    KEY idx_operator (operator_id)
+) ENGINE=InnoDB DEFAULT CHARSET=utf8mb4 COMMENT='用户封禁';

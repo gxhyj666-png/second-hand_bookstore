@@ -138,6 +138,11 @@ public class PaymentService {
 
     /** 商户会员购买：独立流水场景 MEMBERSHIP（orderId=0，orderNo 为空），mock 立即成功。 */
     public BizPayment chargeMembership(Long userId, Long merchantId, BigDecimal amount, String channel) {
+        return chargeScene(userId, "MEMBERSHIP", amount, channel);
+    }
+
+    /** 求购发布服务费（按册计）与加急置顶费共用：落一条独立场景流水，mock 立即成功。 */
+    public BizPayment chargeScene(Long userId, String scene, BigDecimal amount, String channel) {
         String ch = normalize(channel);
         requireAvailable(ch);
         LocalDateTime now = LocalDateTime.now();
@@ -146,7 +151,7 @@ public class PaymentService {
         p.setOrderId(0L);
         p.setOrderNo("");
         p.setUserId(userId);
-        p.setScene("MEMBERSHIP");
+        p.setScene(scene);
         p.setChannel(ch);
         p.setAmount(amount);
         p.setStatus("CREATED");

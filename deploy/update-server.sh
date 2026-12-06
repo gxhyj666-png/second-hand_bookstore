@@ -400,7 +400,88 @@ CREATE TABLE IF NOT EXISTS biz_promo_note (
   KEY idx_operator (operator_id),
   KEY idx_status (status)
 ) ENGINE=InnoDB DEFAULT CHARSET=utf8mb4 COMMENT='运营推广手记';
+-- P3：求购 / 加急 / 内容审核 / 封禁
+CREATE TABLE IF NOT EXISTS biz_want_demand (
+  id BIGINT NOT NULL AUTO_INCREMENT,
+  buyer_id BIGINT NOT NULL,
+  school_id BIGINT NOT NULL DEFAULT 0,
+  textbook_id BIGINT NOT NULL DEFAULT 0,
+  title VARCHAR(128) NOT NULL,
+  price_min DECIMAL(10,2) NOT NULL DEFAULT 0.00,
+  price_max DECIMAL(10,2) NOT NULL DEFAULT 0.00,
+  quantity INT NOT NULL DEFAULT 1,
+  status VARCHAR(16) NOT NULL DEFAULT 'OPEN' COMMENT 'OPEN/MATCHED/CLOSED',
+  note VARCHAR(300) NOT NULL DEFAULT '',
+  created_at DATETIME NOT NULL DEFAULT CURRENT_TIMESTAMP,
+  updated_at DATETIME NOT NULL DEFAULT CURRENT_TIMESTAMP ON UPDATE CURRENT_TIMESTAMP,
+  deleted TINYINT NOT NULL DEFAULT 0,
+  PRIMARY KEY (id),
+  KEY idx_school_status (school_id, status),
+  KEY idx_buyer (buyer_id, status)
+) ENGINE=InnoDB DEFAULT CHARSET=utf8mb4 COMMENT='求购需求';
+CREATE TABLE IF NOT EXISTS biz_want_reply (
+  id BIGINT NOT NULL AUTO_INCREMENT,
+  demand_id BIGINT NOT NULL,
+  seller_id BIGINT NOT NULL,
+  price DECIMAL(10,2) NOT NULL DEFAULT 0.00,
+  message VARCHAR(200) NOT NULL DEFAULT '',
+  status VARCHAR(16) NOT NULL DEFAULT 'PENDING' COMMENT 'PENDING/ACCEPTED/REJECTED',
+  created_at DATETIME NOT NULL DEFAULT CURRENT_TIMESTAMP,
+  PRIMARY KEY (id),
+  UNIQUE KEY uk_demand_seller (demand_id, seller_id),
+  KEY idx_demand (demand_id, status)
+) ENGINE=InnoDB DEFAULT CHARSET=utf8mb4 COMMENT='求购应征';
+CREATE TABLE IF NOT EXISTS biz_listing_boost (
+  id BIGINT NOT NULL AUTO_INCREMENT,
+  listing_id BIGINT NOT NULL,
+  seller_id BIGINT NOT NULL,
+  days INT NOT NULL DEFAULT 3,
+  amount DECIMAL(10,2) NOT NULL DEFAULT 0.00,
+  pay_no VARCHAR(40) NOT NULL DEFAULT '',
+  status VARCHAR(16) NOT NULL DEFAULT 'ACTIVE',
+  start_at DATETIME NOT NULL DEFAULT CURRENT_TIMESTAMP,
+  expire_at DATETIME NOT NULL,
+  created_at DATETIME NOT NULL DEFAULT CURRENT_TIMESTAMP,
+  PRIMARY KEY (id),
+  KEY idx_listing (listing_id, status),
+  KEY idx_seller (seller_id, expire_at)
+) ENGINE=InnoDB DEFAULT CHARSET=utf8mb4 COMMENT='商品加急';
+CREATE TABLE IF NOT EXISTS sys_content_audit (
+  id BIGINT NOT NULL AUTO_INCREMENT,
+  biz_type VARCHAR(16) NOT NULL,
+  biz_id BIGINT NOT NULL,
+  user_id BIGINT NOT NULL DEFAULT 0,
+  content VARCHAR(500) NOT NULL DEFAULT '',
+  risk_level VARCHAR(16) NOT NULL DEFAULT 'LOW',
+  reason VARCHAR(200) NOT NULL DEFAULT '',
+  status VARCHAR(16) NOT NULL DEFAULT 'PASS',
+  created_at DATETIME NOT NULL DEFAULT CURRENT_TIMESTAMP,
+  PRIMARY KEY (id),
+  KEY idx_status_time (status, created_at),
+  KEY idx_biz (biz_type, biz_id)
+) ENGINE=InnoDB DEFAULT CHARSET=utf8mb4 COMMENT='内容审核';
+CREATE TABLE IF NOT EXISTS sys_user_ban (
+  id BIGINT NOT NULL AUTO_INCREMENT,
+  user_id BIGINT NOT NULL,
+  operator_id BIGINT NOT NULL,
+  reason VARCHAR(200) NOT NULL DEFAULT '',
+  days INT NOT NULL DEFAULT 0,
+  start_at DATETIME NOT NULL DEFAULT CURRENT_TIMESTAMP,
+  end_at DATETIME NULL,
+  status VARCHAR(16) NOT NULL DEFAULT 'ACTIVE',
+  created_at DATETIME NOT NULL DEFAULT CURRENT_TIMESTAMP,
+  PRIMARY KEY (id),
+  KEY idx_user (user_id, status),
+  KEY idx_operator (operator_id)
+) ENGINE=InnoDB DEFAULT CHARSET=utf8mb4 COMMENT='用户封禁';
 SQL
+fi
+
+# P3 给商品加置顶到期列（幂等，MySQL 8 没有 ADD COLUMN IF NOT EXISTS）
+BOOST_COL=$(docker exec tl-mysql mysql -uroot -proot textbook_loop -N -e "select count(*) from information_schema.COLUMNS where TABLE_SCHEMA='textbook_loop' and TABLE_NAME='biz_listing' and COLUMN_NAME='boost_until'" 2>/dev/null)
+if [ "$BOOST_COL" = "0" ]; then
+  docker exec tl-mysql mysql -uroot -proot textbook_loop -e "ALTER TABLE biz_listing ADD COLUMN boost_until DATETIME NULL COMMENT '加急置顶到期时间' AFTER published_at, ADD KEY idx_boost (boost_until, status)" 2>/dev/null \
+    || fail E_SCHEMA "biz_listing 增加 boost_until 失败"
 fi
 
 echo "[5/8] 构建并启动容器（含前端，约 5-10 分钟）"
@@ -418,7 +499,7 @@ done
 
 echo "[7/8] 校验表数量"
 TABLES=$(docker exec tl-mysql mysql -uroot -proot textbook_loop -N -e 'show tables' 2>/dev/null | wc -l | tr -d ' ')
-[ "$TABLES" = "51" ] || fail E_TABLES "表数量是 $TABLES，期望 51"
+[ "$TABLES" = "56" ] || fail E_TABLES "表数量是 $TABLES，期望 56"
 
 echo "[8/8] 校验前端与登录"
 WEB=$(curl -s -o /dev/null -w '%{http_code}' http://127.0.0.1/)

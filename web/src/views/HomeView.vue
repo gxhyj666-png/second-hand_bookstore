@@ -216,6 +216,8 @@ const tiles = computed(() => [
   { text: '接龙', path: '/group-buys', icon: 'friends-o', bg: '#eef3ff', color: '#3b6fd4' },
   { text: '自提点', path: '/pickup', icon: 'location-o', bg: '#f3eefe', color: '#7a4fd0' },
   { text: '收藏', path: '/favorites', icon: 'star-o', bg: '#fff7e6', color: '#b26a00' },
+  { text: '求购', path: '/wants', icon: 'gift-o', bg: '#e8f6ef', color: '#1f7a4d' },
+  { text: '榜单', path: '/rankings', icon: 'chart-trending-o', bg: '#fdeff1', color: '#b23a5b' },
   {
     text: '消息',
     path: '/notices',
@@ -491,7 +493,7 @@ onActivated(() => {
   margin: -26px 0 4px;
   padding: 14px 8px 10px;
   display: grid;
-  grid-template-columns: repeat(6, minmax(0, 1fr));
+  grid-template-columns: repeat(8, minmax(0, 1fr));
   gap: 4px;
   background: var(--card);
   border-radius: var(--radius-lg);
@@ -618,7 +620,7 @@ onActivated(() => {
 }
 @media (max-width: 520px) {
   .tiles {
-    grid-template-columns: repeat(3, minmax(0, 1fr));
+    grid-template-columns: repeat(4, minmax(0, 1fr));
     row-gap: 10px;
     padding: 12px 6px;
   }

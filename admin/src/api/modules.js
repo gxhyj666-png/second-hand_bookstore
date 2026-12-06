@@ -188,3 +188,27 @@ export function adminPromoNotes(params) {
 export function reviewPromoNote(id, data) {
   return request.post(`/v1/admin/promo-notes/${id}/review`, data) // { approved, reason }
 }
+
+export function adminAudits(params) {
+  return request.get('/v1/admin/audits', { params })
+}
+
+export function reviewAudit(id, data) {
+  return request.post(`/v1/admin/audits/${id}/review`, data) // { approved, reason }
+}
+
+export function adminBans(params) {
+  return request.get('/v1/admin/bans', { params })
+}
+
+export function banUser(id, data) {
+  return request.post(`/v1/admin/users/${id}/ban`, data) // { days, reason }
+}
+
+export function unbanUser(id) {
+  return request.post(`/v1/admin/users/${id}/unban`)
+}
+
+export function adminLogs(params) {
+  return request.get('/v1/admin/logs', { params })
+}

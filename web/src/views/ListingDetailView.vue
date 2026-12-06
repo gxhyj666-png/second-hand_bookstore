@@ -263,6 +263,16 @@
               编辑
             </van-button>
             <van-button
+              v-if="listing?.status === 'ON_SALE'"
+              class="boost-btn"
+              round
+              plain
+              type="warning"
+              @click="showBoost = true"
+            >
+              加急
+            </van-button>
+            <van-button
               v-if="listing?.status === 'OFFLINE'"
               class="online-btn"
               round
@@ -398,13 +408,36 @@
       </div>
     </div>
   </div>
+
+  <van-popup v-model:show="showBoost" round position="bottom">
+    <div class="sheet">
+      <p class="sheet-title">加急推广</p>
+      <p class="muted sheet-sub">加急期间在“最新”和搜索结果里优先展示，按 5 元 / 3 天计费。</p>
+      <div class="boost-days">
+        <button
+          v-for="d in [3, 7, 15]"
+          :key="d"
+          type="button"
+          :class="['boost-opt', Number(boostDays) === d && 'on']"
+          @click="boostDays = d"
+        >
+          {{ d }} 天
+        </button>
+      </div>
+      <p class="boost-fee">应付 <b>¥{{ boostFee }}</b></p>
+      <p v-if="boostUntil" class="muted sheet-sub">当前加急至 {{ boostUntil }}</p>
+      <div class="popup-foot">
+        <van-button block round type="primary" :loading="boostBusy" @click="buyBoost">立即加急</van-button>
+      </div>
+    </div>
+  </van-popup>
 </template>
 
 <script setup>
 import { computed, onMounted, ref } from 'vue'
 import { useRoute, useRouter } from 'vue-router'
 import { showConfirmDialog, showImagePreview, showToast } from 'vant'
-import { catalogApi, conversationApi, listingApi, orderApi, pickupApi, socialApi } from '@/api'
+import { boostApi, catalogApi, conversationApi, listingApi, orderApi, pickupApi, socialApi } from '@/api'
 import { useUserStore } from '@/store/user'
 import {
   conditionText,
@@ -454,6 +487,10 @@ const favBusy = ref(false)
 const offlining = ref(false)
 const onlining = ref(false)
 const chatBusy = ref(false)
+const showBoost = ref(false)
+const boostDays = ref(3)
+const boostBusy = ref(false)
+const boostUntil = ref('')
 
 const listing = computed(() => detail.value?.listing || null)
 const textbook = computed(() => detail.value?.textbook || null)
@@ -603,6 +640,7 @@ async function load() {
     loadReviews(sellerId)
     loadSimilar(res?.listing)
     loadSellerStats(sellerId)
+    loadBoost()
   } catch {
     detail.value = null
     loadError.value = '教材不存在或已下架'
@@ -781,6 +819,34 @@ async function online() {
     // 请求层已经提示
   } finally {
     onlining.value = false
+  }
+}
+
+const boostFee = computed(() => (Math.ceil(Number(boostDays.value) / 3) * 5).toFixed(2))
+
+async function loadBoost() {
+  if (!isOwner.value) return
+  try {
+    const res = await boostApi.active(id)
+    boostUntil.value = res?.expireAt || res?.boostUntil || ''
+  } catch {
+    boostUntil.value = ''
+  }
+}
+
+async function buyBoost() {
+  if (boostBusy.value) return
+  boostBusy.value = true
+  try {
+    await boostApi.buy(id, { days: Number(boostDays.value), channel: 'MOCK' })
+    showToast('加急已生效，检索排到最前')
+    showBoost.value = false
+    await loadBoost()
+    await load()
+  } catch {
+    // 请求层已经提示
+  } finally {
+    boostBusy.value = false
   }
 }
 
@@ -1585,4 +1651,11 @@ onMounted(load)
     flex: 0 0 240px;
   }
 }
+</style>
+<style scoped>
+.boost-days { display: flex; gap: 8px; margin: 12px 0; }
+.boost-opt { flex: 1; border: 1px solid #e3e7e4; background: #fff; color: #4b5751; border-radius: 10px; padding: 10px 0; font-size: 13px; }
+.boost-opt.on { border-color: #b3452f; color: #b3452f; background: #fff6f2; font-weight: 600; }
+.boost-fee { font-size: 13px; color: #4b5751; }
+.boost-fee b { color: #b3452f; font-size: 18px; }
 </style>

@@ -1846,6 +1846,117 @@ await step('会员 / 分销 / 提现 / 手记后台统计接口', async () => {
   return `提现已打款 ${st.paid} 笔 / 会员 ${ms.length} / 分销 ${ds.total}`;
 });
 
+// ---------------------------------------------------------------- 16 求购 / 加急 / 榜单 / 审核 / 封禁
+section('16 P3 求购 / 加急 / 榜单 / 内容审核 / 封禁');
+
+let p3DemandId = null;
+
+await step('求购发布（2 元/本）并出现在本校广场', async () => {
+  const r = await api('POST', '/v1/wants', {
+    token: buyerToken,
+    body: { title: `流程求购-${uniq()}`, priceMin: 5, priceMax: 12, quantity: 2, note: '需无笔记', channel: 'MOCK' },
+  });
+  const demand = r.demand;
+  if (!demand?.id) throw new Error(`求购发布返回异常：${JSON.stringify(r)}`);
+  if (Number(r.fee) !== 4) throw new Error(`2 本求购费用应为 4 元：${r.fee}`);
+  p3DemandId = demand.id;
+  const list = await api('GET', '/v1/wants?schoolId=1&page=1&size=50', { token: buyerToken });
+  if (!(list.records || []).some((x) => x.id === demand.id)) throw new Error('本校求购广场看不到刚发布的需求');
+  return `demand=${demand.id} fee=${r.fee}`;
+});
+
+await step('卖家应征 → 买家选中（MATCHED），重复应征 40900', async () => {
+  const reply = await api('POST', `/v1/wants/${p3DemandId}/reply`, {
+    token: p2Seller3Token,
+    body: { price: 10, message: '9 成新，可约图书馆' },
+  });
+  if (reply.status !== 'PENDING') throw new Error(`应征状态应为 PENDING：${reply.status}`);
+  await expectFail(
+    '重复应征应 40900',
+    () => api('POST', `/v1/wants/${p3DemandId}/reply`, { token: p2Seller3Token, body: { price: 9 } }),
+    /40900/,
+  );
+  const replies = await api('GET', `/v1/wants/${p3DemandId}/replies`, { token: buyerToken });
+  const hit = (replies || []).find((x) => x.id === reply.id);
+  if (!hit) throw new Error('买家看不到卖家的应征');
+  const accepted = await api('POST', `/v1/wants/replies/${reply.id}/accept`, { token: buyerToken });
+  if (accepted.demand?.status !== 'MATCHED') throw new Error(`选中后需求应为 MATCHED：${accepted.demand?.status}`);
+  return `reply=${reply.id} -> MATCHED`;
+});
+
+await step('加急置顶：5 元 / 3 天，检索排序优先', async () => {
+  const mine = await api('GET', '/v1/listings/mine?page=1&size=20', { token: p2Seller3Token });
+  const row = (mine.records || []).find((x) => x.status === 'ON_SALE');
+  if (!row) throw new Error('卖家没有在售商品可加急');
+  const boost = await api('POST', `/v1/listings/${row.id}/boost`, {
+    token: p2Seller3Token,
+    body: { days: 3, channel: 'MOCK' },
+  });
+  if (Number(boost.amount) !== 5) throw new Error(`3 天加急应付 5 元：${boost.amount}`);
+  const first = await api('GET', '/v1/listings?page=1&size=5&sort=newest');
+  if (Number(first.records?.[0]?.id) !== Number(row.id)) {
+    throw new Error(`加急商品应排检索首位，实际 ${first.records?.[0]?.id}`);
+  }
+  return `listing=${row.id} amount=${boost.amount} 首位`;
+});
+
+await step('榜单与 AI 推荐：三类榜单 + 同校推荐理由', async () => {
+  const books = await api('GET', '/v1/rankings?type=textbook&limit=5');
+  const sellers = await api('GET', '/v1/rankings?type=seller&limit=5');
+  const schools = await api('GET', '/v1/rankings?type=school&limit=5');
+  if (!(books.length && sellers.length && schools.length)) throw new Error('三类榜单都应有数据');
+  const ai = await api('GET', '/v1/recommend/ai?schoolId=1&limit=4');
+  if (!ai.length) throw new Error('AI 推荐为空');
+  if (!ai[0].reason) throw new Error('AI 推荐应带理由');
+  return `教材 ${books.length} / 卖家 ${sellers.length} / 学校 ${schools.length}；推荐 ${ai.length}（${ai[0].reason}）`;
+});
+
+await step('内容审核：中风险发布进复核 → 驳回下架', async () => {
+  const listing = await api('POST', '/v1/listings', {
+    token: p2Seller3Token,
+    body: {
+      textbookId: 1,
+      courseId: 1,
+      price: 20,
+      condition: 'GOOD',
+      description: '可以加微信付款，脱离平台更便宜',
+      dorm: '',
+      images: SEVEN_PHOTOS,
+    },
+  });
+  const pending = await api('GET', '/v1/admin/audits?status=REVIEW&page=1&size=50', { token: p2AdminToken });
+  const hit = (pending.records || []).find((x) => Number(x.bizId) === Number(listing.id));
+  if (!hit) throw new Error('中风险内容没有进入待复核列表');
+  await api('POST', `/v1/admin/audits/${hit.id}/review`, {
+    token: p2AdminToken,
+    body: { approved: false, reason: '引导站外交易' },
+  });
+  const recheck = await api('GET', '/v1/admin/audits?status=REJECT&page=1&size=50', { token: p2AdminToken });
+  const reviewed = (recheck.records || []).find((x) => Number(x.id) === Number(hit.id));
+  if (!reviewed) throw new Error('审核驳回后记录状态应为 REJECT');
+  const detail = await api('GET', `/v1/listings/${listing.id}`);
+  if (detail.listing?.status !== 'REJECTED') throw new Error(`商品应被下架为 REJECTED：${detail.listing?.status}`);
+  return `audit=${hit.id} listing=${listing.id} -> REJECTED`;
+});
+
+await step('封禁与解封：FROZEN 无法登录，解封恢复', async () => {
+  const phone = `137${String(Date.now()).slice(-8)}`;
+  const fresh = await smsLogin(phone);
+  const uid = fresh.user?.id;
+  if (!uid) throw new Error('新账号登录未返回用户 id');
+  await api('POST', `/v1/admin/users/${uid}/ban`, {
+    token: p2AdminToken,
+    body: { days: 7, reason: '自动化流程验证' },
+  });
+  await expectFail('被封禁账号应无法登录', () => smsLogin(phone), /40900|40300|封禁|FROZEN|冻结/);
+  const bans = await api('GET', '/v1/admin/bans?status=ACTIVE&page=1&size=50', { token: p2AdminToken });
+  if (!(bans.records || []).some((b) => Number(b.userId) === Number(uid))) throw new Error('封禁列表缺少该账号');
+  await api('POST', `/v1/admin/users/${uid}/unban`, { token: p2AdminToken });
+  const back = await smsLogin(phone);
+  if (!back.token) throw new Error('解封后应能重新登录');
+  return `user=${uid} 封禁 → 解封 → 可登录`;
+});
+
 // ---------------------------------------------------------------- 汇总
 console.log(`\n${C.cyan}=== 分模块结果 ===${C.reset}`);
 for (const [name, r] of sectionResults) {

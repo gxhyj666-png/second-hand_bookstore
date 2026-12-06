@@ -205,6 +205,7 @@ CREATE TABLE IF NOT EXISTS biz_listing (
     favorite_count INT          NOT NULL DEFAULT 0,
     reject_reason  VARCHAR(255) NOT NULL DEFAULT '',
     published_at   DATETIME     NULL,
+    boost_until    DATETIME     NULL,
     created_at     DATETIME     NOT NULL DEFAULT CURRENT_TIMESTAMP,
     updated_at     DATETIME     NOT NULL DEFAULT CURRENT_TIMESTAMP,
     deleted        TINYINT      NOT NULL DEFAULT 0,
@@ -949,6 +950,90 @@ CREATE TABLE IF NOT EXISTS biz_promo_note (
     PRIMARY KEY (id)
 );
 
+-- -----------------------------------------------------------------------------
+-- 48. 求购需求（买家按 2 元/本付费发布，卖家应征）
+-- -----------------------------------------------------------------------------
+CREATE TABLE IF NOT EXISTS biz_want_demand (
+    id          BIGINT        NOT NULL AUTO_INCREMENT,
+    buyer_id    BIGINT        NOT NULL,
+    school_id   BIGINT        NOT NULL DEFAULT 0,
+    textbook_id BIGINT        NOT NULL DEFAULT 0,
+    title       VARCHAR(128)  NOT NULL,
+    price_min   DECIMAL(10,2) NOT NULL DEFAULT 0.00,
+    price_max   DECIMAL(10,2) NOT NULL DEFAULT 0.00,
+    quantity    INT           NOT NULL DEFAULT 1,
+    status      VARCHAR(16)   NOT NULL DEFAULT 'OPEN',
+    note        VARCHAR(300)  NOT NULL DEFAULT '',
+    created_at  DATETIME      NOT NULL DEFAULT CURRENT_TIMESTAMP,
+    updated_at  DATETIME      NOT NULL DEFAULT CURRENT_TIMESTAMP,
+    deleted     TINYINT       NOT NULL DEFAULT 0,
+    PRIMARY KEY (id)
+);
+
+-- -----------------------------------------------------------------------------
+-- 49. 求购应征（一个卖家对一条需求只能应征一次）
+-- -----------------------------------------------------------------------------
+CREATE TABLE IF NOT EXISTS biz_want_reply (
+    id         BIGINT        NOT NULL AUTO_INCREMENT,
+    demand_id  BIGINT        NOT NULL,
+    seller_id  BIGINT        NOT NULL,
+    price      DECIMAL(10,2) NOT NULL DEFAULT 0.00,
+    message    VARCHAR(200)  NOT NULL DEFAULT '',
+    status     VARCHAR(16)   NOT NULL DEFAULT 'PENDING',
+    created_at DATETIME      NOT NULL DEFAULT CURRENT_TIMESTAMP,
+    PRIMARY KEY (id),
+    CONSTRAINT biz_want_reply_uk_demand_seller UNIQUE (demand_id, seller_id)
+);
+
+-- -----------------------------------------------------------------------------
+-- 50. 加急销售（卖家付费置顶，biz_listing.boost_until 同步刷新）
+-- -----------------------------------------------------------------------------
+CREATE TABLE IF NOT EXISTS biz_listing_boost (
+    id         BIGINT        NOT NULL AUTO_INCREMENT,
+    listing_id BIGINT        NOT NULL,
+    seller_id  BIGINT        NOT NULL,
+    days       INT           NOT NULL DEFAULT 3,
+    amount     DECIMAL(10,2) NOT NULL DEFAULT 0.00,
+    pay_no     VARCHAR(40)   NOT NULL DEFAULT '',
+    status     VARCHAR(16)   NOT NULL DEFAULT 'ACTIVE',
+    start_at   DATETIME      NOT NULL DEFAULT CURRENT_TIMESTAMP,
+    expire_at  DATETIME      NOT NULL,
+    created_at DATETIME      NOT NULL DEFAULT CURRENT_TIMESTAMP,
+    PRIMARY KEY (id)
+);
+
+-- -----------------------------------------------------------------------------
+-- 51. 内容审核记录（AI 规则审查 / 人工复核共用）
+-- -----------------------------------------------------------------------------
+CREATE TABLE IF NOT EXISTS sys_content_audit (
+    id         BIGINT       NOT NULL AUTO_INCREMENT,
+    biz_type   VARCHAR(16)  NOT NULL,
+    biz_id     BIGINT       NOT NULL,
+    user_id    BIGINT       NOT NULL DEFAULT 0,
+    content    VARCHAR(500) NOT NULL DEFAULT '',
+    risk_level VARCHAR(16)  NOT NULL DEFAULT 'LOW',
+    reason     VARCHAR(200) NOT NULL DEFAULT '',
+    status     VARCHAR(16)  NOT NULL DEFAULT 'PASS',
+    created_at DATETIME     NOT NULL DEFAULT CURRENT_TIMESTAMP,
+    PRIMARY KEY (id)
+);
+
+-- -----------------------------------------------------------------------------
+-- 52. 用户封禁记录（sys_user.status=FROZEN 的审计留痕）
+-- -----------------------------------------------------------------------------
+CREATE TABLE IF NOT EXISTS sys_user_ban (
+    id          BIGINT       NOT NULL AUTO_INCREMENT,
+    user_id     BIGINT       NOT NULL,
+    operator_id BIGINT       NOT NULL,
+    reason      VARCHAR(200) NOT NULL DEFAULT '',
+    days        INT          NOT NULL DEFAULT 0,
+    start_at    DATETIME     NOT NULL DEFAULT CURRENT_TIMESTAMP,
+    end_at      DATETIME     NULL,
+    status      VARCHAR(16)  NOT NULL DEFAULT 'ACTIVE',
+    created_at  DATETIME     NOT NULL DEFAULT CURRENT_TIMESTAMP,
+    PRIMARY KEY (id)
+);
+
 
 -- -----------------------------------------------------------------------------
 -- 普通索引（MySQL 里写在 CREATE TABLE 的 KEY 行，H2 需要单独 CREATE INDEX）
@@ -973,6 +1058,7 @@ CREATE INDEX IF NOT EXISTS biz_listing_idx_course_status ON biz_listing (course_
 CREATE INDEX IF NOT EXISTS biz_listing_idx_status_time ON biz_listing (status, published_at);
 CREATE INDEX IF NOT EXISTS biz_listing_idx_merchant_status ON biz_listing (merchant_id, status);
 CREATE INDEX IF NOT EXISTS biz_listing_idx_school_status ON biz_listing (school_id, status);
+CREATE INDEX IF NOT EXISTS biz_listing_idx_boost ON biz_listing (boost_until, status);
 CREATE INDEX IF NOT EXISTS biz_listing_image_idx_listing ON biz_listing_image (listing_id, sort_no);
 CREATE INDEX IF NOT EXISTS biz_listing_image_idx_md5 ON biz_listing_image (md5);
 CREATE INDEX IF NOT EXISTS biz_favorite_idx_listing ON biz_favorite (listing_id);
@@ -1031,3 +1117,12 @@ CREATE INDEX IF NOT EXISTS biz_recycle_order_idx_seller ON biz_recycle_order (se
 CREATE INDEX IF NOT EXISTS biz_recycle_order_idx_merchant ON biz_recycle_order (merchant_id, status);
 CREATE INDEX IF NOT EXISTS biz_promo_note_idx_operator ON biz_promo_note (operator_id, status);
 CREATE INDEX IF NOT EXISTS biz_promo_note_idx_status ON biz_promo_note (status, created_at);
+CREATE INDEX IF NOT EXISTS biz_want_demand_idx_school_status ON biz_want_demand (school_id, status);
+CREATE INDEX IF NOT EXISTS biz_want_demand_idx_buyer ON biz_want_demand (buyer_id, status);
+CREATE INDEX IF NOT EXISTS biz_want_reply_idx_demand ON biz_want_reply (demand_id, status);
+CREATE INDEX IF NOT EXISTS biz_listing_boost_idx_listing ON biz_listing_boost (listing_id, status);
+CREATE INDEX IF NOT EXISTS biz_listing_boost_idx_seller ON biz_listing_boost (seller_id, expire_at);
+CREATE INDEX IF NOT EXISTS sys_content_audit_idx_status_time ON sys_content_audit (status, created_at);
+CREATE INDEX IF NOT EXISTS sys_content_audit_idx_biz ON sys_content_audit (biz_type, biz_id);
+CREATE INDEX IF NOT EXISTS sys_user_ban_idx_user ON sys_user_ban (user_id, status);
+CREATE INDEX IF NOT EXISTS sys_user_ban_idx_operator ON sys_user_ban (operator_id);

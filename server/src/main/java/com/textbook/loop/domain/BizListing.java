@@ -83,6 +83,9 @@ public class BizListing implements Serializable {
     /** 上架时间（排序用） */
     private LocalDateTime publishedAt;
 
+    /** 加急置顶到期时间，检索排序优先 */
+    private LocalDateTime boostUntil;
+
     @TableField(fill = FieldFill.INSERT)
     private LocalDateTime createdAt;
 

@@ -104,6 +104,24 @@ const routes = [
         meta: { title: '手记审核', icon: 'Document', group: '平台管理' }
       },
       {
+        path: 'audits',
+        name: 'Audits',
+        component: () => import('@/views/audit/Index.vue'),
+        meta: { title: '内容审核', icon: 'Warning', group: '平台管理' }
+      },
+      {
+        path: 'bans',
+        name: 'Bans',
+        component: () => import('@/views/ban/Index.vue'),
+        meta: { title: '封禁管理', icon: 'Lock', group: '平台管理' }
+      },
+      {
+        path: 'logs',
+        name: 'Logs',
+        component: () => import('@/views/log/Index.vue'),
+        meta: { title: '操作日志', icon: 'Tickets', group: '平台管理' }
+      },
+      {
         path: 'academic/overview',
         name: 'AcademicOverview',
         component: () => import('@/views/academic/Overview.vue'),

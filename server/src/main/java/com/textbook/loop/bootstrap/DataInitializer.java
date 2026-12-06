@@ -45,6 +45,7 @@ public class DataInitializer implements CommandLineRunner {
             migrateSchoolCatalog();
             migrateMultiSchoolDemo();
             migrateGrowthDemo();
+            migrateP3Demo();
             migrateListingMedia();
             return;
         }
@@ -188,6 +189,7 @@ public class DataInitializer implements CommandLineRunner {
         jdbc.update("update sys_user set merchant_id=? where id=?", 1L, 3L);
         jdbc.update("update biz_listing set merchant_id=? where seller_id=?", 1L, 3L);
         seedGrowthDemo(buyerId, sellerId, clerkId, operatorId);
+        seedP3Demo(buyerId, sellerId);
 
         log.info("示例数据初始化完成：admin/13800000001 admin123；其余账号密码 123456；团长陈班长 13800000005，接龙码 JY2026");
     }
@@ -367,6 +369,10 @@ public class DataInitializer implements CommandLineRunner {
         seedGrowthDemo(userId("13800000002"), userId("13800000003"), userId("13800000004"), userId("13800000006"));
     }
 
+    private void migrateP3Demo() {
+        seedP3Demo(userId("13800000002"), userId("13800000003"));
+    }
+
     private void seedGrowthDemo(long buyerId, long sellerId, long clerkId, long operatorId) {
         if (buyerId == 0 || sellerId == 0) {
             return;
@@ -415,6 +421,63 @@ public class DataInitializer implements CommandLineRunner {
                     "PENDING");
         }
     }
+
+    /** P3 演示数据：求购 + 应征、加急置顶、内容审核、封禁账号（全部按表内是否已有数据幂等）。 */
+    private void seedP3Demo(long buyerId, long sellerId) {
+        if (buyerId == 0 || sellerId == 0) {
+            return;
+        }
+        Long wants = jdbc.queryForObject("select count(*) from biz_want_demand", Long.class);
+        if (wants == null || wants == 0) {
+            jdbc.update("insert into biz_want_demand (buyer_id, school_id, textbook_id, title, price_min, price_max, "
+                            + "quantity, status, note) values (?,?,?,?,?,?,?,?,?)",
+                    buyerId, 1L, 0L, "数据结构与算法分析（第 2 版）", new BigDecimal("10.00"),
+                    new BigDecimal("25.00"), 2, "OPEN", "需无笔记、带光盘优先，桂航校内面交");
+            long demandId = jdbc.queryForObject("select id from biz_want_demand order by id desc limit 1", Long.class);
+            jdbc.update("insert into biz_want_reply (demand_id, seller_id, price, message, status) values (?,?,?,?,?)",
+                    demandId, sellerId, new BigDecimal("18.00"), "9 成新，无笔记，可约图书馆门口", "PENDING");
+        }
+        Long boosts = jdbc.queryForObject("select count(*) from biz_listing_boost", Long.class);
+        if (boosts == null || boosts == 0) {
+            Long listingId = jdbc.queryForObject("select id from biz_listing where seller_id=? and status='ON_SALE' "
+                    + "order by id limit 1", Long.class, sellerId);
+            if (listingId != null) {
+                LocalDateTime until = LocalDateTime.now().plusDays(3);
+                jdbc.update("update biz_listing set boost_until=? where id=?", until, listingId);
+                jdbc.update("insert into biz_listing_boost (listing_id, seller_id, days, amount, pay_no, status, "
+                                + "start_at, expire_at) values (?,?,?,?,?,?,?,?)",
+                        listingId, sellerId, 3, new BigDecimal("5.00"), "MOCK-BOOST-001", "ACTIVE",
+                        LocalDateTime.now(), until);
+            }
+        }
+        Long audits = jdbc.queryForObject("select count(*) from sys_content_audit", Long.class);
+        if (audits == null || audits == 0) {
+            jdbc.update("insert into sys_content_audit (biz_type, biz_id, user_id, content, risk_level, reason, status) "
+                            + "values (?,?,?,?,?,?,?)",
+                    "LISTING", 0L, sellerId, "商品描述：可加微信付款，脱离平台更便宜", "MID",
+                    "疑似风险词：加微信付款、脱离平台", "REVIEW");
+            jdbc.update("insert into sys_content_audit (biz_type, biz_id, user_id, content, risk_level, reason, status) "
+                            + "values (?,?,?,?,?,?,?)",
+                    "LISTING", 0L, buyerId, "教材 8 成新，有少量笔记，可当面验货", "LOW", "", "PASS");
+        }
+        Long bans = jdbc.queryForObject("select count(*) from sys_user_ban", Long.class);
+        if (bans == null || bans == 0) {
+            Long exists = jdbc.queryForObject("select count(*) from sys_user where phone='13800000008'", Long.class);
+            if (exists == null || exists == 0) {
+                jdbc.update("insert into sys_user (nickname, phone, real_name, student_no, school_id, college, major, "
+                                + "grade, dorm, credit_score, role, verify_state, status, avatar) "
+                                + "values (?,?,?,?,?,?,?,?,?,?,?,?,?,?)",
+                        "封禁演示", "13800000008", "封禁演示", "", 1L, "计算机学院", "软件工程", "2023级", "",
+                        60, "STUDENT", "NONE", "FROZEN", "");
+                long bannedId = jdbc.queryForObject("select id from sys_user where phone='13800000008'", Long.class);
+                jdbc.update("insert into sys_user_ban (user_id, operator_id, reason, days, start_at, end_at, status) "
+                                + "values (?,?,?,?,?,?,?)",
+                        bannedId, 0L, "多次发布违规信息（演示）", 7, LocalDateTime.now(),
+                        LocalDateTime.now().plusDays(7), "ACTIVE");
+            }
+        }
+    }
+
 
     /** 教务账号（幂等）：主身份 ACADEMIC + 附加身份，绑定学校 1。 */
     private long ensureAcademicAccount() {

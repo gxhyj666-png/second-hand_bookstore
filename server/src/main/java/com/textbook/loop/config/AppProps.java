@@ -45,6 +45,26 @@ public class AppProps {
     private double withdrawMinAmount = 10.0;
     /** 上传文件落盘目录（图片/视频），生产可指向对象存储挂载点 */
     private String uploadDir = "./uploads";
+    /** 文件存储通道：LOCAL（本地落盘）/ OSS（阿里云对象存储，需配 oss-*） */
+    private String uploadProvider = "LOCAL";
+    /** OSS Endpoint，如 oss-cn-shenzhen.aliyuncs.com */
+    private String ossEndpoint = "";
+    /** OSS Bucket */
+    private String ossBucket = "";
+    /** OSS AccessKeyId */
+    private String ossAccessKeyId = "";
+    /** OSS AccessKeySecret */
+    private String ossAccessKeySecret = "";
+    /** OSS 公网访问前缀（CDN 或 https://<bucket>.<endpoint>） */
+    private String ossPublicBase = "";
+    /** AI 能力通道：RULE（本地敏感词 + 规则推荐）/ LLM（接真实模型，需先实现 ApiAiProvider） */
+    private String aiProvider = "RULE";
+    /** 求购需求服务费：元/本 */
+    private double wantPricePerCopy = 2.0;
+    /** 加急销售单价（元/周期） */
+    private double boostPrice = 5.0;
+    /** 加急周期天数 */
+    private int boostDays = 3;
     /** 核销码签名密钥 */
     private String verifySecret = "verify-code-dev-secret-please-change";
     /** 核销码轮换窗口（秒） */
@@ -356,6 +376,86 @@ public class AppProps {
 
     public void setUploadDir(String uploadDir) {
         this.uploadDir = uploadDir;
+    }
+
+    public String getUploadProvider() {
+        return uploadProvider;
+    }
+
+    public void setUploadProvider(String uploadProvider) {
+        this.uploadProvider = uploadProvider;
+    }
+
+    public String getOssEndpoint() {
+        return ossEndpoint;
+    }
+
+    public void setOssEndpoint(String ossEndpoint) {
+        this.ossEndpoint = ossEndpoint;
+    }
+
+    public String getOssBucket() {
+        return ossBucket;
+    }
+
+    public void setOssBucket(String ossBucket) {
+        this.ossBucket = ossBucket;
+    }
+
+    public String getOssAccessKeyId() {
+        return ossAccessKeyId;
+    }
+
+    public void setOssAccessKeyId(String ossAccessKeyId) {
+        this.ossAccessKeyId = ossAccessKeyId;
+    }
+
+    public String getOssAccessKeySecret() {
+        return ossAccessKeySecret;
+    }
+
+    public void setOssAccessKeySecret(String ossAccessKeySecret) {
+        this.ossAccessKeySecret = ossAccessKeySecret;
+    }
+
+    public String getOssPublicBase() {
+        return ossPublicBase;
+    }
+
+    public void setOssPublicBase(String ossPublicBase) {
+        this.ossPublicBase = ossPublicBase;
+    }
+
+    public String getAiProvider() {
+        return aiProvider;
+    }
+
+    public void setAiProvider(String aiProvider) {
+        this.aiProvider = aiProvider;
+    }
+
+    public double getWantPricePerCopy() {
+        return wantPricePerCopy;
+    }
+
+    public void setWantPricePerCopy(double wantPricePerCopy) {
+        this.wantPricePerCopy = wantPricePerCopy;
+    }
+
+    public double getBoostPrice() {
+        return boostPrice;
+    }
+
+    public void setBoostPrice(double boostPrice) {
+        this.boostPrice = boostPrice;
+    }
+
+    public int getBoostDays() {
+        return boostDays;
+    }
+
+    public void setBoostDays(int boostDays) {
+        this.boostDays = boostDays;
     }
 
     public String getVerifySecret() {

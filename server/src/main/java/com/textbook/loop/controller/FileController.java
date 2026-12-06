@@ -2,6 +2,7 @@ package com.textbook.loop.controller;
 
 import com.textbook.loop.common.ApiResponse;
 import com.textbook.loop.common.BizException;
+import com.textbook.loop.service.FileStorageService;
 import org.springframework.core.io.FileSystemResource;
 import org.springframework.core.io.Resource;
 import org.springframework.http.CacheControl;
@@ -18,21 +19,17 @@ import org.springframework.web.multipart.MultipartFile;
 import java.io.IOException;
 import java.nio.file.Files;
 import java.nio.file.Path;
-import java.nio.file.Paths;
 import java.time.Duration;
 import java.time.LocalDate;
 import java.time.format.DateTimeFormatter;
-import java.util.LinkedHashMap;
 import java.util.List;
 import java.util.Locale;
 import java.util.Map;
 import java.util.UUID;
 
 /**
- * 存储接口：图片与视频统一上传到本地 data/uploads，按 年月 分目录存放。
+ * 存储接口：图片与视频统一上传，落盘位置由 {@link FileStorageService} 的 provider 决定（LOCAL / OSS）。
  * 返回可直接用于商品封面、七张实拍图、视频与认证材料的 URL。
- *
- * <p>生产环境把 {@code app.upload-dir} 指向对象存储挂载目录，或替换为 OSS/S3 实现，接口不变。</p>
  */
 @RestController
 @RequestMapping("/v1/files")
@@ -43,10 +40,10 @@ public class FileController {
             "jpg", "jpeg", "png", "webp", "gif", "bmp",
             "mp4", "mov", "m4v", "webm");
 
-    private final Path root;
+    private final FileStorageService storage;
 
-    public FileController(com.textbook.loop.config.AppProps props) {
-        this.root = Paths.get(props.getUploadDir()).toAbsolutePath().normalize();
+    public FileController(FileStorageService storage) {
+        this.storage = storage;
     }
 
     @PostMapping("/upload")
@@ -76,26 +73,8 @@ public class FileController {
         }
 
         String month = LocalDate.now().format(MONTH_FMT);
-        Path dir = root.resolve(month);
-        Files.createDirectories(dir);
         String name = UUID.randomUUID().toString().replace("-", "") + "." + ext;
-        Path target = dir.resolve(name);
-        file.transferTo(target.toFile());
-
-        // 返回站内相对地址：前端 <img>/<video> 直接用它，开发期走 Vite 的 /api 代理，
-        // 线上走 Nginx 的 /api 反代。别用 ServletUriComponentsBuilder 拼绝对地址——
-        // 那样会带上后端自身的主机名（容器里是 http://127.0.0.1:8088，或线上的
-        // http://域名/v1/files，而 Nginx 只代理 /api/），图片照样 404。
-        String url = "/api/v1/files/" + month + "/" + name;
-
-        Map<String, Object> data = new LinkedHashMap<>();
-        data.put("url", url);
-        data.put("path", "/v1/files/" + month + "/" + name);
-        data.put("name", name);
-        data.put("size", file.getSize());
-        data.put("contentType", file.getContentType());
-        data.put("kind", video ? "video" : "image");
-        return ApiResponse.ok(data);
+        return ApiResponse.ok(storage.store(file, month, name, ext, video));
     }
 
     @GetMapping("/{month}/{name}")
@@ -103,7 +82,8 @@ public class FileController {
         if (!month.matches("\\d{6}") || !name.matches("[A-Za-z0-9]+\\.(jpg|jpeg|png|webp|gif|bmp|mp4|mov|m4v|webm)")) {
             throw BizException.badRequest("文件名不合法");
         }
-        Path file = root.resolve(month).resolve(name).normalize();
+        Path root = storage.root();
+        Path file = storage.localPath(month, name);
         if (!file.startsWith(root) || !Files.isRegularFile(file)) {
             throw BizException.notFound("文件不存在");
         }
