@@ -29,6 +29,20 @@ public class AppProps {
     private double promoterRate = 0.01;
     /** 运营拉新奖励（每人一次性，单位元；凭推广链接完成登录/注册即计给该运营） */
     private double signupReward = 0.10;
+    /** 两级分销：一级（直接邀请人）按成交额计提比例 */
+    private double distributionRate1 = 0.01;
+    /** 两级分销：二级（邀请人的邀请人）按成交额计提比例 */
+    private double distributionRate2 = 0.005;
+    /** 商户会员包月价格（元） */
+    private double membershipMonthPrice = 12.0;
+    /** 商户会员包年价格（元） */
+    private double membershipYearPrice = 98.0;
+    /** 商户会员包月免平台服务费本数 */
+    private int membershipMonthQuota = 12;
+    /** 商户会员包年免平台服务费本数 */
+    private int membershipYearQuota = 100;
+    /** 提现单笔最低金额（元） */
+    private double withdrawMinAmount = 10.0;
     /** 上传文件落盘目录（图片/视频），生产可指向对象存储挂载点 */
     private String uploadDir = "./uploads";
     /** 核销码签名密钥 */
@@ -278,6 +292,62 @@ public class AppProps {
 
     public void setSignupReward(double signupReward) {
         this.signupReward = signupReward;
+    }
+
+    public double getDistributionRate1() {
+        return distributionRate1;
+    }
+
+    public void setDistributionRate1(double distributionRate1) {
+        this.distributionRate1 = distributionRate1;
+    }
+
+    public double getDistributionRate2() {
+        return distributionRate2;
+    }
+
+    public void setDistributionRate2(double distributionRate2) {
+        this.distributionRate2 = distributionRate2;
+    }
+
+    public double getMembershipMonthPrice() {
+        return membershipMonthPrice;
+    }
+
+    public void setMembershipMonthPrice(double membershipMonthPrice) {
+        this.membershipMonthPrice = membershipMonthPrice;
+    }
+
+    public double getMembershipYearPrice() {
+        return membershipYearPrice;
+    }
+
+    public void setMembershipYearPrice(double membershipYearPrice) {
+        this.membershipYearPrice = membershipYearPrice;
+    }
+
+    public int getMembershipMonthQuota() {
+        return membershipMonthQuota;
+    }
+
+    public void setMembershipMonthQuota(int membershipMonthQuota) {
+        this.membershipMonthQuota = membershipMonthQuota;
+    }
+
+    public int getMembershipYearQuota() {
+        return membershipYearQuota;
+    }
+
+    public void setMembershipYearQuota(int membershipYearQuota) {
+        this.membershipYearQuota = membershipYearQuota;
+    }
+
+    public double getWithdrawMinAmount() {
+        return withdrawMinAmount;
+    }
+
+    public void setWithdrawMinAmount(double withdrawMinAmount) {
+        this.withdrawMinAmount = withdrawMinAmount;
     }
 
     public String getUploadDir() {

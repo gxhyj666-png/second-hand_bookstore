@@ -80,6 +80,30 @@ const routes = [
         meta: { title: '运营人员', icon: 'Avatar', group: '平台管理' }
       },
       {
+        path: 'withdrawals',
+        name: 'Withdrawals',
+        component: () => import('@/views/withdraw/Index.vue'),
+        meta: { title: '提现审核', icon: 'Wallet', group: '平台管理' }
+      },
+      {
+        path: 'distributions',
+        name: 'Distributions',
+        component: () => import('@/views/distribution/Index.vue'),
+        meta: { title: '分销明细', icon: 'Share', group: '平台管理' }
+      },
+      {
+        path: 'memberships',
+        name: 'Memberships',
+        component: () => import('@/views/membership/Index.vue'),
+        meta: { title: '商户会员', icon: 'Medal', group: '平台管理' }
+      },
+      {
+        path: 'promo-notes',
+        name: 'PromoNotes',
+        component: () => import('@/views/promonote/Index.vue'),
+        meta: { title: '手记审核', icon: 'Document', group: '平台管理' }
+      },
+      {
         path: 'academic/overview',
         name: 'AcademicOverview',
         component: () => import('@/views/academic/Overview.vue'),

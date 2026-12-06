@@ -228,3 +228,47 @@ export const promotionApi = {
 export const offlineVerifyApi = {
   apply: (data) => request.post('/v1/verify/offline', data) // { verifyType, materialUrl, note }
 }
+
+/** P2 增长与变现：钱包 / 提现 / 分销 */
+export const walletApi = {
+  summary: () => request.get('/v1/wallet'),
+  flows: (params) => request.get('/v1/wallet/flows', { params }),
+  withdraw: (data) => request.post('/v1/withdrawals', data),
+  myWithdrawals: (params) => request.get('/v1/withdrawals/mine', { params })
+}
+
+export const referralApi = {
+  mine: () => request.get('/v1/referral/mine'),
+  bind: (code) => request.post('/v1/referral/bind', { code }),
+  commissions: (params) => request.get('/v1/referral/commissions', { params })
+}
+
+/** 商户会员 */
+export const membershipApi = {
+  mine: () => request.get('/v1/merchant/membership'),
+  buy: (data) => request.post('/v1/merchant/membership/buy', data)
+}
+
+/** 收书：商户发布需求、学生报名交书 */
+export const recycleApi = {
+  demands: (params) => request.get('/v1/recycle/demands', { params }),
+  myDemands: (params) => request.get('/v1/recycle/demands/mine', { params }),
+  publish: (data) => request.post('/v1/recycle/demands', data),
+  close: (id) => request.post(`/v1/recycle/demands/${id}/close`),
+  apply: (id, data) => request.post(`/v1/recycle/demands/${id}/apply`, data),
+  myOrders: (params) => request.get('/v1/recycle/orders/mine', { params }),
+  merchantOrders: (params) => request.get('/v1/recycle/orders/merchant', { params }),
+  accept: (id) => request.post(`/v1/recycle/orders/${id}/accept`),
+  complete: (id) => request.post(`/v1/recycle/orders/${id}/complete`),
+  cancel: (id) => request.post(`/v1/recycle/orders/${id}/cancel`)
+}
+
+/** 推广手记 */
+export const promoNoteApi = {
+  list: (params) => request.get('/v1/promo-notes', { params }),
+  latest: (limit = 3) => request.get('/v1/promo-notes/latest', { params: { limit } }),
+  mine: (params) => request.get('/v1/promo-notes/mine', { params }),
+  create: (data) => request.post('/v1/promo-notes', data),
+  update: (id, data) => request.put(`/v1/promo-notes/${id}`, data),
+  remove: (id) => request.delete(`/v1/promo-notes/${id}`)
+}

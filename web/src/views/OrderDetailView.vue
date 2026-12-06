@@ -585,6 +585,7 @@ const feeStatusText = computed(() => {
   const s = order.value?.feeStatus
   if (s === 'PAID') return '已支付'
   if (s === 'REFUNDED') return '已退回'
+  if (s === 'FREE') return '会员免服务费'
   return '未支付'
 })
 

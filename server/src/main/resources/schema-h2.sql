@@ -87,6 +87,7 @@ CREATE TABLE IF NOT EXISTS sys_user (
     credit_score INT          NOT NULL DEFAULT 100,
     role         VARCHAR(16)  NOT NULL DEFAULT 'STUDENT',
     promo_code   VARCHAR(16)  NULL,
+    referral_code VARCHAR(16) NULL,
     verify_state VARCHAR(16)  NOT NULL DEFAULT 'UNVERIFIED',
     status       VARCHAR(16)  NOT NULL DEFAULT 'NORMAL',
     last_login   DATETIME     NULL,
@@ -95,7 +96,8 @@ CREATE TABLE IF NOT EXISTS sys_user (
     deleted      TINYINT      NOT NULL DEFAULT 0,
     PRIMARY KEY (id),
     CONSTRAINT sys_user_uk_openid UNIQUE (openid),
-    CONSTRAINT sys_user_uk_promo_code UNIQUE (promo_code)
+    CONSTRAINT sys_user_uk_promo_code UNIQUE (promo_code),
+    CONSTRAINT sys_user_uk_referral_code UNIQUE (referral_code)
 );
 
 -- -----------------------------------------------------------------------------
@@ -788,6 +790,165 @@ CREATE TABLE IF NOT EXISTS sys_user_role (
     CONSTRAINT sys_user_role_uk_user_role UNIQUE (user_id, role)
 );
 
+-- -----------------------------------------------------------------------------
+-- 39. 商户会员（包月/包年；PRO 有效期内 100 本免平台服务费）
+-- -----------------------------------------------------------------------------
+CREATE TABLE IF NOT EXISTS biz_merchant_membership (
+    id           BIGINT        NOT NULL AUTO_INCREMENT,
+    merchant_id  BIGINT        NOT NULL,
+    user_id      BIGINT        NOT NULL,
+    level        VARCHAR(16)   NOT NULL DEFAULT 'PRO',
+    months       INT           NOT NULL DEFAULT 12,
+    amount       DECIMAL(10,2) NOT NULL DEFAULT 0.00,
+    free_quota   INT           NOT NULL DEFAULT 100,
+    used_quota   INT           NOT NULL DEFAULT 0,
+    start_at     DATETIME      NOT NULL,
+    expire_at    DATETIME      NOT NULL,
+    status       VARCHAR(16)   NOT NULL DEFAULT 'ACTIVE',
+    pay_no       VARCHAR(40)   NOT NULL DEFAULT '',
+    created_at   DATETIME      NOT NULL DEFAULT CURRENT_TIMESTAMP,
+    PRIMARY KEY (id)
+);
+
+-- -----------------------------------------------------------------------------
+-- 40. 分销关系（A 邀请 B；B 成交时 A 拿一级 1%，A 的邀请人拿二级 0.5%）
+-- -----------------------------------------------------------------------------
+CREATE TABLE IF NOT EXISTS biz_referral (
+    id          BIGINT      NOT NULL AUTO_INCREMENT,
+    inviter_id  BIGINT      NOT NULL,
+    invitee_id  BIGINT      NOT NULL,
+    code        VARCHAR(16) NOT NULL DEFAULT '',
+    bound_at    DATETIME    NOT NULL DEFAULT CURRENT_TIMESTAMP,
+    PRIMARY KEY (id),
+    CONSTRAINT biz_referral_uk_invitee UNIQUE (invitee_id)
+);
+
+-- -----------------------------------------------------------------------------
+-- 41. 分销提成（一单一条，两级各自记账）
+-- -----------------------------------------------------------------------------
+CREATE TABLE IF NOT EXISTS biz_distribution_commission (
+    id           BIGINT        NOT NULL AUTO_INCREMENT,
+    order_id     BIGINT        NOT NULL,
+    order_no     VARCHAR(32)   NOT NULL DEFAULT '',
+    order_amount DECIMAL(10,2) NOT NULL DEFAULT 0.00,
+    level1_id    BIGINT        NOT NULL DEFAULT 0,
+    level1_rate  DECIMAL(6,4)  NOT NULL DEFAULT 0.0100,
+    level1_amount DECIMAL(10,2) NOT NULL DEFAULT 0.00,
+    level2_id    BIGINT        NOT NULL DEFAULT 0,
+    level2_rate  DECIMAL(6,4)  NOT NULL DEFAULT 0.0050,
+    level2_amount DECIMAL(10,2) NOT NULL DEFAULT 0.00,
+    status       VARCHAR(16)   NOT NULL DEFAULT 'SETTLED',
+    settle_at    DATETIME      NULL,
+    created_at   DATETIME      NOT NULL DEFAULT CURRENT_TIMESTAMP,
+    PRIMARY KEY (id),
+    CONSTRAINT biz_distribution_commission_uk_order UNIQUE (order_id)
+);
+
+-- -----------------------------------------------------------------------------
+-- 42. 用户钱包（分销提成/运营收益入账，提现时冻结）
+-- -----------------------------------------------------------------------------
+CREATE TABLE IF NOT EXISTS biz_wallet (
+    id         BIGINT        NOT NULL AUTO_INCREMENT,
+    user_id    BIGINT        NOT NULL,
+    balance    DECIMAL(12,2) NOT NULL DEFAULT 0.00,
+    frozen     DECIMAL(12,2) NOT NULL DEFAULT 0.00,
+    created_at DATETIME      NOT NULL DEFAULT CURRENT_TIMESTAMP,
+    updated_at DATETIME      NOT NULL DEFAULT CURRENT_TIMESTAMP,
+    PRIMARY KEY (id),
+    CONSTRAINT biz_wallet_uk_user UNIQUE (user_id)
+);
+
+-- -----------------------------------------------------------------------------
+-- 43. 钱包流水（每一笔入账/冻结/解冻/打款都可追溯）
+-- -----------------------------------------------------------------------------
+CREATE TABLE IF NOT EXISTS biz_wallet_flow (
+    id            BIGINT        NOT NULL AUTO_INCREMENT,
+    user_id       BIGINT        NOT NULL,
+    type          VARCHAR(24)   NOT NULL,
+    amount        DECIMAL(10,2) NOT NULL DEFAULT 0.00,
+    balance_after DECIMAL(12,2) NOT NULL DEFAULT 0.00,
+    ref_type      VARCHAR(16)   NOT NULL DEFAULT '',
+    ref_id        BIGINT        NOT NULL DEFAULT 0,
+    remark        VARCHAR(128)  NOT NULL DEFAULT '',
+    created_at    DATETIME      NOT NULL DEFAULT CURRENT_TIMESTAMP,
+    PRIMARY KEY (id)
+);
+
+-- -----------------------------------------------------------------------------
+-- 44. 提现申请（线下打款，系统只保证状态与流水可对账）
+-- -----------------------------------------------------------------------------
+CREATE TABLE IF NOT EXISTS biz_withdraw (
+    id           BIGINT        NOT NULL AUTO_INCREMENT,
+    withdraw_no  VARCHAR(40)   NOT NULL,
+    user_id      BIGINT        NOT NULL,
+    amount       DECIMAL(10,2) NOT NULL,
+    account_type VARCHAR(16)   NOT NULL DEFAULT 'ALIPAY',
+    account_name VARCHAR(64)   NOT NULL DEFAULT '',
+    account_no   VARCHAR(64)   NOT NULL DEFAULT '',
+    status       VARCHAR(16)   NOT NULL DEFAULT 'PENDING',
+    remark       VARCHAR(255)  NOT NULL DEFAULT '',
+    applied_at   DATETIME      NOT NULL DEFAULT CURRENT_TIMESTAMP,
+    paid_at      DATETIME      NULL,
+    PRIMARY KEY (id),
+    CONSTRAINT biz_withdraw_uk_withdraw_no UNIQUE (withdraw_no)
+);
+
+-- -----------------------------------------------------------------------------
+-- 45. 收书需求（商户/运营发布，学生按需求提交卖书申请）
+-- -----------------------------------------------------------------------------
+CREATE TABLE IF NOT EXISTS biz_recycle_demand (
+    id              BIGINT        NOT NULL AUTO_INCREMENT,
+    publisher_id    BIGINT        NOT NULL,
+    merchant_id     BIGINT        NOT NULL DEFAULT 0,
+    school_id       BIGINT        NOT NULL DEFAULT 0,
+    textbook_id     BIGINT        NOT NULL DEFAULT 0,
+    title           VARCHAR(128)  NOT NULL,
+    condition_level VARCHAR(16)   NOT NULL DEFAULT 'GOOD',
+    price           DECIMAL(10,2) NOT NULL DEFAULT 0.00,
+    quota           INT           NOT NULL DEFAULT 10,
+    taken           INT           NOT NULL DEFAULT 0,
+    status          VARCHAR(16)   NOT NULL DEFAULT 'OPEN',
+    remark          VARCHAR(255)  NOT NULL DEFAULT '',
+    created_at      DATETIME      NOT NULL DEFAULT CURRENT_TIMESTAMP,
+    updated_at      DATETIME      NOT NULL DEFAULT CURRENT_TIMESTAMP,
+    PRIMARY KEY (id)
+);
+
+-- -----------------------------------------------------------------------------
+-- 46. 收书申请（学生提交，商户接单/完成，线下交付）
+-- -----------------------------------------------------------------------------
+CREATE TABLE IF NOT EXISTS biz_recycle_order (
+    id          BIGINT        NOT NULL AUTO_INCREMENT,
+    demand_id   BIGINT        NOT NULL,
+    seller_id   BIGINT        NOT NULL,
+    merchant_id BIGINT        NOT NULL DEFAULT 0,
+    title       VARCHAR(128)  NOT NULL DEFAULT '',
+    price       DECIMAL(10,2) NOT NULL DEFAULT 0.00,
+    status      VARCHAR(16)   NOT NULL DEFAULT 'PENDING',
+    meet_place  VARCHAR(128)  NOT NULL DEFAULT '',
+    remark      VARCHAR(255)  NOT NULL DEFAULT '',
+    created_at  DATETIME      NOT NULL DEFAULT CURRENT_TIMESTAMP,
+    completed_at DATETIME     NULL,
+    PRIMARY KEY (id),
+    CONSTRAINT biz_recycle_order_uk_demand_seller UNIQUE (demand_id, seller_id)
+);
+
+-- -----------------------------------------------------------------------------
+-- 47. 推广手记（运营发布，平台审核后公开展示）
+-- -----------------------------------------------------------------------------
+CREATE TABLE IF NOT EXISTS biz_promo_note (
+    id            BIGINT        NOT NULL AUTO_INCREMENT,
+    operator_id   BIGINT        NOT NULL,
+    title         VARCHAR(128)  NOT NULL,
+    content       VARCHAR(2000) NOT NULL DEFAULT '',
+    cover_url     VARCHAR(255)  NOT NULL DEFAULT '',
+    status        VARCHAR(16)   NOT NULL DEFAULT 'PENDING',
+    reject_reason VARCHAR(255)  NOT NULL DEFAULT '',
+    created_at    DATETIME      NOT NULL DEFAULT CURRENT_TIMESTAMP,
+    updated_at    DATETIME      NOT NULL DEFAULT CURRENT_TIMESTAMP,
+    PRIMARY KEY (id)
+);
+
 
 -- -----------------------------------------------------------------------------
 -- 普通索引（MySQL 里写在 CREATE TABLE 的 KEY 行，H2 需要单独 CREATE INDEX）
@@ -856,3 +1017,17 @@ CREATE INDEX IF NOT EXISTS biz_promotion_reward_idx_promoter_status ON biz_promo
 CREATE INDEX IF NOT EXISTS biz_offline_verify_idx_user ON biz_offline_verify (user_id);
 CREATE INDEX IF NOT EXISTS biz_offline_verify_idx_status ON biz_offline_verify (status);
 CREATE INDEX IF NOT EXISTS sys_user_role_idx_role ON sys_user_role (role);
+CREATE INDEX IF NOT EXISTS biz_merchant_membership_idx_merchant_status ON biz_merchant_membership (merchant_id, status);
+CREATE INDEX IF NOT EXISTS biz_merchant_membership_idx_expire ON biz_merchant_membership (expire_at);
+CREATE INDEX IF NOT EXISTS biz_referral_idx_inviter ON biz_referral (inviter_id, bound_at);
+CREATE INDEX IF NOT EXISTS biz_distribution_commission_idx_level1 ON biz_distribution_commission (level1_id, status);
+CREATE INDEX IF NOT EXISTS biz_distribution_commission_idx_level2 ON biz_distribution_commission (level2_id, status);
+CREATE INDEX IF NOT EXISTS biz_wallet_flow_idx_user_time ON biz_wallet_flow (user_id, created_at);
+CREATE INDEX IF NOT EXISTS biz_withdraw_idx_user_status ON biz_withdraw (user_id, status);
+CREATE INDEX IF NOT EXISTS biz_withdraw_idx_status_time ON biz_withdraw (status, applied_at);
+CREATE INDEX IF NOT EXISTS biz_recycle_demand_idx_school_status ON biz_recycle_demand (school_id, status);
+CREATE INDEX IF NOT EXISTS biz_recycle_demand_idx_publisher ON biz_recycle_demand (publisher_id);
+CREATE INDEX IF NOT EXISTS biz_recycle_order_idx_seller ON biz_recycle_order (seller_id, status);
+CREATE INDEX IF NOT EXISTS biz_recycle_order_idx_merchant ON biz_recycle_order (merchant_id, status);
+CREATE INDEX IF NOT EXISTS biz_promo_note_idx_operator ON biz_promo_note (operator_id, status);
+CREATE INDEX IF NOT EXISTS biz_promo_note_idx_status ON biz_promo_note (status, created_at);

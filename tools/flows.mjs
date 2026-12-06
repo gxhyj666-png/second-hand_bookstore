@@ -1677,6 +1677,175 @@ await step('教务批量导入教材（新增 / 已存在跳过 / 非法行失�
   return `created=${r.created} skipped=${r.skipped} bound=${r.bound} failed=${r.failed.length}`;
 });
 
+// ---------------------------------------------------------------- 15 会员 / 分销 / 提现 / 收书 / 手记
+section('15 增长与变现（会员 / 分销 / 提现 / 收书 / 手记）');
+
+const seller3 = await api('POST', '/v1/auth/login', {
+  body: { account: '13800000003', password: '123456', loginType: 'MERCHANT' },
+});
+const p2Seller3Token = seller3.token;
+const adminLoginRes = await api('POST', '/v1/auth/login', {
+  body: { account: '13800000001', password: 'admin123', loginType: 'ADMIN' },
+});
+const p2AdminToken = adminLoginRes.token;
+const operatorLogin = await api('POST', '/v1/auth/login', {
+  body: { account: '13800000006', password: '123456', loginType: 'STUDENT' },
+});
+const p2OperatorToken = operatorLogin.token;
+
+await step('商户会员：种子会员生效 + 免服务费额度', async () => {
+  const m = await api('GET', '/v1/merchant/membership', { token: p2Seller3Token });
+  if (!m.active) throw new Error(`种子会员应生效：${JSON.stringify(m)}`);
+  if (!(m.quota > 0)) throw new Error('会员免服务费额度应为正');
+  return `${m.shopName} 额度 ${m.used}/${m.quota}`;
+});
+
+await step('会员订单确认时免平台服务费（commission=0，feeStatus=FREE）', async () => {
+  const list = await api('GET', '/v1/listings?sellerId=3&page=1&size=20');
+  const row = (list.records || []).find((r) => r.status === 'ON_SALE');
+  if (!row) throw new Error('卖家 13800000003 没有在售商品');
+  const order = await api('POST', '/v1/orders', {
+    token: buyerToken,
+    body: { listingId: row.id, pointId: 0, requestId: `FLOW-MEM-${uniq()}` },
+  });
+  const confirmed = await api('POST', `/v1/orders/${order.orderNo}/confirm`, {
+    token: p2Seller3Token,
+    body: { channel: 'MOCK' },
+  });
+  if (confirmed.feeStatus !== 'FREE') throw new Error(`会员订单应 FREE：${confirmed.feeStatus}`);
+  if (Number(confirmed.commission) !== 0) throw new Error(`会员订单服务费应为 0：${confirmed.commission}`);
+  return `order=${order.orderNo} amount=${order.amount} fee=FREE`;
+});
+
+await step('两级分销：成交核销后一级 1% / 二级 0.5% 入账', async () => {
+  const list = await api('GET', '/v1/listings?sellerId=3&page=1&size=20');
+  const row = (list.records || []).find((r) => r.status === 'ON_SALE');
+  if (!row) throw new Error('没有可用于分销测试的在售商品');
+  const order = await api('POST', '/v1/orders', {
+    token: buyerToken,
+    body: { listingId: row.id, pointId: 0, requestId: `FLOW-DIST-${uniq()}` },
+  });
+  await api('POST', `/v1/orders/${order.orderNo}/confirm`, { token: p2Seller3Token, body: { channel: 'MOCK' } });
+  await api('POST', `/v1/orders/${order.orderNo}/meet/confirm`, { token: buyerToken });
+  const meet = await api('POST', `/v1/orders/${order.orderNo}/meets`, {
+    token: p2Seller3Token,
+    body: { type: 'TRADE', place: '图书馆西门', time: localIso(10) },
+  });
+  await api('POST', `/v1/orders/meets/${meet.id}/confirm`, { token: buyerToken, body: { agreed: true, note: 'ok' } });
+  const code = await api('GET', `/v1/orders/${order.orderNo}/verify-code`, { token: buyerToken });
+  await api('POST', `/v1/orders/${order.orderNo}/verify`, {
+    token: p2Seller3Token,
+    body: { code: code.code, signPhotoUrl: 'demo/sign-flow.jpg' },
+  });
+  const rows = await api('GET', '/v1/referral/commissions?page=1&size=10', { token: p2Seller3Token });
+  const hit = (rows.records || []).find((c) => c.orderNo === order.orderNo);
+  if (!hit) throw new Error(`分销提成未生成：${order.orderNo}`);
+  const level1 = Number(hit.level1Amount);
+  if (!(level1 > 0)) throw new Error(`一级提成应大于 0：${level1}`);
+  return `order=${order.orderNo} 一级=${hit.level1Amount} 二级=${hit.level2Amount}`;
+});
+
+await step('分销码 / 已绑定不可重复绑定（40900）', async () => {
+  const mine = await api('GET', '/v1/referral/mine', { token: p2Seller3Token });
+  if (!mine.code) throw new Error('分销码未生成');
+  let msg = '';
+  try {
+    await api('POST', '/v1/referral/bind', { token: buyerToken, body: { code: mine.code } });
+    throw new Error('重复绑定应 40900');
+  } catch (e) {
+    msg = e.message;
+    if (!/40900|已绑定/.test(msg)) throw e;
+  }
+  const buyer = await api('GET', '/v1/referral/mine', { token: buyerToken });
+  if (!buyer.bound) throw new Error('买家应显示已绑定邀请关系');
+  return `${mine.code} / 买家已绑 ${buyer.inviterNickname || ''}（${msg.slice(0, 20)}）`;
+});
+
+await step('钱包提现：申请冻结 → 管理员打款', async () => {
+  const w = await api('GET', '/v1/wallet', { token: p2Seller3Token });
+  const available = Number(w.available);
+  const frozenBefore = Number(w.frozen);
+  const balanceBefore = Number(w.balance);
+  if (available < 10) throw new Error(`可提现余额不足，无法测试提现：${available}`);
+  const apply = await api('POST', '/v1/withdrawals', {
+    token: p2Seller3Token,
+    body: { amount: 10, accountType: 'ALIPAY', accountName: '李同学', accountNo: 'lixue@example.com' },
+  });
+  if (apply.status !== 'PENDING') throw new Error(`提现申请应为 PENDING：${apply.status}`);
+  const list = await api('GET', '/v1/admin/withdrawals?status=PENDING&page=1&size=20', { token: p2AdminToken });
+  const row = (list.records || []).find((x) => x.withdrawNo === apply.withdrawNo);
+  if (!row) throw new Error('管理员列表看不到刚提交的提现');
+  await api('POST', `/v1/admin/withdrawals/${row.id}/pay`, { token: p2AdminToken });
+  const after = await api('GET', '/v1/wallet', { token: p2Seller3Token });
+  if (Math.abs(Number(after.frozen) - frozenBefore) > 0.001) {
+    throw new Error(`申请冻结再打款后冻结金额应回到原值：${frozenBefore} -> ${after.frozen}`);
+  }
+  if (Math.abs(Number(after.balance) - (balanceBefore - 10)) > 0.001) {
+    throw new Error(`打款后余额应减少 10：${balanceBefore} -> ${after.balance}`);
+  }
+  return `申请 ${apply.withdrawNo} 已打款，余额 ${after.balance}`;
+});
+
+await step('收书：商户发布 → 学生报名 → 接单 → 完成', async () => {
+  const demand = await api('POST', '/v1/recycle/demands', {
+    token: p2Seller3Token,
+    body: { title: `流程收书-${uniq()}`, price: 8.5, quota: 3, conditionLevel: 'GOOD', remark: '图书馆西门' },
+  });
+  if (demand.status !== 'OPEN') throw new Error(`收书需求应为 OPEN：${demand.status}`);
+  const buyerList = await api('GET', '/v1/recycle/demands?schoolId=1&page=1&size=20', { token: buyerToken });
+  if (!(buyerList.records || []).some((d) => d.id === demand.id)) throw new Error('学生端看不到收书需求');
+  const apply = await api('POST', `/v1/recycle/demands/${demand.id}/apply`, {
+    token: buyerToken,
+    body: { meetPlace: '图书馆西门' },
+  });
+  if (apply.status !== 'PENDING') throw new Error(`报名状态应为 PENDING：${apply.status}`);
+  const accepted = await api('POST', `/v1/recycle/orders/${apply.id}/accept`, { token: p2Seller3Token });
+  if (accepted.status !== 'ACCEPTED') throw new Error(`接单后应为 ACCEPTED：${accepted.status}`);
+  const done = await api('POST', `/v1/recycle/orders/${apply.id}/complete`, { token: p2Seller3Token });
+  if (done.status !== 'COMPLETED') throw new Error(`完成收书状态应为 COMPLETED：${done.status}`);
+  return `demand=${demand.id} order=${apply.id} -> ${done.status}`;
+});
+
+await step('推广手记：运营提交 → 平台审核 → 用户端公开', async () => {
+  const title = `流程手记-${uniq()}`;
+  const note = await api('POST', '/v1/promo-notes', {
+    token: p2OperatorToken,
+    body: { title, content: '自动化流程验证：手记内容。', coverUrl: '' },
+  });
+  if (note.status !== 'PENDING') throw new Error(`手记提交应为 PENDING：${note.status}`);
+  const pending = await api('GET', '/v1/admin/promo-notes?status=PENDING&page=1&size=50', { token: p2AdminToken });
+  if (!(pending.records || []).some((n) => n.id === note.id)) throw new Error('后台待审列表看不到手记');
+  const reviewed = await api('POST', `/v1/admin/promo-notes/${note.id}/review`, {
+    token: p2AdminToken,
+    body: { approved: true },
+  });
+  if (reviewed.status !== 'APPROVED') throw new Error(`审核后应为 APPROVED：${reviewed.status}`);
+  const pub = await api('GET', '/v1/promo-notes?page=1&size=50');
+  if (!(pub.records || []).some((n) => n.id === note.id)) throw new Error('用户端公开列表看不到已审手记');
+  return `note=${note.id} -> ${reviewed.status}`;
+});
+
+await step('会员购买（包月 MOCK）生效', async () => {
+  const r = await api('POST', '/v1/merchant/membership/buy', {
+    token: p2Seller3Token,
+    body: { plan: 'MONTH', channel: 'MOCK' },
+  });
+  if (!r.paid) throw new Error(`会员购买未支付：${JSON.stringify(r)}`);
+  const m = await api('GET', '/v1/merchant/membership', { token: p2Seller3Token });
+  if (!m.active) throw new Error('购买后会员应生效');
+  return `payNo=${r.payNo} 到期 ${String(m.expireAt).slice(0, 10)}`;
+});
+
+await step('会员 / 分销 / 提现 / 手记后台统计接口', async () => {
+  const st = await api('GET', '/v1/admin/withdrawals/stats', { token: p2AdminToken });
+  const ms = await api('GET', '/v1/admin/memberships', { token: p2AdminToken });
+  const ds = await api('GET', '/v1/admin/distributions?page=1&size=10', { token: p2AdminToken });
+  if (!(st.paid >= 1)) throw new Error(`已打款统计应至少 1 笔：${JSON.stringify(st)}`);
+  if (!Array.isArray(ms) || !ms.length) throw new Error('会员列表为空');
+  if (!(ds.total >= 1)) throw new Error('分销明细为空');
+  return `提现已打款 ${st.paid} 笔 / 会员 ${ms.length} / 分销 ${ds.total}`;
+});
+
 // ---------------------------------------------------------------- 汇总
 console.log(`\n${C.cyan}=== 分模块结果 ===${C.reset}`);
 for (const [name, r] of sectionResults) {

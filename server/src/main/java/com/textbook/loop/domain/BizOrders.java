@@ -43,7 +43,7 @@ public class BizOrders implements Serializable {
     /** 平台服务费（卖方在确认订单时支付，按阶梯计费） */
     private BigDecimal commission;
 
-    /** 服务费支付状态：UNPAID/PAID/REFUNDED */
+    /** 服务费支付状态：UNPAID/PAID/REFUNDED/FREE（会员免单） */
     private String feeStatus;
 
     /** 服务费支付时间 */

@@ -55,12 +55,14 @@ public class OperatorService {
     private final NoticeService noticeService;
     private final UserRoleService roleService;
     private final AppProps props;
+    private final WalletService walletService;
 
     public OperatorService(BizPromotionMapper promotionMapper, BizCommissionMapper commissionMapper,
                            BizPromotionRewardMapper rewardMapper,
                            BizOrdersMapper ordersMapper, BizTicketMapper ticketMapper,
                            BizOfflineVerifyMapper offlineVerifyMapper, SysUserMapper userMapper,
-                           NoticeService noticeService, UserRoleService roleService, AppProps props) {
+                           NoticeService noticeService, UserRoleService roleService, AppProps props,
+                           WalletService walletService) {
         this.promotionMapper = promotionMapper;
         this.commissionMapper = commissionMapper;
         this.rewardMapper = rewardMapper;
@@ -71,6 +73,7 @@ public class OperatorService {
         this.noticeService = noticeService;
         this.roleService = roleService;
         this.props = props;
+        this.walletService = walletService;
     }
 
     // ------------------------------------------------------------------ 概览 / 推广
@@ -440,6 +443,13 @@ public class OperatorService {
         map.put("rewardSettled", pendingRewards.size());
         map.put("rewardAmount", rewardTotal);
         map.put("totalAmount", total.add(rewardTotal));
+        // 结算即入钱包，之后走提现流程（线下打款）；提成与拉新奖励分两笔流水便于对账
+        if (total.compareTo(BigDecimal.ZERO) > 0) {
+            walletService.credit(promoterId, total, "COMMISSION", "OPERATOR_SETTLE", promoterId, "运营提成结算");
+        }
+        if (rewardTotal.compareTo(BigDecimal.ZERO) > 0) {
+            walletService.credit(promoterId, rewardTotal, "REWARD", "OPERATOR_SETTLE", promoterId, "运营拉新奖励结算");
+        }
         return map;
     }
 

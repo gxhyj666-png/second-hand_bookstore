@@ -91,6 +91,7 @@ CREATE TABLE sys_user (
     credit_score INT          NOT NULL DEFAULT 100 COMMENT '信用分，默认 100',
     role         VARCHAR(16)  NOT NULL DEFAULT 'STUDENT' COMMENT 'STUDENT/LEADER/MERCHANT/OPERATOR/ADMIN',
     promo_code   VARCHAR(16)  NULL COMMENT '运营推广码（仅 OPERATOR 有，唯一，NULL 不占唯一位）',
+    referral_code VARCHAR(16) NULL COMMENT '分销邀请码（人人可生成，唯一，NULL 不占唯一位）',
     verify_state VARCHAR(16)  NOT NULL DEFAULT 'UNVERIFIED' COMMENT 'UNVERIFIED/PENDING/VERIFIED/REJECTED',
     status       VARCHAR(16)  NOT NULL DEFAULT 'NORMAL' COMMENT 'NORMAL/FROZEN',
     last_login   DATETIME     NULL COMMENT '最后登录时间',
@@ -100,6 +101,7 @@ CREATE TABLE sys_user (
     PRIMARY KEY (id),
     UNIQUE KEY uk_openid (openid),
     UNIQUE KEY uk_promo_code (promo_code),
+    UNIQUE KEY uk_referral_code (referral_code),
     KEY idx_phone (phone),
     KEY idx_student (school_id, student_no),
     KEY idx_role (role)
@@ -269,7 +271,7 @@ CREATE TABLE biz_orders (
     point_id       BIGINT       NOT NULL COMMENT '自提点',
     amount         DECIMAL(10,2) NOT NULL COMMENT '商品金额',
     commission     DECIMAL(10,2) NOT NULL DEFAULT 0.00 COMMENT '平台服务费（卖方在确认订单时支付，按阶梯计费）',
-    fee_status     VARCHAR(16)  NOT NULL DEFAULT 'UNPAID' COMMENT '服务费支付状态：UNPAID/PAID/REFUNDED',
+    fee_status     VARCHAR(16)  NOT NULL DEFAULT 'UNPAID' COMMENT '服务费支付状态：UNPAID/PAID/REFUNDED/FREE（会员免单）',
     fee_paid_at    DATETIME     NULL COMMENT '服务费支付时间',
     status         VARCHAR(16)  NOT NULL DEFAULT 'PENDING_PAY' COMMENT 'PENDING_PAY 待卖家确认(10分钟)/MEET_PENDING 地点时间待确认/WAIT_VERIFY 待核销/COMPLETED/REFUNDING/REFUND_AGREED/REFUNDED/ARBITRATING/CLOSED（旧值 FROZEN/VERIFIED/SETTLED 兼容读取）',
     confirm_deadline DATETIME   NULL COMMENT '卖家确认截止时间（下单后 10 分钟，超时自动取消）',
@@ -850,3 +852,176 @@ CREATE TABLE sys_user_role (
     UNIQUE KEY uk_user_role (user_id, role),
     KEY idx_role (role)
 ) ENGINE=InnoDB DEFAULT CHARSET=utf8mb4 COMMENT='用户附加身份';
+
+-- -----------------------------------------------------------------------------
+-- 39. 商户会员（包月/包年；PRO 有效期内 100 本免平台服务费）
+-- -----------------------------------------------------------------------------
+CREATE TABLE biz_merchant_membership (
+    id           BIGINT        NOT NULL AUTO_INCREMENT,
+    merchant_id  BIGINT        NOT NULL,
+    user_id      BIGINT        NOT NULL COMMENT '购买人',
+    level        VARCHAR(16)   NOT NULL DEFAULT 'PRO' COMMENT 'PRO 专业版',
+    months       INT           NOT NULL DEFAULT 12,
+    amount       DECIMAL(10,2) NOT NULL DEFAULT 0.00,
+    free_quota   INT           NOT NULL DEFAULT 100 COMMENT '本期内免服务费本数',
+    used_quota   INT           NOT NULL DEFAULT 0,
+    start_at     DATETIME      NOT NULL,
+    expire_at    DATETIME      NOT NULL,
+    status       VARCHAR(16)   NOT NULL DEFAULT 'ACTIVE' COMMENT 'ACTIVE/EXPIRED',
+    pay_no       VARCHAR(40)   NOT NULL DEFAULT '',
+    created_at   DATETIME      NOT NULL DEFAULT CURRENT_TIMESTAMP,
+    PRIMARY KEY (id),
+    KEY idx_merchant_status (merchant_id, status),
+    KEY idx_expire (expire_at)
+) ENGINE=InnoDB DEFAULT CHARSET=utf8mb4 COMMENT='商户会员';
+
+-- -----------------------------------------------------------------------------
+-- 40. 分销关系（A 邀请 B；B 成交时 A 拿一级 1%，A 的邀请人拿二级 0.5%）
+-- -----------------------------------------------------------------------------
+CREATE TABLE biz_referral (
+    id          BIGINT      NOT NULL AUTO_INCREMENT,
+    inviter_id  BIGINT      NOT NULL COMMENT '直接邀请人',
+    invitee_id  BIGINT      NOT NULL COMMENT '被邀请人',
+    code        VARCHAR(16) NOT NULL DEFAULT '',
+    bound_at    DATETIME    NOT NULL DEFAULT CURRENT_TIMESTAMP,
+    PRIMARY KEY (id),
+    UNIQUE KEY uk_invitee (invitee_id),
+    KEY idx_inviter (inviter_id, bound_at)
+) ENGINE=InnoDB DEFAULT CHARSET=utf8mb4 COMMENT='分销邀请关系';
+
+-- -----------------------------------------------------------------------------
+-- 41. 分销提成（一单一条，两级各自记账）
+-- -----------------------------------------------------------------------------
+CREATE TABLE biz_distribution_commission (
+    id           BIGINT        NOT NULL AUTO_INCREMENT,
+    order_id     BIGINT        NOT NULL,
+    order_no     VARCHAR(32)   NOT NULL DEFAULT '',
+    order_amount DECIMAL(10,2) NOT NULL DEFAULT 0.00,
+    level1_id    BIGINT        NOT NULL DEFAULT 0,
+    level1_rate  DECIMAL(6,4)  NOT NULL DEFAULT 0.0100,
+    level1_amount DECIMAL(10,2) NOT NULL DEFAULT 0.00,
+    level2_id    BIGINT        NOT NULL DEFAULT 0,
+    level2_rate  DECIMAL(6,4)  NOT NULL DEFAULT 0.0050,
+    level2_amount DECIMAL(10,2) NOT NULL DEFAULT 0.00,
+    status       VARCHAR(16)   NOT NULL DEFAULT 'SETTLED' COMMENT 'SETTLED/CANCELLED',
+    settle_at    DATETIME      NULL,
+    created_at   DATETIME      NOT NULL DEFAULT CURRENT_TIMESTAMP,
+    PRIMARY KEY (id),
+    UNIQUE KEY uk_order (order_id),
+    KEY idx_level1 (level1_id, status),
+    KEY idx_level2 (level2_id, status)
+) ENGINE=InnoDB DEFAULT CHARSET=utf8mb4 COMMENT='分销提成';
+
+-- -----------------------------------------------------------------------------
+-- 42. 用户钱包（分销提成/运营收益入账，提现时冻结）
+-- -----------------------------------------------------------------------------
+CREATE TABLE biz_wallet (
+    id         BIGINT        NOT NULL AUTO_INCREMENT,
+    user_id    BIGINT        NOT NULL,
+    balance    DECIMAL(12,2) NOT NULL DEFAULT 0.00,
+    frozen     DECIMAL(12,2) NOT NULL DEFAULT 0.00,
+    created_at DATETIME      NOT NULL DEFAULT CURRENT_TIMESTAMP,
+    updated_at DATETIME      NOT NULL DEFAULT CURRENT_TIMESTAMP ON UPDATE CURRENT_TIMESTAMP,
+    PRIMARY KEY (id),
+    UNIQUE KEY uk_user (user_id)
+) ENGINE=InnoDB DEFAULT CHARSET=utf8mb4 COMMENT='用户钱包';
+
+-- -----------------------------------------------------------------------------
+-- 43. 钱包流水（每一笔入账/冻结/解冻/打款都可追溯）
+-- -----------------------------------------------------------------------------
+CREATE TABLE biz_wallet_flow (
+    id            BIGINT        NOT NULL AUTO_INCREMENT,
+    user_id       BIGINT        NOT NULL,
+    type          VARCHAR(24)   NOT NULL COMMENT 'DISTRIBUTION/COMMISSION/REWARD/WITHDRAW_APPLY/WITHDRAW_PAID/WITHDRAW_REFUND',
+    amount        DECIMAL(10,2) NOT NULL DEFAULT 0.00 COMMENT '正数入账 负数出账',
+    balance_after DECIMAL(12,2) NOT NULL DEFAULT 0.00,
+    ref_type      VARCHAR(16)   NOT NULL DEFAULT '',
+    ref_id        BIGINT        NOT NULL DEFAULT 0,
+    remark        VARCHAR(128)  NOT NULL DEFAULT '',
+    created_at    DATETIME      NOT NULL DEFAULT CURRENT_TIMESTAMP,
+    PRIMARY KEY (id),
+    KEY idx_user_time (user_id, created_at)
+) ENGINE=InnoDB DEFAULT CHARSET=utf8mb4 COMMENT='钱包流水';
+
+-- -----------------------------------------------------------------------------
+-- 44. 提现申请（线下打款，系统只保证状态与流水可对账）
+-- -----------------------------------------------------------------------------
+CREATE TABLE biz_withdraw (
+    id           BIGINT        NOT NULL AUTO_INCREMENT,
+    withdraw_no  VARCHAR(40)   NOT NULL COMMENT 'WD+yyyyMMddHHmmss+6位随机',
+    user_id      BIGINT        NOT NULL,
+    amount       DECIMAL(10,2) NOT NULL,
+    account_type VARCHAR(16)   NOT NULL DEFAULT 'ALIPAY' COMMENT 'ALIPAY/WECHAT/BANK',
+    account_name VARCHAR(64)   NOT NULL DEFAULT '',
+    account_no   VARCHAR(64)   NOT NULL DEFAULT '',
+    status       VARCHAR(16)   NOT NULL DEFAULT 'PENDING' COMMENT 'PENDING/PAID/REJECTED',
+    remark       VARCHAR(255)  NOT NULL DEFAULT '',
+    applied_at   DATETIME      NOT NULL DEFAULT CURRENT_TIMESTAMP,
+    paid_at      DATETIME      NULL,
+    PRIMARY KEY (id),
+    UNIQUE KEY uk_withdraw_no (withdraw_no),
+    KEY idx_user_status (user_id, status),
+    KEY idx_status_time (status, applied_at)
+) ENGINE=InnoDB DEFAULT CHARSET=utf8mb4 COMMENT='提现申请';
+
+-- -----------------------------------------------------------------------------
+-- 45. 收书需求（商户/运营发布，学生按需求提交卖书申请）
+-- -----------------------------------------------------------------------------
+CREATE TABLE biz_recycle_demand (
+    id              BIGINT        NOT NULL AUTO_INCREMENT,
+    publisher_id    BIGINT        NOT NULL COMMENT '发布人',
+    merchant_id     BIGINT        NOT NULL DEFAULT 0,
+    school_id       BIGINT        NOT NULL DEFAULT 0,
+    textbook_id     BIGINT        NOT NULL DEFAULT 0,
+    title           VARCHAR(128)  NOT NULL,
+    condition_level VARCHAR(16)   NOT NULL DEFAULT 'GOOD' COMMENT '可接受的最低品相',
+    price           DECIMAL(10,2) NOT NULL DEFAULT 0.00,
+    quota           INT           NOT NULL DEFAULT 10 COMMENT '计划收书数量',
+    taken           INT           NOT NULL DEFAULT 0,
+    status          VARCHAR(16)   NOT NULL DEFAULT 'OPEN' COMMENT 'OPEN/CLOSED',
+    remark          VARCHAR(255)  NOT NULL DEFAULT '',
+    created_at      DATETIME      NOT NULL DEFAULT CURRENT_TIMESTAMP,
+    updated_at      DATETIME      NOT NULL DEFAULT CURRENT_TIMESTAMP ON UPDATE CURRENT_TIMESTAMP,
+    PRIMARY KEY (id),
+    KEY idx_school_status (school_id, status),
+    KEY idx_publisher (publisher_id)
+) ENGINE=InnoDB DEFAULT CHARSET=utf8mb4 COMMENT='收书需求';
+
+-- -----------------------------------------------------------------------------
+-- 46. 收书申请（学生提交，商户接单/完成，线下交付）
+-- -----------------------------------------------------------------------------
+CREATE TABLE biz_recycle_order (
+    id          BIGINT        NOT NULL AUTO_INCREMENT,
+    demand_id   BIGINT        NOT NULL,
+    seller_id   BIGINT        NOT NULL,
+    merchant_id BIGINT        NOT NULL DEFAULT 0,
+    title       VARCHAR(128)  NOT NULL DEFAULT '',
+    price       DECIMAL(10,2) NOT NULL DEFAULT 0.00,
+    status      VARCHAR(16)   NOT NULL DEFAULT 'PENDING' COMMENT 'PENDING/ACCEPTED/COMPLETED/CANCELLED',
+    meet_place  VARCHAR(128)  NOT NULL DEFAULT '',
+    remark      VARCHAR(255)  NOT NULL DEFAULT '',
+    created_at  DATETIME      NOT NULL DEFAULT CURRENT_TIMESTAMP,
+    completed_at DATETIME     NULL,
+    PRIMARY KEY (id),
+    UNIQUE KEY uk_demand_seller (demand_id, seller_id),
+    KEY idx_seller (seller_id, status),
+    KEY idx_merchant (merchant_id, status)
+) ENGINE=InnoDB DEFAULT CHARSET=utf8mb4 COMMENT='收书申请';
+
+-- -----------------------------------------------------------------------------
+-- 47. 推广手记（运营发布，平台审核后公开展示）
+-- -----------------------------------------------------------------------------
+CREATE TABLE biz_promo_note (
+    id            BIGINT        NOT NULL AUTO_INCREMENT,
+    operator_id   BIGINT        NOT NULL,
+    title         VARCHAR(128)  NOT NULL,
+    content       VARCHAR(2000) NOT NULL DEFAULT '',
+    cover_url     VARCHAR(255)  NOT NULL DEFAULT '',
+    status        VARCHAR(16)   NOT NULL DEFAULT 'PENDING' COMMENT 'PENDING/APPROVED/REJECTED',
+    reject_reason VARCHAR(255)  NOT NULL DEFAULT '',
+    created_at    DATETIME      NOT NULL DEFAULT CURRENT_TIMESTAMP,
+    updated_at    DATETIME      NOT NULL DEFAULT CURRENT_TIMESTAMP ON UPDATE CURRENT_TIMESTAMP,
+    PRIMARY KEY (id),
+    KEY idx_operator (operator_id, status),
+    KEY idx_status (status, created_at)
+) ENGINE=InnoDB DEFAULT CHARSET=utf8mb4 COMMENT='推广手记';

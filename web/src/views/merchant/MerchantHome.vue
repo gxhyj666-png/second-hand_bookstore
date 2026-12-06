@@ -47,6 +47,8 @@
         <van-cell title="商品管理（分页 / 上下架 / 批量改价）" icon="goods-collect-o" is-link @click="router.push('/merchant/listings')" />
         <van-cell title="商户订单（核销 / 售后）" icon="orders-o" is-link @click="router.push('/merchant/orders')" />
         <van-cell title="结算与佣金" icon="balance-o" is-link @click="router.push('/merchant/settlements')" />
+        <van-cell title="商户会员（免服务费额度）" icon="gem-o" is-link @click="router.push('/merchant/membership')" />
+        <van-cell title="校园收书（发布需求 / 接单）" icon="shop-collect-o" is-link @click="router.push('/recycle')" />
         <van-cell title="店铺资料 / 批量上架" icon="shop-o" is-link @click="router.push('/merchant')" />
       </van-cell-group>
     </template>

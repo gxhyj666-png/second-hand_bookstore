@@ -136,6 +136,10 @@ const MENU = computed(() => {
     list.push({ text: '商户工作台', path: '/merchant/workbench', icon: 'apps-o' })
   }
   list.push(
+    { text: '我的钱包', path: '/wallet', icon: 'gold-coin-o' },
+    { text: '分销中心', path: '/distribution', icon: 'share-o' },
+    { text: '校园收书', path: '/recycle', icon: 'shop-collect-o' },
+    { text: '推广手记', path: '/notes', icon: 'newspaper-o' },
     { text: '信用记录', path: '/credit', icon: 'chart-trending-o' },
     { text: '纠纷工单', path: '/tickets', icon: 'service-o' },
     { text: '班级接龙', path: '/group-buys', icon: 'friends-o' },

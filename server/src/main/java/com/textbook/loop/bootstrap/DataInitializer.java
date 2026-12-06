@@ -44,6 +44,7 @@ public class DataInitializer implements CommandLineRunner {
             migrateRoleModel();
             migrateSchoolCatalog();
             migrateMultiSchoolDemo();
+            migrateGrowthDemo();
             migrateListingMedia();
             return;
         }
@@ -186,6 +187,7 @@ public class DataInitializer implements CommandLineRunner {
                 + "values (?,?,?,?,?,?)", 3L, "同窗书·教材小铺", "demo/license.jpg", "13800000003", "APPROVED", 0);
         jdbc.update("update sys_user set merchant_id=? where id=?", 1L, 3L);
         jdbc.update("update biz_listing set merchant_id=? where seller_id=?", 1L, 3L);
+        seedGrowthDemo(buyerId, sellerId, clerkId, operatorId);
 
         log.info("示例数据初始化完成：admin/13800000001 admin123；其余账号密码 123456；团长陈班长 13800000005，接龙码 JY2026");
     }
@@ -357,6 +359,60 @@ public class DataInitializer implements CommandLineRunner {
             }
         } catch (RuntimeException e) {
             log.warn("多校演示补种跳过：{}", e.getMessage());
+        }
+    }
+
+    /** 增长与变现演示（幂等）：两级分销关系、钱包余额、待打款提现、商户会员、推广手记。 */
+    private void migrateGrowthDemo() {
+        seedGrowthDemo(userId("13800000002"), userId("13800000003"), userId("13800000004"), userId("13800000006"));
+    }
+
+    private void seedGrowthDemo(long buyerId, long sellerId, long clerkId, long operatorId) {
+        if (buyerId == 0 || sellerId == 0) {
+            return;
+        }
+        Long refs = jdbc.queryForObject("select count(*) from biz_referral", Long.class);
+        if (refs == null || refs == 0) {
+            jdbc.update("update sys_user set referral_code='LIXUE01' where id=? and (referral_code is null or referral_code='')",
+                    sellerId);
+            if (clerkId > 0) {
+                jdbc.update("update sys_user set referral_code='CLERK01' where id=? and (referral_code is null or referral_code='')",
+                        clerkId);
+                jdbc.update("insert into biz_referral (inviter_id, invitee_id, code) values (?,?,?)", clerkId, sellerId,
+                        "CLERK01");
+            }
+            jdbc.update("insert into biz_referral (inviter_id, invitee_id, code) values (?,?,?)", sellerId, buyerId,
+                    "LIXUE01");
+        }
+        Long wallets = jdbc.queryForObject("select count(*) from biz_wallet where user_id=?", Long.class, sellerId);
+        if (wallets == null || wallets == 0) {
+            jdbc.update("insert into biz_wallet (user_id, balance, frozen) values (?,?,?)", sellerId,
+                    new BigDecimal("45.00"), new BigDecimal("20.00"));
+            jdbc.update("insert into biz_wallet_flow (user_id, type, amount, balance_after, ref_type, ref_id, remark) "
+                            + "values (?,?,?,?,?,?,?)", sellerId, "DISTRIBUTION", new BigDecimal("65.00"),
+                    new BigDecimal("65.00"), "DEMO", 0, "演示：分销收益入账");
+            jdbc.update("insert into biz_wallet_flow (user_id, type, amount, balance_after, ref_type, ref_id, remark) "
+                            + "values (?,?,?,?,?,?,?)", sellerId, "WITHDRAW_APPLY", new BigDecimal("-20.00"),
+                    new BigDecimal("45.00"), "DEMO", 0, "演示：提现申请冻结");
+            jdbc.update("insert into biz_withdraw (withdraw_no, user_id, amount, account_type, account_name, account_no, "
+                            + "status, remark) values (?,?,?,?,?,?,?,?)", "WD-DEMO-001", sellerId,
+                    new BigDecimal("20.00"), "ALIPAY", "李同学", "lixue@example.com", "PENDING", "演示：待打款");
+        }
+        Long memberships = jdbc.queryForObject("select count(*) from biz_merchant_membership", Long.class);
+        if (memberships == null || memberships == 0) {
+            jdbc.update("insert into biz_merchant_membership (merchant_id, user_id, level, months, amount, free_quota, "
+                            + "used_quota, start_at, expire_at, status, pay_no) values (?,?,?,?,?,?,?,?,?,?,?)",
+                    1L, sellerId, "PRO", 12, new BigDecimal("98.00"), 100, 6,
+                    LocalDateTime.now().minusDays(20), LocalDateTime.now().plusDays(345), "ACTIVE", "MOCK-DEMO-001");
+        }
+        Long notes = jdbc.queryForObject("select count(*) from biz_promo_note", Long.class);
+        if ((notes == null || notes == 0) && operatorId > 0) {
+            jdbc.update("insert into biz_promo_note (operator_id, title, content, cover_url, status) values (?,?,?,?,?)",
+                    operatorId, "开学季收书攻略：大三学长教你回血",
+                    "先按课程整理教材，再对照收书需求出价；成套的书别拆卖，七张照片拍全更好成交。", "", "APPROVED");
+            jdbc.update("insert into biz_promo_note (operator_id, title, content, cover_url, status) values (?,?,?,?,?)",
+                    operatorId, "校园推广周报（待审核）", "本周新增注册 12 人，成交 3 单，下周计划在图书馆门口做地推。", "",
+                    "PENDING");
         }
     }
 

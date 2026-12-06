@@ -91,6 +91,9 @@ public class SysUser implements Serializable {
     /** 运营推广码（仅 OPERATOR 有，唯一，NULL 不占唯一位） */
     private String promoCode;
 
+    /** 分销邀请码（人人可生成，唯一，NULL 不占唯一位） */
+    private String referralCode;
+
     /** UNVERIFIED/PENDING/VERIFIED/REJECTED */
     private String verifyState;
 

@@ -136,6 +136,32 @@ public class PaymentService {
                 .orderByDesc(BizPayment::getId));
     }
 
+    /** 商户会员购买：独立流水场景 MEMBERSHIP（orderId=0，orderNo 为空），mock 立即成功。 */
+    public BizPayment chargeMembership(Long userId, Long merchantId, BigDecimal amount, String channel) {
+        String ch = normalize(channel);
+        requireAvailable(ch);
+        LocalDateTime now = LocalDateTime.now();
+        BizPayment p = new BizPayment();
+        p.setPayNo("PAY" + now.format(NO_FMT) + String.format("%06d", RANDOM.nextInt(1_000_000)));
+        p.setOrderId(0L);
+        p.setOrderNo("");
+        p.setUserId(userId);
+        p.setScene("MEMBERSHIP");
+        p.setChannel(ch);
+        p.setAmount(amount);
+        p.setStatus("CREATED");
+        p.setTradeNo("");
+        p.setPayUrl("");
+        paymentMapper.insert(p);
+        if ("MOCK".equals(ch)) {
+            p.setStatus("PAID");
+            p.setTradeNo("MOCK-" + p.getPayNo());
+            p.setPaidAt(now);
+            paymentMapper.updateById(p);
+        }
+        return p;
+    }
+
     private String normalize(String channel) {
         String ch = (channel == null || channel.isBlank()) ? "MOCK" : channel.trim().toUpperCase(Locale.ROOT);
         if (!CHANNELS.contains(ch)) {

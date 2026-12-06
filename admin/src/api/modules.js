@@ -156,3 +156,35 @@ export function importAcademicTextbooks(data, params) {
 export function academicOrders(params) {
   return request.get('/v1/academic/orders', { params })
 }
+// ===== P2 增长与变现 =====
+export function adminWithdrawals(params) {
+  return request.get('/v1/admin/withdrawals', { params })
+}
+
+export function adminWithdrawStats() {
+  return request.get('/v1/admin/withdrawals/stats')
+}
+
+export function payWithdrawal(id) {
+  return request.post(`/v1/admin/withdrawals/${id}/pay`)
+}
+
+export function rejectWithdrawal(id, data) {
+  return request.post(`/v1/admin/withdrawals/${id}/reject`, data) // { reason }
+}
+
+export function adminMemberships() {
+  return request.get('/v1/admin/memberships')
+}
+
+export function adminDistributions(params) {
+  return request.get('/v1/admin/distributions', { params })
+}
+
+export function adminPromoNotes(params) {
+  return request.get('/v1/admin/promo-notes', { params })
+}
+
+export function reviewPromoNote(id, data) {
+  return request.post(`/v1/admin/promo-notes/${id}/review`, data) // { approved, reason }
+}

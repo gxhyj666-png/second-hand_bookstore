@@ -152,7 +152,7 @@ $paid = Step '卖家确认订单并支付服务费' {
     if (-not $order) { throw '无订单' }
     $o = Api 'POST' "/v1/orders/$($order.orderNo)/confirm" $sellerToken @{ channel = 'MOCK' }
     if ($o.status -ne 'MEET_PENDING') { throw "确认后状态异常：$($o.status)" }
-    if ($o.feeStatus -ne 'PAID') { throw "服务费未支付：$($o.feeStatus)" }
+    if ($o.feeStatus -ne 'PAID' -and $o.feeStatus -ne 'FREE') { throw "服务费未支付：$($o.feeStatus)" }
     Write-Host ("     服务费 {0}" -f $o.commission)
     Api 'POST' "/v1/orders/$($order.orderNo)/meet/confirm" $buyerToken $null | Out-Null
     $o

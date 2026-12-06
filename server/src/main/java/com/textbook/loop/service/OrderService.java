@@ -62,6 +62,8 @@ public class OrderService {
     private final IdentityService identityService;
     private final AppProps props;
     private final PaymentService paymentService;
+    private final MembershipService membershipService;
+    private final ReferralService referralService;
 
     public OrderService(BizOrdersMapper ordersMapper, BizListingMapper listingMapper,
                         SysIdempotentMapper idempotentMapper, BizPickupPointMapper pointMapper,
@@ -70,7 +72,8 @@ public class OrderService {
                         BizPromotionMapper promotionMapper, BizCommissionMapper commissionMapper,
                         SysUserMapper userMapper, BizCreditLogMapper creditLogMapper,
                         NoticeService noticeService, IdentityService identityService, AppProps props,
-                        PaymentService paymentService) {
+                        PaymentService paymentService, MembershipService membershipService,
+                        ReferralService referralService) {
         this.ordersMapper = ordersMapper;
         this.listingMapper = listingMapper;
         this.idempotentMapper = idempotentMapper;
@@ -88,6 +91,8 @@ public class OrderService {
         this.identityService = identityService;
         this.props = props;
         this.paymentService = paymentService;
+        this.membershipService = membershipService;
+        this.referralService = referralService;
     }
 
     // ------------------------------------------------------------------ 下单/支付
@@ -207,14 +212,20 @@ public class OrderService {
             throw BizException.conflict("你有 " + unpaid + " 笔订单的平台服务费尚未结清，请先支付后再确认新订单");
         }
         order.setCommission(settlementFee(order));
-        paymentService.chargeOrderFee(order, sellerId, channel);
+        boolean memberFree = membershipService.applyFreeFee(order);
+        if (!memberFree) {
+            paymentService.chargeOrderFee(order, sellerId, channel);
+        }
         order.setStatus("MEET_PENDING");
         if (order.getMeetPlace() == null) {
             order.setMeetPlace("");
         }
         ordersMapper.updateById(order);
         noticeService.push(order.getBuyerId(), "ORDER", "卖家已确认订单",
-                "订单 " + orderNo + " 已确认，平台服务费已支付。请与卖家确认见面地点与时间。", "ORDER", order.getId());
+                memberFree
+                        ? "订单 " + orderNo + " 已确认，卖家会员免除了本单平台服务费。请与卖家确认见面地点与时间。"
+                        : "订单 " + orderNo + " 已确认，平台服务费已支付。请与卖家确认见面地点与时间。",
+                "ORDER", order.getId());
         return order;
     }
 
@@ -450,6 +461,7 @@ public class OrderService {
         addCredit(order.getBuyerId(), 5, "DEAL_DONE", "完成一次交易", "ORDER", order.getId());
         addCredit(order.getSellerId(), 5, "DEAL_DONE", "完成一次交易", "ORDER", order.getId());
         settlePromotion(order);
+        referralService.settle(order);
         noticeService.push(order.getBuyerId(), "ORDER", "交易完成",
                 "订单 " + orderNo + " 已完成，记得互相评价。", "ORDER", order.getId());
         return order;
@@ -908,6 +920,7 @@ public class OrderService {
                 .eq(BizCommission::getOrderId, order.getId())
                 .eq(BizCommission::getStatus, "PENDING")
                 .set(BizCommission::getStatus, "CANCELLED"));
+        referralService.cancel(order);
         listingMapper.update(null, new LambdaUpdateWrapper<BizListing>()
                 .eq(BizListing::getId, order.getListingId())
                 .set(BizListing::getStatus, "ON_SALE"));

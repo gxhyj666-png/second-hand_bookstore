@@ -105,7 +105,11 @@ const PLATFORM_MENUS = [
       { path: '/merchants', title: '商户审核', icon: 'Shop' },
       { path: '/refunds', title: '纠纷仲裁', icon: 'Warning' },
       { path: '/upgrade-codes', title: '进阶码管理', icon: 'Key' },
-      { path: '/operators', title: '运营人员', icon: 'Avatar' }
+      { path: '/operators', title: '运营人员', icon: 'Avatar' },
+      { path: '/withdrawals', title: '提现审核', icon: 'Wallet' },
+      { path: '/distributions', title: '分销明细', icon: 'Share' },
+      { path: '/memberships', title: '商户会员', icon: 'Medal' },
+      { path: '/promo-notes', title: '手记审核', icon: 'Document' }
     ]
   }
 ]
