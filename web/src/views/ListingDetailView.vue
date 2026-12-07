@@ -1465,10 +1465,19 @@ onMounted(load)
   opacity: 0.45;
 }
 .owner-tip {
-  flex: 1;
+  flex: 1 1 auto;
+  min-width: 0;
   text-align: right;
   font-size: 12px;
   color: var(--muted);
+  white-space: nowrap;
+  overflow: hidden;
+  text-overflow: ellipsis;
+}
+.boost-btn {
+  flex: 0 0 64px;
+  height: 42px;
+  margin-right: 8px;
 }
 .offline-btn {
   flex: 0 0 92px;
@@ -1658,4 +1667,16 @@ onMounted(load)
 .boost-opt.on { border-color: #b3452f; color: #b3452f; background: #fff6f2; font-weight: 600; }
 .boost-fee { font-size: 13px; color: #4b5751; }
 .boost-fee b { color: #b3452f; font-size: 18px; }
+
+/* 手机端：卖家操作栏按钮多，隐藏说明文字并收窄按钮，避免文字被挤成竖排 */
+@media (max-width: 560px) {
+  .action-inner { gap: 8px; padding: 8px 10px; }
+  .owner-tip { display: none; }
+  .edit-btn,
+  .boost-btn,
+  .offline-btn { white-space: nowrap; font-size: 13px; padding: 0 !important; }
+  .edit-btn { flex: 0 0 60px; margin-right: 0; }
+  .boost-btn { flex: 0 0 60px; margin-right: 0; }
+  .offline-btn { flex: 0 0 76px; }
+}
 </style>
