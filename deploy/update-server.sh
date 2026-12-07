@@ -406,18 +406,26 @@ CREATE TABLE IF NOT EXISTS biz_want_demand (
   buyer_id BIGINT NOT NULL,
   school_id BIGINT NOT NULL DEFAULT 0,
   textbook_id BIGINT NOT NULL DEFAULT 0,
+  isbn VARCHAR(20) NOT NULL DEFAULT '' COMMENT '求购 ISBN',
   title VARCHAR(128) NOT NULL,
   price_min DECIMAL(10,2) NOT NULL DEFAULT 0.00,
   price_max DECIMAL(10,2) NOT NULL DEFAULT 0.00,
   quantity INT NOT NULL DEFAULT 1,
-  status VARCHAR(16) NOT NULL DEFAULT 'OPEN' COMMENT 'OPEN/MATCHED/CLOSED',
+  condition_level VARCHAR(16) NOT NULL DEFAULT 'GOOD' COMMENT '期望成色',
+  video_url VARCHAR(255) NOT NULL DEFAULT '' COMMENT '求购展示视频',
+  status VARCHAR(16) NOT NULL DEFAULT 'OPEN' COMMENT 'PENDING_PAY/OPEN/MATCHED/CLOSED',
   note VARCHAR(300) NOT NULL DEFAULT '',
+  expire_at DATETIME NULL COMMENT '截止时间',
+  remind_at DATETIME NULL COMMENT '到期提醒时间',
+  reminded TINYINT NOT NULL DEFAULT 0 COMMENT '是否已提醒',
   created_at DATETIME NOT NULL DEFAULT CURRENT_TIMESTAMP,
   updated_at DATETIME NOT NULL DEFAULT CURRENT_TIMESTAMP ON UPDATE CURRENT_TIMESTAMP,
   deleted TINYINT NOT NULL DEFAULT 0,
   PRIMARY KEY (id),
   KEY idx_school_status (school_id, status),
-  KEY idx_buyer (buyer_id, status)
+  KEY idx_buyer (buyer_id, status),
+  KEY idx_isbn (isbn),
+  KEY idx_expire (status, expire_at)
 ) ENGINE=InnoDB DEFAULT CHARSET=utf8mb4 COMMENT='求购需求';
 CREATE TABLE IF NOT EXISTS biz_want_reply (
   id BIGINT NOT NULL AUTO_INCREMENT,
@@ -496,6 +504,30 @@ CREATE TABLE IF NOT EXISTS biz_want_image (
   KEY idx_demand (demand_id, sort_no)
 ) ENGINE=InnoDB DEFAULT CHARSET=utf8mb4 COMMENT='求购图片';
 SQL
+
+# v1.7 求购升级：补 ISBN / 成色 / 视频 / 截止时间 / 提醒（幂等，MySQL 8 无 ADD COLUMN IF NOT EXISTS）
+WANT_COL=$(docker exec tl-mysql mysql -uroot -proot textbook_loop -N -e "select count(*) from information_schema.COLUMNS where TABLE_SCHEMA='textbook_loop' and TABLE_NAME='biz_want_demand' and COLUMN_NAME='isbn'" 2>/dev/null)
+if [ "$WANT_COL" = "0" ]; then
+  docker exec tl-mysql mysql --default-character-set=utf8mb4 -uroot -proot textbook_loop -e "
+    ALTER TABLE biz_want_demand
+      ADD COLUMN isbn VARCHAR(20) NOT NULL DEFAULT '' COMMENT '求购 ISBN' AFTER textbook_id,
+      ADD COLUMN condition_level VARCHAR(16) NOT NULL DEFAULT 'GOOD' COMMENT '期望成色' AFTER quantity,
+      ADD COLUMN video_url VARCHAR(255) NOT NULL DEFAULT '' COMMENT '求购展示视频' AFTER condition_level,
+      ADD COLUMN expire_at DATETIME NULL COMMENT '截止时间' AFTER note,
+      ADD COLUMN remind_at DATETIME NULL COMMENT '到期提醒时间' AFTER expire_at,
+      ADD COLUMN reminded TINYINT NOT NULL DEFAULT 0 COMMENT '是否已提醒' AFTER remind_at" 2>/dev/null \
+    || fail E_SCHEMA "biz_want_demand 增加 v1.7 列失败"
+fi
+WANT_ISBN_IDX=$(docker exec tl-mysql mysql -uroot -proot textbook_loop -N -e "select count(*) from information_schema.STATISTICS where TABLE_SCHEMA='textbook_loop' and TABLE_NAME='biz_want_demand' and INDEX_NAME='idx_isbn'" 2>/dev/null)
+if [ "$WANT_ISBN_IDX" = "0" ]; then
+  docker exec tl-mysql mysql -uroot -proot textbook_loop -e "ALTER TABLE biz_want_demand ADD KEY idx_isbn (isbn)" 2>/dev/null \
+    || fail E_SCHEMA "biz_want_demand 增加 idx_isbn 失败"
+fi
+WANT_EXPIRE_IDX=$(docker exec tl-mysql mysql -uroot -proot textbook_loop -N -e "select count(*) from information_schema.STATISTICS where TABLE_SCHEMA='textbook_loop' and TABLE_NAME='biz_want_demand' and INDEX_NAME='idx_expire'" 2>/dev/null)
+if [ "$WANT_EXPIRE_IDX" = "0" ]; then
+  docker exec tl-mysql mysql -uroot -proot textbook_loop -e "ALTER TABLE biz_want_demand ADD KEY idx_expire (status, expire_at)" 2>/dev/null \
+    || fail E_SCHEMA "biz_want_demand 增加 idx_expire 失败"
+fi
 
 echo "[5/8] 构建并启动容器（含前端，约 5-10 分钟）"
 # 上传的图片/视频挂在宿主机 /opt/uploads，容器重建不会丢

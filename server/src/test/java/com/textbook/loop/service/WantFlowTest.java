@@ -108,12 +108,73 @@ class WantFlowTest {
     }
 
     @Test
-    @DisplayName("图片超过 6 张直接拒绝")
-    void tooManyImages() {
-        BizException e = assertThrows(BizException.class, () ->
-                wantService.publish(BUYER, 0L, "单测求购-超图", BigDecimal.ZERO, BigDecimal.ZERO, 1,
-                        "", pics(7), "MOCK"));
-        assertTrue(e.getMessage().contains("最多 6 张"), e.getMessage());
+    @DisplayName("图片不限张数：10 张全部落库，ISBN/成色/视频/截止时间一起保存")
+    void unlimitedImages() {
+        LocalDateTime expire = LocalDateTime.now().plusDays(10).withNano(0);
+        Map<String, Object> res = wantService.publish(BUYER, 0L, "9787040396638", "单测求购-多图",
+                new BigDecimal("10"), new BigDecimal("20"), 2, "LIKE_NEW", "要无笔记",
+                "/api/v1/files/202612/want-v.mp4", expire, pics(10), "MOCK");
+        Map<String, Object> demand = (Map<String, Object>) res.get("demand");
+        long id = ((Number) demand.get("id")).longValue();
+
+        assertEquals("OPEN", demand.get("status"));
+        assertEquals("9787040396638", demand.get("isbn"));
+        assertEquals("LIKE_NEW", demand.get("conditionLevel"));
+        assertEquals("/api/v1/files/202612/want-v.mp4", demand.get("videoUrl"));
+        assertEquals(expire, demand.get("expireAt"));
+
+        List<BizWantImage> images = imageMapper.selectList(new LambdaQueryWrapper<BizWantImage>()
+                .eq(BizWantImage::getDemandId, id).orderByAsc(BizWantImage::getSortNo));
+        assertEquals(10, images.size(), "图片张数不再设上限");
+        assertEquals(9, images.get(9).getSortNo());
+    }
+
+    @Test
+    @DisplayName("到期自动关闭：过期的 OPEN 需求被扫描置 CLOSED")
+    void sweepClosesExpiredDemand() {
+        BizWantDemand d = new BizWantDemand();
+        d.setBuyerId(BUYER);
+        d.setSchoolId(1L);
+        d.setTextbookId(0L);
+        d.setTitle("单测求购-已过期");
+        d.setPriceMin(BigDecimal.ONE);
+        d.setPriceMax(BigDecimal.TEN);
+        d.setQuantity(1);
+        d.setStatus("OPEN");
+        d.setNote("");
+        d.setExpireAt(LocalDateTime.now().minusHours(2));
+        d.setRemindAt(LocalDateTime.now().minusDays(1));
+        d.setReminded(1);
+        demandMapper.insert(d);
+
+        wantService.sweepExpired();
+
+        assertEquals("CLOSED", demandMapper.selectById(d.getId()).getStatus());
+    }
+
+    @Test
+    @DisplayName("到期前提醒：进入提醒窗口只提醒一次，需求仍是 OPEN")
+    void sweepRemindsBeforeExpire() {
+        BizWantDemand d = new BizWantDemand();
+        d.setBuyerId(BUYER);
+        d.setSchoolId(1L);
+        d.setTextbookId(0L);
+        d.setTitle("单测求购-即将到期");
+        d.setPriceMin(BigDecimal.ONE);
+        d.setPriceMax(BigDecimal.TEN);
+        d.setQuantity(1);
+        d.setStatus("OPEN");
+        d.setNote("");
+        d.setExpireAt(LocalDateTime.now().plusHours(12).withNano(0));
+        d.setRemindAt(LocalDateTime.now().minusMinutes(1));
+        d.setReminded(0);
+        demandMapper.insert(d);
+
+        wantService.sweepExpired();
+
+        BizWantDemand after = demandMapper.selectById(d.getId());
+        assertEquals("OPEN", after.getStatus(), "未到期不能关闭");
+        assertEquals(1, after.getReminded(), "提醒标记只置一次");
     }
 
     @Test

@@ -958,12 +958,18 @@ CREATE TABLE IF NOT EXISTS biz_want_demand (
     buyer_id    BIGINT        NOT NULL,
     school_id   BIGINT        NOT NULL DEFAULT 0,
     textbook_id BIGINT        NOT NULL DEFAULT 0,
+    isbn        VARCHAR(20)   NOT NULL DEFAULT '',
     title       VARCHAR(128)  NOT NULL,
     price_min   DECIMAL(10,2) NOT NULL DEFAULT 0.00,
     price_max   DECIMAL(10,2) NOT NULL DEFAULT 0.00,
     quantity    INT           NOT NULL DEFAULT 1,
+    condition_level VARCHAR(16) NOT NULL DEFAULT 'GOOD',
+    video_url   VARCHAR(255)  NOT NULL DEFAULT '',
     status      VARCHAR(16)   NOT NULL DEFAULT 'OPEN',
     note        VARCHAR(300)  NOT NULL DEFAULT '',
+    expire_at   DATETIME      NULL,
+    remind_at   DATETIME      NULL,
+    reminded    TINYINT       NOT NULL DEFAULT 0,
     created_at  DATETIME      NOT NULL DEFAULT CURRENT_TIMESTAMP,
     updated_at  DATETIME      NOT NULL DEFAULT CURRENT_TIMESTAMP,
     deleted     TINYINT       NOT NULL DEFAULT 0,
@@ -1131,6 +1137,8 @@ CREATE INDEX IF NOT EXISTS biz_promo_note_idx_operator ON biz_promo_note (operat
 CREATE INDEX IF NOT EXISTS biz_promo_note_idx_status ON biz_promo_note (status, created_at);
 CREATE INDEX IF NOT EXISTS biz_want_demand_idx_school_status ON biz_want_demand (school_id, status);
 CREATE INDEX IF NOT EXISTS biz_want_demand_idx_buyer ON biz_want_demand (buyer_id, status);
+CREATE INDEX IF NOT EXISTS biz_want_demand_idx_isbn ON biz_want_demand (isbn);
+CREATE INDEX IF NOT EXISTS biz_want_demand_idx_expire ON biz_want_demand (status, expire_at);
 CREATE INDEX IF NOT EXISTS biz_want_reply_idx_demand ON biz_want_reply (demand_id, status);
 CREATE INDEX IF NOT EXISTS biz_listing_boost_idx_listing ON biz_listing_boost (listing_id, status);
 CREATE INDEX IF NOT EXISTS biz_listing_boost_idx_seller ON biz_listing_boost (seller_id, expire_at);

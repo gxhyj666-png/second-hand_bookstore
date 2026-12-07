@@ -5,9 +5,9 @@
     <section class="hero card">
       <div class="hero-main">
         <div class="hero-title">想要的书，让同学送上门</div>
-        <div class="hero-sub">发布求购 · 卖家应征 · 线下验货，2 元 / 本，支付后发布</div>
+        <div class="hero-sub">发布求购 · 自动匹配在售书 · 线下验货，2 元 / 本，支付后发布</div>
       </div>
-      <van-button size="small" type="primary" round @click="openPublish">发布求购</van-button>
+      <van-button size="small" type="primary" round @click="openPublish()">发布求购</van-button>
     </section>
 
     <div class="switch-row">
@@ -16,11 +16,39 @@
       <button :class="['switch', tab === 'replies' && 'on']" @click="tab = 'replies'">我的应征</button>
     </div>
 
+    <div v-if="tab === 'square'" class="filter-row card">
+      <van-field
+        v-model="filter.isbn"
+        label="ISBN"
+        placeholder="按 ISBN 精准筛选"
+        maxlength="20"
+        clearable
+        @keyup.enter="searchSquare"
+      />
+      <van-field
+        v-model="filter.keyword"
+        label="书名"
+        placeholder="关键字"
+        maxlength="30"
+        clearable
+        @keyup.enter="searchSquare"
+      />
+      <div class="filter-actions">
+        <van-button size="small" type="primary" round @click="searchSquare">筛选</van-button>
+        <van-button size="small" plain round @click="resetFilter">重置</van-button>
+      </div>
+    </div>
+
     <van-empty v-if="!loading && !current.length" description="这里还没有求购，发布一条试试" />
     <div v-for="item in current" :key="item.id" class="card want-card">
       <div class="want-head">
         <div class="want-title">{{ item.title }}</div>
-        <span :class="['status', item.status === 'OPEN' ? 'open' : item.status === 'PENDING_PAY' ? 'pay' : 'done']">{{ statusText(item.status) }}</span>
+        <span :class="['status', item.status === 'OPEN' ? 'open' : item.status === 'PENDING_PAY' ? 'pay' : 'done']">{{ statusText(item) }}</span>
+      </div>
+      <div class="want-tags">
+        <span v-if="item.isbn" class="tag">ISBN {{ item.isbn }}</span>
+        <span v-if="item.conditionLevel" class="tag">{{ conditionText(item.conditionLevel) }}</span>
+        <span v-if="item.expireAt && item.status === 'OPEN'" class="tag warn">{{ expireText(item) }}</span>
       </div>
       <div class="want-price">
         <b>¥{{ money(item.priceMin) }} ~ ¥{{ money(item.priceMax) }}</b>
@@ -31,14 +59,18 @@
         <img v-for="(img, i) in item.images.slice(0, 4)" :key="i" :src="mediaUrl(img)" alt="求购图片" @click="previewImages(item.images, i)" />
         <span v-if="item.images.length > 4" class="more">+{{ item.images.length - 4 }}</span>
       </div>
+      <div v-if="item.videoUrl" class="want-video" @click="openVideo(item.videoUrl)">
+        <van-icon name="video-o" size="16" />
+        <span>查看求购视频</span>
+      </div>
       <div class="want-meta">
         <span>{{ item.buyerName || '同学' }}</span>
         <span v-if="item.replyCount">· {{ item.replyCount }} 人应征</span>
-        <span v-if="item.schoolName">· {{ item.schoolName }}</span>
       </div>
       <div class="want-actions">
         <template v-if="tab === 'square'">
-          <van-button v-if="!item.mine" size="small" type="primary" plain round @click="openReply(item)">我能卖</van-button>
+          <van-button v-if="!item.mine && item.myMatchCount > 0" size="small" type="primary" plain round @click="openReply(item)">我能卖</van-button>
+          <span v-if="!item.mine && !(item.myMatchCount > 0)" class="no-match">暂无匹配的在售书</span>
           <van-button v-if="item.mine" size="small" plain round @click="openReplies(item)">查看应征</van-button>
           <van-button v-if="item.mine" size="small" plain round @click="closeWant(item)">关闭</van-button>
         </template>
@@ -48,8 +80,9 @@
             <van-button size="small" plain round @click="closeWant(item)">取消发布</van-button>
           </template>
           <template v-else>
+            <van-button v-if="canRepublish(item)" size="small" type="primary" plain round @click="openPublish(item)">重新发布</van-button>
             <van-button size="small" plain round @click="openReplies(item)">应征（{{ item.replyCount || 0 }}）</van-button>
-            <van-button size="small" plain round @click="closeWant(item)">关闭</van-button>
+            <van-button v-if="item.status === 'OPEN'" size="small" plain round @click="closeWant(item)">关闭</van-button>
           </template>
         </template>
         <template v-else>
@@ -65,33 +98,62 @@
       </div>
     </div>
 
-    <van-popup v-model:show="showPublish" position="bottom" round :style="{ maxHeight: '88%' }">
+    <van-popup v-model:show="showPublish" position="bottom" round :style="{ maxHeight: '90%' }">
       <div class="sheet publish-sheet">
-        <div class="sheet-title">发布求购</div>
+        <div class="sheet-title">{{ republishFrom ? '重新发布求购' : '发布求购' }}</div>
+        <van-field v-model="form.isbn" label="ISBN" placeholder="选填，填了按 ISBN 精准匹配在售书" maxlength="20">
+          <template #button>
+            <van-button size="small" type="primary" plain round :loading="isbnLoading" @click="lookupIsbn">识别</van-button>
+          </template>
+        </van-field>
         <van-field v-model="form.title" label="书名" placeholder="如：数据结构与算法分析（第 2 版）" maxlength="60" />
+        <van-field
+          v-model="form.conditionText"
+          label="期望成色"
+          readonly
+          is-link
+          placeholder="选择成色"
+          @click="showCondition = true"
+        />
         <div class="field-row">
           <van-field v-model="form.priceMin" type="number" label="最低价" placeholder="0" />
           <van-field v-model="form.priceMax" type="number" label="最高价" placeholder="0" />
         </div>
         <van-field v-model="form.quantity" type="digit" label="册数" placeholder="1" maxlength="2" />
-        <van-field v-model="form.note" type="textarea" rows="2" maxlength="200" label="备注" placeholder="品相要求、面交地点、截止时间…" />
+        <van-field v-model="form.expireDate" type="date" label="截止时间" placeholder="不填默认 7 天后" />
+        <div class="quick-days">
+          <span>快速选择：</span>
+          <button v-for="d in [3, 7, 15]" :key="d" type="button" class="day-chip" @click="setExpireDays(d)">{{ d }} 天</button>
+        </div>
+        <van-field v-model="form.note" type="textarea" rows="2" maxlength="200" label="备注" placeholder="品相要求、面交地点等" />
         <div class="upload-block">
-          <div class="upload-label">补充图片<span class="opt">（选填，最多 6 张）</span></div>
+          <div class="upload-label">补充图片<span class="opt">（选填，张数不限）</span></div>
           <van-uploader
             v-model="imageList"
             multiple
-            :max-count="6"
             :after-read="afterRead"
             :before-delete="beforeDelete"
             upload-text="上传图片"
           />
           <div class="upload-tip">可上传想要的版本封面、品相要求示例；不传图片也能发布</div>
         </div>
+        <div class="upload-block">
+          <div class="upload-label">展示视频<span class="opt">（选填）</span></div>
+          <DemoUploader v-model="form.videoUrl" label="上传视频" kind="video" file-key="want-video" />
+        </div>
         <div class="fee-line">
           发布费用 <b>¥{{ wantFee }}</b> <span>（2 元 / 本，支付成功后才会展示给同学）</span>
         </div>
         <van-button type="primary" block round :loading="submitting" @click="submitPublish">确认发布并支付</van-button>
       </div>
+    </van-popup>
+
+    <van-popup v-model:show="showCondition" position="bottom" round>
+      <van-picker
+        :columns="conditionColumns"
+        @confirm="onConditionConfirm"
+        @cancel="showCondition = false"
+      />
     </van-popup>
 
     <van-popup v-model:show="showPay" position="bottom" round :close-on-click-overlay="false">
@@ -110,12 +172,27 @@
       </div>
     </van-popup>
 
-    <van-popup v-model:show="showReply" position="bottom" round>
+    <van-popup v-model:show="showReply" position="bottom" round :style="{ maxHeight: '80%' }">
       <div class="sheet">
         <div class="sheet-title">应征《{{ activeWant?.title }}》</div>
+        <div class="match-tip">从你在售的教材中自动匹配，选中一本报价（价格可手动改）</div>
+        <van-empty v-if="!matches.length" description="你没有与该求购匹配的在售教材" />
+        <div
+          v-for="m in matches"
+          :key="m.id"
+          :class="['match-row', replyForm.listingId === m.id && 'on']"
+          @click="chooseMatch(m)"
+        >
+          <img v-if="m.coverUrl" :src="mediaUrl(m.coverUrl)" alt="" />
+          <div class="match-main">
+            <div class="match-title">{{ m.title }}</div>
+            <div class="match-sub">¥{{ money(m.price) }} · {{ conditionText(m.condition) }}</div>
+          </div>
+          <van-icon v-if="replyForm.listingId === m.id" name="success" color="#1f5c43" />
+        </div>
         <van-field v-model="replyForm.price" type="number" label="报价" placeholder="如 18" />
         <van-field v-model="replyForm.message" type="textarea" rows="2" maxlength="200" label="说明" placeholder="成色、笔记、可面交时间" />
-        <van-button type="primary" block round :loading="submitting" @click="submitReply">提交应征</van-button>
+        <van-button type="primary" block round :loading="submitting" :disabled="!matches.length" @click="submitReply">提交应征</van-button>
       </div>
     </van-popup>
 
@@ -134,6 +211,14 @@
         <van-button plain block round @click="showReplies = false">关闭</van-button>
       </div>
     </van-popup>
+
+    <van-popup v-model:show="showVideo" position="bottom" round :style="{ maxHeight: '80%' }">
+      <div class="sheet video-sheet">
+        <video v-if="videoSrc" :src="videoSrc" controls playsinline preload="metadata" />
+        <p v-else class="muted small">视频地址无效</p>
+        <van-button plain block round @click="showVideo = false">关闭</van-button>
+      </div>
+    </van-popup>
   </div>
 </template>
 
@@ -141,10 +226,11 @@
 import { computed, onBeforeUnmount, onMounted, reactive, ref } from 'vue'
 import { useRouter } from 'vue-router'
 import { showConfirmDialog, showImagePreview, showSuccessToast, showToast } from 'vant'
-import { fileApi, wantApi } from '@/api'
+import DemoUploader from '@/components/DemoUploader.vue'
+import { fileApi, isbnApi, wantApi } from '@/api'
 import { useSchoolStore } from '@/store/school'
 import { useUserStore } from '@/store/user'
-import { mediaUrl } from '@/utils/format'
+import { CONDITION_LABEL, CONDITION_OPTIONS, conditionText, mediaUrl } from '@/utils/format'
 
 const router = useRouter()
 const school = useSchoolStore()
@@ -153,18 +239,37 @@ const user = useUserStore()
 const tab = ref('square')
 const loading = ref(false)
 const submitting = ref(false)
+const isbnLoading = ref(false)
 const square = ref([])
 const mineList = ref([])
 const replyList = ref([])
 const replies = ref([])
+const matches = ref([])
 const showPublish = ref(false)
 const showReply = ref(false)
 const showReplies = ref(false)
+const showCondition = ref(false)
+const showVideo = ref(false)
+const videoSrc = ref('')
 const activeWant = ref(null)
+const republishFrom = ref(null)
 /** van-uploader 的文件列表：每项额外挂 serverUrl 保存上传后的站内地址 */
 const imageList = ref([])
-const form = reactive({ title: '', priceMin: '', priceMax: '', quantity: '1', note: '' })
-const replyForm = reactive({ price: '', message: '' })
+const filter = reactive({ isbn: '', keyword: '' })
+const form = reactive({
+  textbookId: null,
+  isbn: '',
+  title: '',
+  conditionLevel: 'GOOD',
+  conditionText: CONDITION_LABEL.GOOD,
+  priceMin: '',
+  priceMax: '',
+  quantity: '1',
+  expireDate: '',
+  note: '',
+  videoUrl: ''
+})
+const replyForm = reactive({ listingId: null, price: '', message: '' })
 
 // --------------------------------------------------------------- 发布费支付
 const showPay = ref(false)
@@ -175,17 +280,36 @@ const wantFee = computed(() => {
   const n = Math.max(1, Number(form.quantity) || 1)
   return (2 * n).toFixed(2)
 })
+const conditionColumns = CONDITION_OPTIONS.map((c) => ({ text: c.text, value: c.value }))
 const current = computed(() => (tab.value === 'square' ? square.value : tab.value === 'mine' ? mineList.value : replyList.value))
 
 function money(v) {
   return Number(v || 0).toFixed(2)
 }
-function statusText(s) {
-  return { PENDING_PAY: '待支付', OPEN: '求购中', MATCHED: '已匹配', CLOSED: '已关闭' }[s] || s
+function statusText(item) {
+  if (item.status === 'OPEN' && item.expired) return '已到期'
+  return { PENDING_PAY: '待支付', OPEN: '求购中', MATCHED: '已匹配', CLOSED: item.expired ? '已到期' : '已关闭' }[item.status] || item.status
+}
+function canRepublish(item) {
+  return item.status === 'CLOSED' || (item.status === 'OPEN' && item.expired)
+}
+function expireText(item) {
+  if (!item.expireAt) return ''
+  const end = new Date(String(item.expireAt).replace(' ', 'T')).getTime()
+  const left = end - Date.now()
+  if (!(left > 0)) return '已到期'
+  const days = Math.floor(left / 86400000)
+  if (days >= 1) return `剩 ${days} 天`
+  const hours = Math.max(1, Math.floor(left / 3600000))
+  return `剩 ${hours} 小时`
 }
 function previewImages(list, index) {
   const images = (list || []).map(mediaUrl).filter(Boolean)
   if (images.length) showImagePreview({ images, startPosition: index || 0 })
+}
+function openVideo(url) {
+  videoSrc.value = mediaUrl(url)
+  showVideo.value = true
 }
 function replyText(s) {
   return { PENDING: '待选择', ACCEPTED: '已选中', REJECTED: '未选中' }[s] || s
@@ -197,11 +321,25 @@ function goBack() {
 async function loadSquare() {
   loading.value = true
   try {
-    const res = await wantApi.list({ schoolId: school.id || undefined, page: 1, size: 20 })
+    const res = await wantApi.list({
+      schoolId: school.id || undefined,
+      isbn: filter.isbn.trim() || undefined,
+      keyword: filter.keyword.trim() || undefined,
+      page: 1,
+      size: 20
+    })
     square.value = res.records || []
   } finally {
     loading.value = false
   }
+}
+function searchSquare() {
+  loadSquare()
+}
+function resetFilter() {
+  filter.isbn = ''
+  filter.keyword = ''
+  loadSquare()
 }
 async function loadMine() {
   const res = await wantApi.mine({ page: 1, size: 20 })
@@ -212,12 +350,86 @@ async function loadReplies() {
   replyList.value = res.records || []
 }
 
-function openPublish() {
+function resetPublishForm() {
+  form.textbookId = null
+  form.isbn = ''
+  form.title = ''
+  form.conditionLevel = 'GOOD'
+  form.conditionText = CONDITION_LABEL.GOOD
+  form.priceMin = ''
+  form.priceMax = ''
+  form.quantity = '1'
+  form.expireDate = ''
+  form.note = ''
+  form.videoUrl = ''
+  imageList.value = []
+  republishFrom.value = null
+}
+
+/** 打开发布弹层；传 item 时为「重新发布」，把原求购内容带回来 */
+function openPublish(item) {
   if (!user.isLogin) {
     router.push('/login')
     return
   }
+  resetPublishForm()
+  if (item) {
+    republishFrom.value = item
+    form.textbookId = item.textbookId || null
+    form.isbn = item.isbn || ''
+    form.title = item.title || ''
+    form.conditionLevel = item.conditionLevel || 'GOOD'
+    form.conditionText = CONDITION_LABEL[form.conditionLevel] || '良好'
+    form.priceMin = item.priceMin == null ? '' : String(item.priceMin)
+    form.priceMax = item.priceMax == null ? '' : String(item.priceMax)
+    form.quantity = String(item.quantity || 1)
+    form.note = item.note || ''
+    form.videoUrl = item.videoUrl || ''
+    imageList.value = (item.images || []).map((url) => ({
+      url: mediaUrl(url),
+      serverUrl: url,
+      status: 'done',
+      isImage: true
+    }))
+  }
   showPublish.value = true
+}
+
+function onConditionConfirm({ selectedOptions }) {
+  const opt = selectedOptions?.[0]
+  form.conditionLevel = opt?.value || 'GOOD'
+  form.conditionText = opt?.text || CONDITION_LABEL.GOOD
+  showCondition.value = false
+}
+
+function setExpireDays(days) {
+  const d = new Date(Date.now() + days * 86400000)
+  const pad = (n) => String(n).padStart(2, '0')
+  form.expireDate = `${d.getFullYear()}-${pad(d.getMonth() + 1)}-${pad(d.getDate())}`
+}
+
+async function lookupIsbn() {
+  const clean = form.isbn.replace(/[^0-9Xx]/g, '')
+  if (!(clean.length === 10 || clean.length === 13)) {
+    showToast('ISBN 应为 10 位或 13 位')
+    return
+  }
+  isbnLoading.value = true
+  try {
+    const res = await isbnApi.lookup(clean)
+    if (res?.found) {
+      form.textbookId = res.textbookId || null
+      form.title = res.title || form.title
+      form.isbn = res.isbn || clean
+      showToast('已识别书名，可继续修改')
+    } else {
+      showToast(res?.message || '本地教材库未收录，可手动填写书名')
+    }
+  } catch {
+    // 请求层已提示
+  } finally {
+    isbnLoading.value = false
+  }
 }
 
 /** 多图上传：选几张传几张，失败的会在缩略图上标红，用户可删除重传 */
@@ -248,15 +460,6 @@ function uploadedImages() {
     .map((x) => x.serverUrl)
 }
 
-function resetPublishForm() {
-  form.title = ''
-  form.priceMin = ''
-  form.priceMax = ''
-  form.quantity = '1'
-  form.note = ''
-  imageList.value = []
-}
-
 async function submitPublish() {
   if (!form.title.trim()) {
     showToast('请填写书名')
@@ -275,11 +478,16 @@ async function submitPublish() {
   submitting.value = true
   try {
     const res = await wantApi.publish({
+      textbookId: form.textbookId || undefined,
+      isbn: form.isbn.trim() || undefined,
       title: form.title.trim(),
+      conditionLevel: form.conditionLevel,
       priceMin: min,
       priceMax: max,
       quantity: Number(form.quantity) || 1,
       note: form.note.trim(),
+      videoUrl: form.videoUrl || undefined,
+      expireAt: form.expireDate ? `${form.expireDate}T23:59:59` : undefined,
       images: uploadedImages(),
       schoolId: school.id || undefined
     })
@@ -404,15 +612,32 @@ async function continuePay(item) {
   }
 }
 
-function openReply(item) {
+/** 应征前先拉自动匹配结果：没有匹配的在售书就不让报价 */
+async function openReply(item) {
   if (!user.isLogin) {
     router.push('/login')
     return
   }
   activeWant.value = item
+  replyForm.listingId = null
   replyForm.price = ''
   replyForm.message = ''
-  showReply.value = true
+  try {
+    const res = await wantApi.matches(item.id)
+    matches.value = res?.matches || []
+    if (!matches.value.length) {
+      showToast('你还没有与该求购匹配的在售教材，请先上架')
+      return
+    }
+    chooseMatch(matches.value[0])
+    showReply.value = true
+  } catch {
+    // 请求层已提示
+  }
+}
+function chooseMatch(m) {
+  replyForm.listingId = m.id
+  if (!replyForm.price) replyForm.price = String(m.price ?? '')
 }
 async function submitReply() {
   const price = Number(replyForm.price)
@@ -422,7 +647,11 @@ async function submitReply() {
   }
   submitting.value = true
   try {
-    await wantApi.reply(activeWant.value.id, { price, message: replyForm.message })
+    await wantApi.reply(activeWant.value.id, {
+      listingId: replyForm.listingId,
+      price,
+      message: replyForm.message
+    })
     showSuccessToast('应征已提交，等待买家选择')
     showReply.value = false
     await loadSquare()
@@ -480,6 +709,8 @@ onBeforeUnmount(() => {
 .switch-row { display: flex; gap: 8px; padding: 0 12px 8px; }
 .switch { border: 0; background: #fff; color: #5c6b64; border-radius: 999px; padding: 6px 14px; font-size: 12px; }
 .switch.on { background: #e6f2ea; color: #1f5c43; font-weight: 600; }
+.filter-row { margin: 0 12px 10px; padding: 4px 8px 10px; }
+.filter-actions { display: flex; gap: 8px; justify-content: flex-end; padding-top: 6px; }
 .want-card { margin: 0 12px 10px; }
 .want-head { display: flex; justify-content: space-between; gap: 8px; }
 .want-title { font-weight: 600; font-size: 14px; color: #1c2621; }
@@ -487,21 +718,35 @@ onBeforeUnmount(() => {
 .status.open { background: #e6f2ea; color: #1f5c43; }
 .status.done { background: #f1f2f1; color: #8a948f; }
 .status.pay { background: #fff3e0; color: #b26a00; }
+.want-tags { display: flex; flex-wrap: wrap; gap: 6px; margin-top: 6px; }
+.tag { font-size: 10px; color: #4a6b58; background: #f2f7f3; border-radius: 999px; padding: 2px 8px; }
+.tag.warn { color: #b26a00; background: #fff3e0; }
 .want-images { display: flex; gap: 6px; margin-top: 8px; align-items: center; }
 .want-images img { width: 56px; height: 56px; object-fit: cover; border-radius: 6px; background: #f4f5f4; }
 .want-images .more { font-size: 11px; color: #9aa39e; }
+.want-video { display: inline-flex; align-items: center; gap: 6px; margin-top: 8px; padding: 4px 10px; border-radius: 999px; background: #eef4ef; color: #1f5c43; font-size: 12px; }
 .want-price { margin-top: 6px; color: #b3452f; font-size: 13px; display: flex; align-items: baseline; gap: 8px; }
 .qty { color: #8a948f; font-size: 11px; }
 .want-note { margin-top: 6px; font-size: 12px; color: #4b5751; line-height: 1.5; }
 .want-meta { margin-top: 6px; font-size: 11px; color: #9aa39e; }
-.want-actions { display: flex; gap: 8px; margin-top: 10px; justify-content: flex-end; }
+.want-actions { display: flex; gap: 8px; margin-top: 10px; justify-content: flex-end; align-items: center; }
+.no-match { font-size: 11px; color: #9aa39e; }
 .reply-status { font-size: 12px; color: #1f5c43; }
 .sheet { padding: 18px 16px 26px; }
 .sheet-title { font-size: 16px; font-weight: 700; margin-bottom: 10px; }
 .field-row { display: flex; }
+.quick-days { display: flex; align-items: center; gap: 8px; padding: 4px 16px 8px; font-size: 12px; color: #8a948f; }
+.day-chip { border: 1px solid #dbe6de; background: #fff; color: #1f5c43; border-radius: 999px; padding: 2px 10px; font-size: 12px; }
 .fee-line { margin: 12px 0; font-size: 12px; color: #5c6b64; }
 .fee-line b { color: #b3452f; font-size: 15px; }
 .fee-line span { color: #9aa39e; }
+.match-tip { font-size: 11px; color: #8a948f; margin-bottom: 8px; }
+.match-row { display: flex; align-items: center; gap: 10px; padding: 8px; border-radius: 10px; border: 1px solid #eef2ee; margin-bottom: 8px; }
+.match-row.on { border-color: #1f5c43; background: #f4f9f5; }
+.match-row img { width: 40px; height: 54px; object-fit: contain; border-radius: 4px; background: #f4f5f4; }
+.match-main { flex: 1; min-width: 0; }
+.match-title { font-size: 13px; font-weight: 600; }
+.match-sub { font-size: 11px; color: #8a948f; margin-top: 2px; }
 .reply-row { display: flex; align-items: center; gap: 8px; padding: 10px 0; border-bottom: 1px solid #f0f2f0; }
 .reply-main { flex: 1; min-width: 0; }
 .reply-name { font-size: 13px; font-weight: 600; }
@@ -509,7 +754,7 @@ onBeforeUnmount(() => {
 .reply-msg { font-size: 11px; color: #8a948f; margin-top: 2px; }
 
 /* 发布弹层：多图上传 */
-.publish-sheet { max-height: 88vh; overflow-y: auto; }
+.publish-sheet { max-height: 90vh; overflow-y: auto; }
 .upload-block { padding: 10px 0 2px; }
 .upload-label { font-size: 13px; color: #1c2621; margin-bottom: 8px; }
 .upload-label .opt { color: #9aa39e; font-size: 12px; }
@@ -525,4 +770,5 @@ onBeforeUnmount(() => {
 .pay-tip b { color: #b3452f; }
 .pay-tip.sub { color: #9aa39e; font-size: 11px; margin-bottom: 12px; }
 .mt8 { margin-top: 8px; }
+.video-sheet video { width: 100%; max-height: 60vh; border-radius: 8px; margin-bottom: 10px; background: #000; }
 </style>

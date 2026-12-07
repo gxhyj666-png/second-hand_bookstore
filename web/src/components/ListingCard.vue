@@ -109,12 +109,15 @@ function go() {
 .cover img {
   width: 100%;
   height: 100%;
-  object-fit: cover;
+  /* 教材封面横向比例不一：用 contain 保证整张封面都能看到，不被裁掉书名/版次 */
+  object-fit: contain;
+  padding: 8px;
+  box-sizing: border-box;
   transition: transform 0.4s ease;
 }
 
 .listing-card:hover .cover img {
-  transform: scale(1.04);
+  transform: scale(1.02);
 }
 
 .cover-fallback {

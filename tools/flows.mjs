@@ -1852,9 +1852,16 @@ section('16 P3 求购 / 加急 / 榜单 / 内容审核 / 封禁');
 let p3DemandId = null;
 
 await step('求购发布（2 元/本）并出现在本校广场', async () => {
+  // 应征要求「卖家有匹配的在售书」，所以求购带上卖家在售教材的 ISBN
+  const sMine = await api('GET', '/v1/listings/mine?page=1&size=20', { token: p2Seller3Token });
+  const sRow = (sMine.records || []).find((x) => x.status === 'ON_SALE' && Number(x.textbookId) > 0);
+  if (!sRow) throw new Error('卖家没有带教材的在售商品');
+  const sBook = await api('GET', `/v1/textbooks/${sRow.textbookId}`);
+  const isbn = sBook.isbn13 || undefined;
+  const demandTitle = `流程求购-${uniq()}`;
   const r = await api('POST', '/v1/wants', {
     token: buyerToken,
-    body: { title: `流程求购-${uniq()}`, priceMin: 5, priceMax: 12, quantity: 2, note: '需无笔记', channel: 'MOCK' },
+    body: { isbn, title: demandTitle, priceMin: 5, priceMax: 12, quantity: 2, note: '需无笔记', channel: 'MOCK' },
   });
   const demand = r.demand;
   if (!demand?.id) throw new Error(`求购发布返回异常：${JSON.stringify(r)}`);
@@ -1862,7 +1869,7 @@ await step('求购发布（2 元/本）并出现在本校广场', async () => {
   p3DemandId = demand.id;
   const list = await api('GET', '/v1/wants?schoolId=1&page=1&size=50', { token: buyerToken });
   if (!(list.records || []).some((x) => x.id === demand.id)) throw new Error('本校求购广场看不到刚发布的需求');
-  return `demand=${demand.id} fee=${r.fee}`;
+  return `demand=${demand.id} fee=${r.fee} isbn=${isbn || '无'}`;
 });
 
 await step('卖家应征 → 买家选中（MATCHED），重复应征 40900', async () => {
@@ -1955,6 +1962,145 @@ await step('封禁与解封：FROZEN 无法登录，解封恢复', async () => {
   const back = await smsLogin(phone);
   if (!back.token) throw new Error('解封后应能重新登录');
   return `user=${uid} 封禁 → 解封 → 可登录`;
+});
+
+// ---------------------------------------------------------------- 17 商业化第二轮
+section('17 求购升级（ISBN / 成色 / 视频 / 截止 / 自动匹配 / 编辑保视频）');
+
+const sellerMine = await api('GET', '/v1/listings/mine?page=1&size=20', { token: p2Seller3Token });
+const matchRow = (sellerMine.records || []).find((x) => x.status === 'ON_SALE' && Number(x.textbookId) > 0);
+if (!matchRow) throw new Error('卖家没有带教材的在售商品，无法验证自动匹配');
+const matchBook = await api('GET', `/v1/textbooks/${matchRow.textbookId}`);
+const matchIsbn = matchBook.isbn13;
+if (!matchIsbn) throw new Error('匹配商品的教材缺少 ISBN');
+
+let r2DemandId = null;
+const r2Photos = Array.from({ length: 8 }, (_, i) => `/api/v1/files/202612/want-r2-${i}.jpg`);
+const r2Expire = localIso(60 * 24 * 5).replace('T', ' ').slice(0, 10);
+
+await step('求购发布带 ISBN / 成色 / 视频 / 截止时间，图片 8 张不限上限', async () => {
+  const r = await api('POST', '/v1/wants', {
+    token: buyerToken,
+    body: {
+      isbn: matchIsbn,
+      title: `流程求购-ISBN-${uniq()}`,
+      conditionLevel: 'LIKE_NEW',
+      priceMin: 10,
+      priceMax: 30,
+      quantity: 2,
+      note: '需无笔记',
+      videoUrl: '/api/v1/files/202612/want-r2.mp4',
+      expireAt: `${r2Expire}T23:59:59`,
+      images: r2Photos,
+      channel: 'MOCK',
+    },
+  });
+  const d = r.demand;
+  if (!d?.id) throw new Error(`求购发布失败：${JSON.stringify(r)}`);
+  if (d.isbn !== matchIsbn) throw new Error(`ISBN 未落库：${d.isbn}`);
+  if (d.conditionLevel !== 'LIKE_NEW') throw new Error(`成色未落库：${d.conditionLevel}`);
+  if (d.videoUrl !== '/api/v1/files/202612/want-r2.mp4') throw new Error(`视频未落库：${d.videoUrl}`);
+  if (!d.expireAt) throw new Error('截止时间未落库');
+  if ((d.images || []).length !== 8) throw new Error(`图片应不限张数（8 张），实际 ${(d.images || []).length}`);
+  if (Number(r.fee) !== 4) throw new Error(`2 本求购费用应为 4 元：${r.fee}`);
+  r2DemandId = d.id;
+  return `demand=${d.id} isbn=${matchIsbn} images=8`;
+});
+
+await step('广场按 ISBN 精准筛选，卖家视角带「我能卖」匹配数', async () => {
+  const list = await api('GET', `/v1/wants?schoolId=1&isbn=${matchIsbn}&page=1&size=50`, { token: p2Seller3Token });
+  const hit = (list.records || []).find((x) => x.id === r2DemandId);
+  if (!hit) throw new Error('按 ISBN 筛选不到刚发布的求购');
+  if (!(Number(hit.myMatchCount) > 0)) throw new Error(`卖家应看到匹配数 > 0，实际 ${hit.myMatchCount}`);
+  const byTitle = await api('GET', `/v1/wants?schoolId=1&keyword=${encodeURIComponent('流程求购')}&page=1&size=50`, {
+    token: p2Seller3Token,
+  });
+  if (!(byTitle.records || []).some((x) => x.id === r2DemandId)) throw new Error('按书名关键字筛选不到');
+  return `myMatchCount=${hit.myMatchCount}`;
+});
+
+await step('自动匹配：返回在售商品 + matchBy=ISBN；改错商品报价 40000', async () => {
+  const m = await api('GET', `/v1/wants/${r2DemandId}/matches`, { token: p2Seller3Token });
+  if (!m.canReply) throw new Error('卖家有匹配在售书，canReply 应为 true');
+  if (m.matchBy !== 'ISBN') throw new Error(`应优先按 ISBN 匹配：${m.matchBy}`);
+  if (!(m.matches || []).some((x) => Number(x.id) === Number(matchRow.id))) {
+    throw new Error('匹配结果缺少该在售商品');
+  }
+  await expectFail(
+    '不匹配的商品不能报价',
+    () => api('POST', `/v1/wants/${r2DemandId}/reply`, {
+      token: p2Seller3Token,
+      body: { listingId: 999999, price: 12, message: '错商品' },
+    }),
+    /40000/,
+  );
+  return `matches=${(m.matches || []).length} matchBy=${m.matchBy}`;
+});
+
+await step('应征带 listingId：从匹配结果下单，售出后按书名兜底', async () => {
+  const reply = await api('POST', `/v1/wants/${r2DemandId}/reply`, {
+    token: p2Seller3Token,
+    body: { listingId: matchRow.id, price: 20, message: '9 成新，可面交' },
+  });
+  if (reply.status !== 'PENDING') throw new Error(`应征状态应为 PENDING：${reply.status}`);
+  await expectFail(
+    '同一卖家重复应征 40900',
+    () => api('POST', `/v1/wants/${r2DemandId}/reply`, { token: p2Seller3Token, body: { price: 18 } }),
+    /40900/,
+  );
+
+  const unknown = await api('POST', '/v1/wants', {
+    token: buyerToken,
+    body: { title: `流程求购-无ISBN-${uniq()}`, priceMin: 1, priceMax: 5, quantity: 1, channel: 'MOCK' },
+  });
+  const d2 = unknown.demand?.id;
+  const m2 = await api('GET', `/v1/wants/${d2}/matches`, { token: p2Seller3Token });
+  if (m2.matchBy !== 'TITLE') throw new Error(`没有 ISBN 时应按书名匹配：${m2.matchBy}`);
+  if (m2.canReply) throw new Error('书名不匹配时 canReply 应为 false');
+  await expectFail(
+    '没有匹配在售书不能应征',
+    () => api('POST', `/v1/wants/${d2}/reply`, { token: p2Seller3Token, body: { price: 3 } }),
+    /40900/,
+  );
+  await api('POST', `/v1/wants/${d2}/close`, { token: buyerToken });
+  return `reply=${reply.id} -> 书名兜底 canReply=false`;
+});
+
+await step('编辑商品不传 videoUrl 时保留原展示视频', async () => {
+  const created = await api('POST', '/v1/listings', {
+    token: p2Seller3Token,
+    body: {
+      textbookId: matchRow.textbookId,
+      courseId: 0,
+      price: 21,
+      condition: 'GOOD',
+      description: '验证编辑不丢视频',
+      dorm: '',
+      images: SEVEN_PHOTOS,
+      videoUrl: '/api/v1/files/202612/edit-keep.mp4',
+    },
+  });
+  const before = await api('GET', `/v1/listings/${created.id}`);
+  if (before.listing?.videoUrl !== '/api/v1/files/202612/edit-keep.mp4') {
+    throw new Error(`发布后视频应为新值：${before.listing?.videoUrl}`);
+  }
+  await api('PUT', `/v1/listings/${created.id}`, {
+    token: p2Seller3Token,
+    body: {
+      textbookId: matchRow.textbookId,
+      courseId: 0,
+      price: 22,
+      condition: 'GOOD',
+      description: '只改价格与描述',
+      dorm: '',
+      images: SEVEN_PHOTOS,
+    },
+  });
+  const after = await api('GET', `/v1/listings/${created.id}`);
+  if (after.listing?.videoUrl !== '/api/v1/files/202612/edit-keep.mp4') {
+    throw new Error(`编辑不传 videoUrl 时视频被清空：${after.listing?.videoUrl}`);
+  }
+  return `listing=${created.id} 视频保留`;
 });
 
 // ---------------------------------------------------------------- 汇总

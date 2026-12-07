@@ -284,6 +284,8 @@ export const wantApi = {
   payStatus: (id) => request.get(`/v1/wants/${id}/pay/status`), // 轮询支付结果（顺带查单）
   pay: (id, channel) => request.post(`/v1/wants/${id}/pay`, { channel }), // 重新发起支付
   close: (id) => request.post(`/v1/wants/${id}/close`),
+  /** 自动匹配：返回当前卖家在售且与该求购匹配的商品（ISBN 优先、书名兜底） */
+  matches: (id) => request.get(`/v1/wants/${id}/matches`),
   reply: (id, data) => request.post(`/v1/wants/${id}/reply`, data),
   replies: (id) => request.get(`/v1/wants/${id}/replies`),
   myReplies: (params) => request.get('/v1/wants/replies/mine', { params }),

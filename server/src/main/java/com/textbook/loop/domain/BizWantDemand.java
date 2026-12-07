@@ -31,6 +31,9 @@ public class BizWantDemand implements Serializable {
     /** 关联教材，0 表示手填 */
     private Long textbookId;
 
+    /** 求购 ISBN，用于在售书精准匹配 */
+    private String isbn;
+
     /** 求购书名 */
     private String title;
 
@@ -41,10 +44,25 @@ public class BizWantDemand implements Serializable {
     /** 求购册数（服务费按册计） */
     private Integer quantity;
 
-    /** OPEN/MATCHED/CLOSED */
+    /** 期望成色 */
+    private String conditionLevel;
+
+    /** 求购展示视频 */
+    private String videoUrl;
+
+    /** PENDING_PAY 待支付发布费 / OPEN/MATCHED/CLOSED */
     private String status;
 
     private String note;
+
+    /** 截止时间，到期自动关闭 */
+    private LocalDateTime expireAt;
+
+    /** 到期提醒时间，为空表示到期前 24 小时 */
+    private LocalDateTime remindAt;
+
+    /** 是否已发送到期提醒 */
+    private Integer reminded;
 
     @TableField(fill = FieldFill.INSERT)
     private LocalDateTime createdAt;

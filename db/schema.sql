@@ -1036,18 +1036,26 @@ CREATE TABLE biz_want_demand (
     buyer_id    BIGINT        NOT NULL,
     school_id   BIGINT        NOT NULL DEFAULT 0 COMMENT '所属学校',
     textbook_id BIGINT        NOT NULL DEFAULT 0 COMMENT '关联教材，0 表示手填',
+    isbn        VARCHAR(20)   NOT NULL DEFAULT '' COMMENT '求购 ISBN，用于在售书精准匹配',
     title       VARCHAR(128)  NOT NULL COMMENT '求购书名',
     price_min   DECIMAL(10,2) NOT NULL DEFAULT 0.00,
     price_max   DECIMAL(10,2) NOT NULL DEFAULT 0.00,
     quantity    INT           NOT NULL DEFAULT 1 COMMENT '求购册数（服务费按册计）',
+    condition_level VARCHAR(16) NOT NULL DEFAULT 'GOOD' COMMENT '期望成色',
+    video_url   VARCHAR(255)  NOT NULL DEFAULT '' COMMENT '求购展示视频',
     status      VARCHAR(16)   NOT NULL DEFAULT 'OPEN' COMMENT 'PENDING_PAY 待支付发布费 / OPEN/MATCHED/CLOSED',
     note        VARCHAR(300)  NOT NULL DEFAULT '',
+    expire_at   DATETIME      NULL COMMENT '截止时间，到期自动关闭',
+    remind_at   DATETIME      NULL COMMENT '到期提醒时间，为空表示到期前 24 小时',
+    reminded    TINYINT       NOT NULL DEFAULT 0 COMMENT '是否已发送到期提醒',
     created_at  DATETIME      NOT NULL DEFAULT CURRENT_TIMESTAMP,
     updated_at  DATETIME      NOT NULL DEFAULT CURRENT_TIMESTAMP ON UPDATE CURRENT_TIMESTAMP,
     deleted     TINYINT       NOT NULL DEFAULT 0,
     PRIMARY KEY (id),
     KEY idx_school_status (school_id, status),
-    KEY idx_buyer (buyer_id, status)
+    KEY idx_buyer (buyer_id, status),
+    KEY idx_isbn (isbn),
+    KEY idx_expire (status, expire_at)
 ) ENGINE=InnoDB DEFAULT CHARSET=utf8mb4 COMMENT='求购需求';
 
 -- -----------------------------------------------------------------------------

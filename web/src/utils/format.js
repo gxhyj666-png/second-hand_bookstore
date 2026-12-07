@@ -113,7 +113,15 @@ export function mediaUrl(url) {
   let s = String(url).trim()
   if (!s) return ''
   s = s.replace(/^https?:\/\/[^/]+\/v1\/files\//i, '/api/v1/files/')
-  if (/^https?:\/\//i.test(s)) return s
+  // 历史上传接口返回过带域名的绝对地址，统一收敛成站内 /api 路径，避免换域名/换协议后裂图
+  s = s.replace(/^https?:\/\/[^/]+\/api\/v1\/files\//i, '/api/v1/files/')
+  if (/^https?:\/\//i.test(s)) {
+    // HTTPS 页面里加载 http 资源会被浏览器当混合内容拦掉（视频表现为「打不开」），能升级就升级
+    if (typeof window !== 'undefined' && window.location?.protocol === 'https:' && s.startsWith('http://')) {
+      return s.replace(/^http:\/\//i, 'https://')
+    }
+    return s
+  }
   // APK（Capacitor WebView，origin 是 https://localhost）里没有 /api 反代：
   // VITE_API_BASE 配成绝对地址时，把 /api 开头的媒体地址补上后端源站。
   const absoluteBase = String(import.meta.env.VITE_API_BASE || '')

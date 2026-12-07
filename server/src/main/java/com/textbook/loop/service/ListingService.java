@@ -20,7 +20,7 @@ import java.util.List;
 @Service
 public class ListingService {
 
-    private static final List<String> CONDITIONS = List.of("NEW", "LIKE_NEW", "GOOD", "FAIR", "POOR");
+    public static final List<String> CONDITIONS = List.of("NEW", "LIKE_NEW", "GOOD", "FAIR", "POOR");
 
     /** 发布强制要求：封面、封底、版权页 + 4 张内页，共 7 张（视频可选）。 */
     public static final int REQUIRED_IMAGES = 7;

@@ -32,17 +32,27 @@ public class WantController {
 
     public static class PublishReq {
         public Long textbookId;
+        /** 选填 ISBN：填了之后卖家在售书按 ISBN 精准匹配 */
+        public String isbn;
         public String title;
         public BigDecimal priceMin;
         public BigDecimal priceMax;
         public Integer quantity;
+        /** 期望成色 NEW / LIKE_NEW / GOOD / FAIR / POOR，默认 GOOD */
+        public String conditionLevel;
         public String note;
-        /** 选填，最多 6 张，上传接口返回的站内路径 */
+        /** 选填展示视频（上传接口返回的站内路径） */
+        public String videoUrl;
+        /** 截止时间（ISO 本地时间），不填默认 7 天后 */
+        public java.time.LocalDateTime expireAt;
+        /** 选填，张数不限，上传接口返回的站内路径 */
         public List<String> images;
         public String channel;
     }
 
     public static class ReplyReq {
+        /** 选填：自动匹配到的在售商品 id，后端会校验归属与匹配 */
+        public Long listingId;
         public BigDecimal price;
         public String message;
     }
@@ -50,8 +60,9 @@ public class WantController {
     @PostMapping
     public ApiResponse<Map<String, Object>> publish(@RequestBody PublishReq req) {
         Long userId = UserContext.requireUserId();
-        return ApiResponse.ok(wantService.publish(userId, req.textbookId, req.title, req.priceMin,
-                req.priceMax, req.quantity, req.note, req.images, req.channel));
+        return ApiResponse.ok(wantService.publish(userId, req.textbookId, req.isbn, req.title,
+                req.priceMin, req.priceMax, req.quantity, req.conditionLevel, req.note,
+                req.videoUrl, req.expireAt, req.images, req.channel));
     }
 
     /** 待支付求购的发布费二维码（base64 PNG）。 */
@@ -75,9 +86,17 @@ public class WantController {
 
     @GetMapping
     public ApiResponse<PageResult<Map<String, Object>>> list(@RequestParam(required = false) Long schoolId,
+                                                             @RequestParam(required = false) String isbn,
+                                                             @RequestParam(required = false) String keyword,
                                                              @RequestParam(defaultValue = "1") long page,
                                                              @RequestParam(defaultValue = "10") long size) {
-        return ApiResponse.ok(wantService.list(UserContext.currentUserIdOrNull(), schoolId, page, size));
+        return ApiResponse.ok(wantService.list(UserContext.currentUserIdOrNull(), schoolId, isbn, keyword, page, size));
+    }
+
+    /** 自动匹配：当前卖家在售且与该求购匹配的商品（ISBN 优先，无 ISBN 按书名）。 */
+    @GetMapping("/{id}/matches")
+    public ApiResponse<Map<String, Object>> matches(@PathVariable Long id) {
+        return ApiResponse.ok(wantService.matches(UserContext.requireUserId(), id));
     }
 
     @GetMapping("/mine")
@@ -94,7 +113,7 @@ public class WantController {
 
     @PostMapping("/{id}/reply")
     public ApiResponse<BizWantReply> reply(@PathVariable Long id, @RequestBody ReplyReq req) {
-        return ApiResponse.ok(wantService.reply(UserContext.requireUserId(), id, req.price, req.message));
+        return ApiResponse.ok(wantService.reply(UserContext.requireUserId(), id, req.listingId, req.price, req.message));
     }
 
     @GetMapping("/{id}/replies")

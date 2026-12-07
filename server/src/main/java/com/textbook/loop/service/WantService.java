@@ -5,12 +5,14 @@ import com.baomidou.mybatisplus.extension.plugins.pagination.Page;
 import com.textbook.loop.common.BizException;
 import com.textbook.loop.common.PageResult;
 import com.textbook.loop.config.AppProps;
+import com.textbook.loop.domain.BizListing;
 import com.textbook.loop.domain.BizPayment;
 import com.textbook.loop.domain.BizWantDemand;
 import com.textbook.loop.domain.BizWantImage;
 import com.textbook.loop.domain.BizWantReply;
 import com.textbook.loop.domain.SysTextbook;
 import com.textbook.loop.domain.SysUser;
+import com.textbook.loop.mapper.BizListingMapper;
 import com.textbook.loop.mapper.BizWantDemandMapper;
 import com.textbook.loop.mapper.BizWantImageMapper;
 import com.textbook.loop.mapper.BizWantReplyMapper;
@@ -37,34 +39,52 @@ import java.util.stream.Collectors;
  * 才由 {@link PaymentService#markPaid} 把需求转成 {@code OPEN} 出现在广场；
  * mock 通道则当场置为已支付。未支付的草稿不会被任何人看到，超时未付自动关闭。</p>
  *
- * <p>图片为选填项（最多 6 张），用于说明品相诉求或参考书影。</p>
+ * <p>图片与视频为选填项，图片张数不限；另可填写 ISBN 与截止时间，到期自动关闭。</p>
  */
 @Service
 public class WantService {
 
-    private static final int MAX_IMAGES = 6;
+    /** 默认有效期 7 天；最长 60 天。 */
+    private static final int DEFAULT_EXPIRE_DAYS = 7;
+    private static final int MAX_EXPIRE_DAYS = 60;
 
     private final BizWantDemandMapper demandMapper;
     private final BizWantReplyMapper replyMapper;
     private final BizWantImageMapper imageMapper;
     private final SysUserMapper userMapper;
     private final SysTextbookMapper textbookMapper;
+    private final BizListingMapper listingMapper;
     private final PaymentService paymentService;
     private final IdentityService identityService;
+    private final NoticeService noticeService;
     private final AppProps props;
 
     public WantService(BizWantDemandMapper demandMapper, BizWantReplyMapper replyMapper,
                        BizWantImageMapper imageMapper, SysUserMapper userMapper,
-                       SysTextbookMapper textbookMapper, PaymentService paymentService,
-                       IdentityService identityService, AppProps props) {
+                       SysTextbookMapper textbookMapper, BizListingMapper listingMapper,
+                       PaymentService paymentService, IdentityService identityService,
+                       NoticeService noticeService, AppProps props) {
         this.demandMapper = demandMapper;
         this.replyMapper = replyMapper;
         this.imageMapper = imageMapper;
         this.userMapper = userMapper;
         this.textbookMapper = textbookMapper;
+        this.listingMapper = listingMapper;
         this.paymentService = paymentService;
         this.identityService = identityService;
+        this.noticeService = noticeService;
         this.props = props;
+    }
+
+    /**
+     * 发布求购（兼容旧签名）：不带 ISBN/成色/视频/截止时间。
+     */
+    @Transactional
+    public Map<String, Object> publish(Long userId, Long textbookId, String title, BigDecimal priceMin,
+                                       BigDecimal priceMax, Integer quantity, String note,
+                                       List<String> images, String channel) {
+        return publish(userId, textbookId, null, title, priceMin, priceMax, quantity, null, note,
+                null, null, images, channel);
     }
 
     /**
@@ -72,9 +92,10 @@ public class WantService {
      * 返回 {@code needPay=true} 时前端需要展示二维码，付完再轮询 {@link #payStatus}。
      */
     @Transactional
-    public Map<String, Object> publish(Long userId, Long textbookId, String title, BigDecimal priceMin,
-                                       BigDecimal priceMax, Integer quantity, String note,
-                                       List<String> images, String channel) {
+    public Map<String, Object> publish(Long userId, Long textbookId, String isbn, String title,
+                                       BigDecimal priceMin, BigDecimal priceMax, Integer quantity,
+                                       String conditionLevel, String note, String videoUrl,
+                                       LocalDateTime expireAt, List<String> images, String channel) {
         identityService.requireTradePermission(userId);
         if (title == null || title.isBlank()) {
             throw BizException.badRequest("请填写求购书名");
@@ -91,6 +112,10 @@ public class WantService {
         if (max.signum() > 0 && min.signum() > 0 && min.compareTo(max) > 0) {
             throw BizException.badRequest("最低价不能高于最高价");
         }
+        String cleanIsbn = normalizeIsbn(isbn);
+        String condition = normalizeCondition(conditionLevel);
+        String video = normalizeVideo(videoUrl);
+        LocalDateTime expire = normalizeExpire(expireAt);
         List<String> pics = normalizeImages(images);
 
         SysUser user = userMapper.selectById(userId);
@@ -98,12 +123,18 @@ public class WantService {
         d.setBuyerId(userId);
         d.setSchoolId(user == null || user.getSchoolId() == null ? 1L : user.getSchoolId());
         d.setTextbookId(textbookId == null ? 0L : textbookId);
+        d.setIsbn(cleanIsbn);
         d.setTitle(title.trim());
         d.setPriceMin(min);
         d.setPriceMax(max);
         d.setQuantity(qty);
+        d.setConditionLevel(condition);
+        d.setVideoUrl(video);
         d.setStatus("PENDING_PAY");
         d.setNote(note == null ? "" : note.trim());
+        d.setExpireAt(expire);
+        d.setRemindAt(expire.minusHours(24));
+        d.setReminded(0);
         demandMapper.insert(d);
         saveImages(d.getId(), pics);
 
@@ -169,15 +200,27 @@ public class WantService {
     }
 
     public PageResult<Map<String, Object>> list(Long userId, Long schoolId, long page, long size) {
+        return list(userId, schoolId, null, null, page, size);
+    }
+
+    /** 求购广场：只展示已发布且未过期的需求；支持 ISBN 精准筛选与书名关键字。 */
+    public PageResult<Map<String, Object>> list(Long userId, Long schoolId, String isbn, String keyword,
+                                                long page, long size) {
+        sweepExpired();
+        String cleanIsbn = isbn == null || isbn.isBlank() ? null : isbn.replaceAll("[^0-9Xx]", "").toUpperCase();
+        String kw = keyword == null ? null : keyword.trim();
         LambdaQueryWrapper<BizWantDemand> q = new LambdaQueryWrapper<BizWantDemand>()
                 .eq(BizWantDemand::getStatus, "OPEN")
                 .eq(schoolId != null && schoolId > 0, BizWantDemand::getSchoolId, schoolId)
+                .eq(cleanIsbn != null && !cleanIsbn.isEmpty(), BizWantDemand::getIsbn, cleanIsbn)
+                .like(kw != null && !kw.isEmpty(), BizWantDemand::getTitle, kw)
                 .orderByDesc(BizWantDemand::getId);
         Page<BizWantDemand> p = demandMapper.selectPage(new Page<>(page, size), q);
         return new PageResult<>(views(p.getRecords(), userId), p.getTotal(), page, size);
     }
 
     public PageResult<Map<String, Object>> mine(Long userId, long page, long size) {
+        sweepExpired();
         Page<BizWantDemand> p = demandMapper.selectPage(new Page<>(page, size),
                 new LambdaQueryWrapper<BizWantDemand>()
                         .eq(BizWantDemand::getBuyerId, userId)
@@ -198,8 +241,72 @@ public class WantService {
         demandMapper.updateById(d);
     }
 
+    /**
+     * 自动匹配：返回当前卖家「在售且与该求购匹配」的商品。
+     * 匹配规则是先 ISBN（求购入参优先，其次教材 ISBN），没有 ISBN 时按书名包含匹配。
+     * 前端只有在 matches 非空时才显示「我能卖」。
+     */
+    public Map<String, Object> matches(Long userId, Long demandId) {
+        BizWantDemand d = demandMapper.selectById(demandId);
+        if (d == null) {
+            throw BizException.notFound("求购需求不存在");
+        }
+        List<BizListing> hits = matchingListings(userId, d);
+        Map<String, Object> m = new LinkedHashMap<>();
+        m.put("demand", view(d, userId));
+        m.put("matches", listingViews(hits));
+        m.put("canReply", !hits.isEmpty());
+        m.put("matchBy", d.getIsbn() == null || d.getIsbn().isBlank() ? "TITLE" : "ISBN");
+        return m;
+    }
+
+    /** 卖家在售、且与该求购匹配的商品列表。 */
+    public List<BizListing> matchingListings(Long sellerId, BizWantDemand d) {
+        List<BizListing> mine = listingMapper.selectList(new LambdaQueryWrapper<BizListing>()
+                .eq(BizListing::getSellerId, sellerId)
+                .eq(BizListing::getStatus, ListingService.STATUS_ON_SALE)
+                .orderByDesc(BizListing::getId));
+        if (mine.isEmpty()) {
+            return List.of();
+        }
+        Set<Long> bookIds = mine.stream().map(BizListing::getTextbookId)
+                .filter(id -> id != null && id > 0).collect(Collectors.toSet());
+        Map<Long, SysTextbook> books = bookIds.isEmpty() ? Map.of()
+                : textbookMapper.selectBatchIds(bookIds).stream()
+                .collect(Collectors.toMap(SysTextbook::getId, x -> x));
+        return matchFrom(mine, books, d);
+    }
+
+    /** 纯内存匹配：先 ISBN，没有 ISBN 再按书名包含（列表页批量算匹配数也走这里，避免 N+1） */
+    private List<BizListing> matchFrom(List<BizListing> mine, Map<Long, SysTextbook> books, BizWantDemand d) {
+        String demandIsbn = d.getIsbn() == null ? "" : d.getIsbn().trim();
+        String title = d.getTitle() == null ? "" : d.getTitle().trim();
+        List<BizListing> out = new ArrayList<>();
+        for (BizListing l : mine) {
+            SysTextbook b = books.get(l.getTextbookId());
+            String listingIsbn = b == null || b.getIsbn13() == null ? "" : b.getIsbn13().trim();
+            if (!demandIsbn.isEmpty()) {
+                if (demandIsbn.equalsIgnoreCase(listingIsbn)) {
+                    out.add(l);
+                }
+                continue;
+            }
+            String bookTitle = b == null || b.getTitle() == null ? "" : b.getTitle();
+            if ((!title.isEmpty() && (l.getTitle() != null && l.getTitle().contains(title)))
+                    || (!title.isEmpty() && bookTitle.contains(title))) {
+                out.add(l);
+            }
+        }
+        return out;
+    }
+
     @Transactional
     public BizWantReply reply(Long userId, Long demandId, BigDecimal price, String message) {
+        return reply(userId, demandId, null, price, message);
+    }
+
+    @Transactional
+    public BizWantReply reply(Long userId, Long demandId, Long listingId, BigDecimal price, String message) {
         identityService.requireTradePermission(userId);
         BizWantDemand d = demandMapper.selectById(demandId);
         if (d == null) {
@@ -210,6 +317,13 @@ public class WantService {
         }
         if (d.getBuyerId().equals(userId)) {
             throw BizException.badRequest("不能应征自己的求购");
+        }
+        List<BizListing> hits = matchingListings(userId, d);
+        if (hits.isEmpty()) {
+            throw BizException.conflict("你还没有与该求购匹配的在售教材，请先上架再应征");
+        }
+        if (listingId != null && hits.stream().noneMatch(l -> l.getId().equals(listingId))) {
+            throw BizException.badRequest("所选教材与这条求购不匹配");
         }
         Long exists = replyMapper.selectCount(new LambdaQueryWrapper<BizWantReply>()
                 .eq(BizWantReply::getDemandId, demandId).eq(BizWantReply::getSellerId, userId));
@@ -307,6 +421,102 @@ public class WantService {
 
     // ------------------------------------------------------------------ 内部
 
+    /**
+     * 到期处理：把过期的 OPEN 需求置 CLOSED 并通知买家；对「24 小时内到期」的未提醒需求
+     * 发一次提醒。定时任务与列表/详情接口都会调用，保证即使定时器没跑也不会展示过期求购。
+     */
+    @Transactional
+    public void sweepExpired() {
+        LocalDateTime now = LocalDateTime.now();
+        List<BizWantDemand> expired = demandMapper.selectList(new LambdaQueryWrapper<BizWantDemand>()
+                .eq(BizWantDemand::getStatus, "OPEN")
+                .isNotNull(BizWantDemand::getExpireAt)
+                .lt(BizWantDemand::getExpireAt, now));
+        for (BizWantDemand d : expired) {
+            d.setStatus("CLOSED");
+            demandMapper.updateById(d);
+            noticeService.push(d.getBuyerId(), "WANT", "求购已到期",
+                    "你的求购《" + d.getTitle() + "》已到期自动关闭，可一键重新发布。", "WANT", d.getId());
+        }
+        List<BizWantDemand> due = demandMapper.selectList(new LambdaQueryWrapper<BizWantDemand>()
+                .eq(BizWantDemand::getStatus, "OPEN")
+                .eq(BizWantDemand::getReminded, 0)
+                .isNotNull(BizWantDemand::getRemindAt)
+                .le(BizWantDemand::getRemindAt, now));
+        for (BizWantDemand d : due) {
+            d.setReminded(1);
+            demandMapper.updateById(d);
+            noticeService.push(d.getBuyerId(), "WANT", "求购即将到期",
+                    "你的求购《" + d.getTitle() + "》将在 24 小时内到期，到期后自动关闭。", "WANT", d.getId());
+        }
+    }
+
+    /** 列表卡片里的在售商品（匹配结果、我的应征用）。 */
+    private List<Map<String, Object>> listingViews(List<BizListing> list) {
+        List<Map<String, Object>> rows = new ArrayList<>();
+        for (BizListing l : list) {
+            Map<String, Object> m = new LinkedHashMap<>();
+            m.put("id", l.getId());
+            m.put("title", l.getTitle());
+            m.put("price", l.getPrice());
+            m.put("coverUrl", l.getCoverUrl());
+            m.put("condition", l.getConditionLevel());
+            m.put("status", l.getStatus());
+            m.put("textbookId", l.getTextbookId());
+            rows.add(m);
+        }
+        return rows;
+    }
+
+    private String normalizeIsbn(String isbn) {
+        if (isbn == null || isbn.isBlank()) {
+            return "";
+        }
+        String clean = isbn.replaceAll("[^0-9Xx]", "").toUpperCase();
+        if (clean.length() != 10 && clean.length() != 13) {
+            throw BizException.badRequest("ISBN 应为 10 位或 13 位");
+        }
+        return clean;
+    }
+
+    private String normalizeCondition(String condition) {
+        if (condition == null || condition.isBlank()) {
+            return "GOOD";
+        }
+        String c = condition.trim().toUpperCase();
+        if (!ListingService.CONDITIONS.contains(c)) {
+            throw BizException.badRequest("成色取值不合法：" + condition);
+        }
+        return c;
+    }
+
+    private String normalizeVideo(String videoUrl) {
+        if (videoUrl == null || videoUrl.isBlank()) {
+            return "";
+        }
+        String url = videoUrl.trim();
+        if (url.length() > 255) {
+            throw BizException.badRequest("视频地址过长，请重新上传");
+        }
+        if (!url.startsWith("/") && !url.startsWith("http://") && !url.startsWith("https://")) {
+            throw BizException.badRequest("视频地址不合法：" + url);
+        }
+        return url;
+    }
+
+    /** 截止时间：默认 7 天后；允许 1 小时到 60 天之间。 */
+    private LocalDateTime normalizeExpire(LocalDateTime expireAt) {
+        LocalDateTime now = LocalDateTime.now();
+        LocalDateTime expire = expireAt == null ? now.plusDays(DEFAULT_EXPIRE_DAYS) : expireAt;
+        if (expire.isBefore(now.plusHours(1))) {
+            throw BizException.badRequest("截止时间至少要在 1 小时之后");
+        }
+        if (expire.isAfter(now.plusDays(MAX_EXPIRE_DAYS))) {
+            throw BizException.badRequest("截止时间最长为 " + MAX_EXPIRE_DAYS + " 天");
+        }
+        return expire;
+    }
+
     private BizWantDemand requireOwn(Long userId, Long demandId) {
         BizWantDemand d = demandMapper.selectById(demandId);
         if (d == null) {
@@ -324,7 +534,7 @@ public class WantService {
                 .multiply(BigDecimal.valueOf(qty)).setScale(2, RoundingMode.HALF_UP);
     }
 
-    /** 图片选填：去掉空值、限制 6 张、只接受上传接口返回的站内路径或 http 链接。 */
+    /** 图片选填、张数不限（只去重）：只接受上传接口返回的站内路径或 http 链接。 */
     private List<String> normalizeImages(List<String> images) {
         if (images == null || images.isEmpty()) {
             return List.of();
@@ -344,9 +554,6 @@ public class WantService {
             if (!out.contains(url)) {
                 out.add(url);
             }
-        }
-        if (out.size() > MAX_IMAGES) {
-            throw BizException.badRequest("求购图片最多 " + MAX_IMAGES + " 张");
         }
         return out;
     }
@@ -410,11 +617,30 @@ public class WantService {
             images.computeIfAbsent(img.getDemandId(), k -> new ArrayList<>()).add(img.getUrl());
         }
         Map<Long, BizPayment> pays = paymentService.latestWantPayments(demandIds);
+        // 浏览者自己的在售商品一次取回，用于给每条求购算「我能卖」的匹配数（避免逐条查询）
+        List<BizListing> myListings = new ArrayList<>();
+        Map<Long, SysTextbook> myBooks = Map.of();
+        if (userId != null) {
+            myListings = listingMapper.selectList(new LambdaQueryWrapper<BizListing>()
+                    .eq(BizListing::getSellerId, userId)
+                    .eq(BizListing::getStatus, ListingService.STATUS_ON_SALE));
+            Set<Long> myBookIds = myListings.stream().map(BizListing::getTextbookId)
+                    .filter(id -> id != null && id > 0).collect(Collectors.toSet());
+            myBooks = myBookIds.isEmpty() ? Map.of()
+                    : textbookMapper.selectBatchIds(myBookIds).stream()
+                    .collect(Collectors.toMap(SysTextbook::getId, x -> x));
+        }
         List<Map<String, Object>> rows = new ArrayList<>();
         for (BizWantDemand d : list) {
-            rows.add(view(d, userId, users.get(d.getBuyerId()), books.get(d.getTextbookId()),
+            Map<String, Object> row = view(d, userId, users.get(d.getBuyerId()), books.get(d.getTextbookId()),
                     replyCounts.getOrDefault(d.getId(), 0L),
-                    images.getOrDefault(d.getId(), List.of()), pays.get(d.getId())));
+                    images.getOrDefault(d.getId(), List.of()), pays.get(d.getId()));
+            int myMatchCount = 0;
+            if (userId != null && !userId.equals(d.getBuyerId()) && !myListings.isEmpty()) {
+                myMatchCount = matchFrom(myListings, myBooks, d).size();
+            }
+            row.put("myMatchCount", myMatchCount);
+            rows.add(row);
         }
         return rows;
     }
@@ -435,12 +661,17 @@ public class WantService {
         m.put("id", d.getId());
         m.put("title", d.getTitle());
         m.put("textbookId", d.getTextbookId());
+        m.put("isbn", d.getIsbn() == null ? "" : d.getIsbn());
         m.put("bookCover", book == null ? "" : book.getCoverUrl());
         m.put("priceMin", d.getPriceMin());
         m.put("priceMax", d.getPriceMax());
         m.put("quantity", d.getQuantity());
+        m.put("conditionLevel", d.getConditionLevel());
+        m.put("videoUrl", d.getVideoUrl() == null ? "" : d.getVideoUrl());
         m.put("status", d.getStatus());
         m.put("note", d.getNote());
+        m.put("expireAt", d.getExpireAt());
+        m.put("expired", d.getExpireAt() != null && d.getExpireAt().isBefore(LocalDateTime.now()));
         m.put("images", images == null ? List.of() : images);
         m.put("fee", feeOf(d.getQuantity()));
         m.put("payNo", pay == null ? "" : pay.getPayNo());
@@ -451,6 +682,8 @@ public class WantService {
         m.put("buyerName", buyer == null ? "同学" : buyer.getNickname());
         m.put("replyCount", replyCount);
         m.put("mine", userId != null && userId.equals(d.getBuyerId()));
+        m.put("myMatchCount", userId != null && !userId.equals(d.getBuyerId())
+                ? matchingListings(userId, d).size() : 0);
         return m;
     }
 

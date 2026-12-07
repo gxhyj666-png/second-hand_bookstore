@@ -200,6 +200,10 @@
         <div class="video-slot">
           <DemoUploader v-model="videoUrl" label="上传视频" kind="video" file-key="video" />
         </div>
+        <div v-if="editing && originalVideo && !videoUrl" class="keep-video">
+          <span>原视频已保留，保存后仍会展示</span>
+          <button type="button" class="link-btn" @click="removeOriginalVideo">移除原视频</button>
+        </div>
       </section>
 
       <div class="submit-wrap">
@@ -395,6 +399,8 @@ const photos = reactive({
 })
 const photoCount = computed(() => PHOTO_SLOTS.filter((s) => photos[s.type]).length)
 const videoUrl = ref('')
+/** 编辑时记录原本的视频地址：即使上传组件被清空/未回填，保存也不会把已有视频弄丢 */
+const originalVideo = ref('')
 const submitting = ref(false)
 /** 识别到库外新书时正在把它写进教材库（拿到 textbookId 才允许发布） */
 const importing = ref(false)
@@ -620,6 +626,7 @@ async function loadForEdit() {
     form.isSet = Boolean(one.isSet)
     form.volumeCount = Number(one.volumeCount || 1)
     videoUrl.value = one.videoUrl || ''
+    originalVideo.value = one.videoUrl || ''
     const urls = (d.images || []).map((i) => i.url).filter(Boolean)
     PHOTO_SLOTS.forEach((slot, index) => {
       photos[slot.type] = urls[index] || ''
@@ -629,6 +636,13 @@ async function loadForEdit() {
     // 请求层已提示
     router.replace('/my/listings')
   }
+}
+
+/** 明确移除原视频（否则「清除」只清掉本次新选的视频，保存时仍会保留原视频） */
+function removeOriginalVideo() {
+  originalVideo.value = ''
+  videoUrl.value = ''
+  showToast('已移除原视频，保存后生效')
 }
 
 async function submit() {
@@ -660,7 +674,7 @@ async function submit() {
         description: form.description.trim(),
         dorm: form.dorm.trim(),
         images: urls,
-        videoUrl: videoUrl.value,
+        videoUrl: videoUrl.value || originalVideo.value,
         isSet: Boolean(form.isSet),
         volumeCount: form.isSet ? Number(form.volumeCount) : 1
       })
@@ -682,7 +696,7 @@ async function submit() {
       description: form.description.trim(),
       dorm: form.dorm.trim(),
       images: urls,
-      videoUrl: videoUrl.value,
+      videoUrl: videoUrl.value || originalVideo.value,
       isSet: Boolean(form.isSet),
       volumeCount: form.isSet ? Number(form.volumeCount) : 1
     })
@@ -998,5 +1012,25 @@ onMounted(() => {
 .pick-main p {
   margin: 2px 0 0;
   font-size: 12px;
+}
+.keep-video {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 8px;
+  margin-top: 8px;
+  padding: 8px 10px;
+  border-radius: 8px;
+  background: #f2f7f3;
+  color: #4a6b58;
+  font-size: 12px;
+}
+.link-btn {
+  border: 0;
+  background: transparent;
+  color: #b3452f;
+  font-size: 12px;
+  padding: 0;
+  cursor: pointer;
 }
 </style>
