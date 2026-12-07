@@ -89,7 +89,7 @@ powershell -NoProfile -ExecutionPolicy Bypass -File tools\gen-demo-media.ps1
 - Node v24.20.0 / pnpm 11.8.0（`pnpm` 是 DSH 运行时包装器，IDEA 里解析不到 → `.run` 配置里显式用 npm）
 - 端口：后端 **8088**、用户端 **5174**、后台 **5173**、MySQL 3306、web/admin 容器 80/8080
 - H2 数据文件：**仓库根 `data/`**（不是 `server/data/`）——`application-dev.yml` 里是相对路径 `./data`，**相对进程工作目录**，所以后端必须从仓库根启动
-- 演示账号：管理员 `13800000001 / admin123`；买家 `13800000002`、卖家 `13800000003`、其他 `13800000004/5`（密码 `123456`，短信登录为主，mock 下验证码随响应返回）
+- 演示账号：管理员 `13800000001 / admin123`；买家 `13800000002`、卖家 `13800000003`、其他 `13800000004/5`（密码 `123456`，短信登录为主，mock 下验证码随响应返回）；批量矩阵 `13500000001~5` 买卖家 / `13600000001~5` 商家（店铺已审核）/ `13700000001~5` 运营（`YUN101`~`YUN105`）/ `13400000001~5` 教务（本校），密码同为 `123456`，由 `DataInitializer.seedDemoAccountMatrix()` 幂等补种
 - 短信：Spug 推送助手官方模板；模板编码只放 `server/src/main/resources/application-spug-local.yml`（**已 gitignore**）或环境变量 `APP_SPUG_TEMPLATE_CODE`。**线上**用仓库根 `.env`（`APP_SMS_PROVIDER=spug` + `APP_SPUG_TEMPLATE_CODE=...`，由 `tools/update-server.ps1` 把本机 `deploy/server.env` 传上去），Spug 控制台「IP 白名单」必须含服务器出口 IP（2026-11-29 已加 `114.55.1.139`）
 - **线上地址（2026-11-30 起走 HTTPS）**：`https://114-55-1-139.sslip.io`（用户端）、`http://114.55.1.139:8080`（后台，admin 容器只有 80 端口、未配证书，走 HTTP）。`sslip.io` 是通配 DNS，`114-55-1-139` 自动解析到 `114.55.1.139`，所以**不用买域名**就能拿 Let's Encrypt 真证书。证书在服务器 `/opt/letsencrypt/live/114-55-1-139.sslip.io/`（到期 **2027-02-28**），`HTTPS_DOMAIN` 写在仓库根 `.env`，web 容器由 `web/docker-entrypoint.sh` 按「证书存在 → 用 https 模板，否则 http 模板」自动选配置。续期：服务器上 `bash /opt/renew-cert.sh`（certbot renew + `nginx -s reload`），建议 crontab `17 3 * * *`。**HTTPS 不只是好看了事**：`getUserMedia`（页内实时扫码）只在安全上下文（HTTPS 或 localhost）可用，HTTP 下浏览器直接禁用摄像头。
 

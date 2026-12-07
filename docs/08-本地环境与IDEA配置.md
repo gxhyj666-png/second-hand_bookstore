@@ -94,7 +94,7 @@ powershell -NoProfile -ExecutionPolicy Bypass -File tools\setup-dev.ps1
 | <http://localhost:5173> | 管理后台（默认 mock；接真后端改 `admin/.env` 的 `VITE_USE_MOCK=false`） |
 | <http://127.0.0.1:8088/h2-console> | H2 控制台（JDBC URL 见 `application-dev.yml`，用户 `sa`，空密码） |
 
-演示账号：买家 `13800000002`、卖家 `13800000003`（密码 `123456`），管理员 `13800000001` / `admin123`。
+演示账号：买家 `13800000002`、卖家 `13800000003`（密码 `123456`），管理员 `13800000001` / `admin123`；批量矩阵 `13500000001~5` 买卖家、`13600000001~5` 商家、`13700000001~5` 运营、`13400000001~5` 教务，密码同为 `123456`。
 登录默认走**短信验证码**：dev 的 `app.sms-provider=mock`，`POST /v1/auth/sms-code` 会把验证码作为 `devCode` 返回，前端自动回填。
 
 重置数据：`powershell -NoProfile -ExecutionPolicy Bypass -File tools\reset-dev.ps1`（停服务 → 删仓库根 `data/` → 重启 → 等健康检查）。

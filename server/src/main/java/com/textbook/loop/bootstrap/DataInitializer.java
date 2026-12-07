@@ -46,6 +46,7 @@ public class DataInitializer implements CommandLineRunner {
             migrateMultiSchoolDemo();
             migrateGrowthDemo();
             migrateP3Demo();
+            migrateDemoAccounts();
             migrateListingMedia();
             return;
         }
@@ -190,6 +191,7 @@ public class DataInitializer implements CommandLineRunner {
         jdbc.update("update biz_listing set merchant_id=? where seller_id=?", 1L, 3L);
         seedGrowthDemo(buyerId, sellerId, clerkId, operatorId);
         seedP3Demo(buyerId, sellerId);
+        seedDemoAccountMatrix();
 
         log.info("示例数据初始化完成：admin/13800000001 admin123；其余账号密码 123456；团长陈班长 13800000005，接龙码 JY2026");
     }
@@ -478,6 +480,149 @@ public class DataInitializer implements CommandLineRunner {
         }
     }
 
+
+    /** 演示账号矩阵（幂等）：学生 / 商家 / 运营商 / 教务各 5 个，密码统一 123456。 */
+    private void migrateDemoAccounts() {
+        try {
+            seedDemoAccountMatrix();
+        } catch (RuntimeException e) {
+            log.warn("演示账号矩阵补种跳过：{}", e.getMessage());
+        }
+    }
+
+    /**
+     * 演示账号矩阵（幂等）：普通买卖家 / 商家 / 运营商 / 教务各 5 个，密码统一 {@code 123456}。
+     *
+     * <p>手机号前缀即角色，答辩时随口报一个就能登录：</p>
+     * <ul>
+     *   <li>{@code 135} 普通买卖家（学生，实名 + 学生双认证，可直接下单与发布）</li>
+     *   <li>{@code 136} 商家（「商户登录」入口，落库时同时建好已审核店铺，登录即进商户工作台）</li>
+     *   <li>{@code 137} 运营商（各自带推广码 YUN101~YUN105，用于推广业绩与提成演示）</li>
+     *   <li>{@code 134} 教务（绑定桂林航天工业学院，只能看本校数据）</li>
+     * </ul>
+     *
+     * <p>已存在的手机号整条跳过，不会覆盖演示过程中改过的资料或密码。</p>
+     */
+    private void seedDemoAccountMatrix() {
+        int created = 0;
+
+        // 135：普通买卖家（学生）。年级统一 2023，宿舍只是展示用的门牌
+        String[][] students = {
+                {"13500000001", "林小满", "2023011001", "梅园 2 栋 301"},
+                {"13500000002", "周子航", "2023011002", "梅园 4 栋 108"},
+                {"13500000003", "吴佳怡", "2023011003", "竹园 1 栋 502"},
+                {"13500000004", "郑昊然", "2023011004", "竹园 3 栋 207"},
+                {"13500000005", "何雨桐", "2023011005", "桂园 5 栋 402"},
+        };
+        for (int i = 0; i < students.length; i++) {
+            String[] s = students[i];
+            long id = demoAccount(s[0], s[1], "STUDENT", s[2], "计算机科学与工程学院", "软件工程", "2023",
+                    s[3], demoIdNo(i + 1));
+            if (id > 0) {
+                created++;
+            }
+        }
+
+        // 136：商家。账号落库时一并建「已审核」店铺，否则商户工作台会提示先入驻
+        String[][] merchants = {
+                {"13600000001", "陈志远", "学海书店"},
+                {"13600000002", "刘敏", "知行书屋"},
+                {"13600000003", "黄启明", "砚山书社"},
+                {"13600000004", "徐蕾", "旧书坊"},
+                {"13600000005", "罗建", "南苑教材"},
+        };
+        for (int i = 0; i < merchants.length; i++) {
+            String[] m = merchants[i];
+            long id = demoAccount(m[0], m[1], "MERCHANT", "", "", "", "", "校外 · " + m[2], demoIdNo(11 + i));
+            if (id > 0) {
+                demoMerchant(id, m[2], m[0]);
+                created++;
+            }
+        }
+
+        // 137：运营商，一人一个推广码（YUN101~YUN105），用来演示下线业绩与提成归属
+        String[][] operators = {
+                {"13700000001", "苏晴"},
+                {"13700000002", "韩磊"},
+                {"13700000003", "蒋雯"},
+                {"13700000004", "邓超"},
+                {"13700000005", "曹阳"},
+        };
+        for (int i = 0; i < operators.length; i++) {
+            String[] o = operators[i];
+            long id = demoAccount(o[0], o[1], "OPERATOR", "", "", "", "", "校外", demoIdNo(21 + i));
+            if (id > 0) {
+                jdbc.update("update sys_user set promo_code=? where id=? and (promo_code is null or promo_code='')",
+                        "YUN10" + (i + 1), id);
+                created++;
+            }
+        }
+
+        // 134：教务。主身份 ACADEMIC + sys_user_role 附加身份，school_id=1 只能管本校
+        String[][] academics = {
+                {"13400000001", "陈静"},
+                {"13400000002", "杨帆"},
+                {"13400000003", "许敏"},
+                {"13400000004", "高远"},
+                {"13400000005", "潘颖"},
+        };
+        for (int i = 0; i < academics.length; i++) {
+            String[] a = academics[i];
+            long id = demoAccount(a[0], a[1], "ACADEMIC", "", "教务处", "", "", "行政楼 30" + (i + 2),
+                    demoIdNo(31 + i));
+            if (id > 0) {
+                jdbc.update("insert into sys_user_role (user_id, role, source) values (?,?,?)",
+                        id, "ACADEMIC", "SEED");
+                created++;
+            }
+        }
+
+        if (created > 0) {
+            log.info("演示账号矩阵：新增 {} 个（135 买卖家 / 136 商家 / 137 运营 / 134 教务，密码 123456）", created);
+        }
+    }
+
+    /**
+     * 建一个演示账号：实名 + 人脸默认通过，学生类账号再给学生认证，避免演示时被交易闸门挡住。
+     * 手机号已存在则直接返回 0（不覆盖现有资料/密码）。
+     */
+    private long demoAccount(String phone, String name, String role, String studentNo, String college, String major,
+                             String grade, String dorm, String idNo) {
+        if (userId(phone) > 0) {
+            return 0;
+        }
+        boolean student = "STUDENT".equals(role) || "LEADER".equals(role);
+        jdbc.update("insert into sys_user (nickname, phone, real_name, student_no, school_id, college, major, grade, "
+                        + "dorm, id_no, id_verified, face_verified, student_verified, id_card_front, id_card_back, "
+                        + "student_card_cover, student_card_info, credit_score, role, verify_state, status, avatar) "
+                        + "values (?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?)",
+                name, phone, name, studentNo, 1L, college, major, grade, dorm, idNo, 1, 1, student ? 1 : 0,
+                "demo/id-front.jpg", "demo/id-back.jpg", student ? "demo/student-cover.jpg" : "",
+                student ? "demo/student-info.jpg" : "", 100, role, "VERIFIED", "NORMAL", "");
+        long id = userId(phone);
+        jdbc.update("insert into user_auth (user_id, auth_type, identifier, credential, verified) values (?,?,?,?,?)",
+                id, "PASSWORD", phone, encoder.encode("123456"), 1);
+        return id;
+    }
+
+    /** 商家账号配套的店铺：直接置 APPROVED，登录后不用再走一遍入驻审核。 */
+    private void demoMerchant(long userId, String shopName, String phone) {
+        Long exists = jdbc.queryForObject("select count(*) from sys_merchant where user_id=?", Long.class, userId);
+        if (exists != null && exists > 0) {
+            return;
+        }
+        jdbc.update("insert into sys_merchant (user_id, shop_name, license_url, contact, status, approved_by, "
+                        + "approved_at) values (?,?,?,?,?,?,?)",
+                userId, shopName, "demo/license.jpg", phone, "APPROVED", 1L, LocalDateTime.now());
+        long merchantId = jdbc.queryForObject("select id from sys_merchant where user_id=? order by id desc limit 1",
+                Long.class, userId);
+        jdbc.update("update sys_user set merchant_id=? where id=?", merchantId, userId);
+    }
+
+    /** 演示身份证号：18 位，前 14 位固定、后 4 位按账号序号错开，避免看起来是同一个人的证件。 */
+    private static String demoIdNo(int seq) {
+        return "33010619990101" + String.format("%04d", 5000 + seq);
+    }
 
     /** 教务账号（幂等）：主身份 ACADEMIC + 附加身份，绑定学校 1。 */
     private long ensureAcademicAccount() {
