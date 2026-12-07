@@ -144,7 +144,24 @@
         <div class="fee-line">
           发布费用 <b>¥{{ wantFee }}</b> <span>（2 元 / 本，支付成功后才会展示给同学）</span>
         </div>
-        <van-button type="primary" block round :loading="submitting" @click="submitPublish">确认发布并支付</van-button>
+        <van-button type="primary" block round :loading="submitting" @click="submitPublish">确认发布</van-button>
+      </div>
+    </van-popup>
+
+    <van-popup v-model:show="showChannel" position="bottom" round :close-on-click-overlay="false">
+      <div class="sheet channel-sheet">
+        <div class="sheet-title">选择支付渠道</div>
+        <p class="channel-amount">发布费用 <b>¥{{ pendingFee }}</b><span>（2 元 / 本）</span></p>
+        <button class="channel-item" type="button" :disabled="submitting" @click="payWithChannel('WECHAT')">
+          <span class="ch-name">微信支付</span>
+          <span class="ch-desc">微信扫码付款，支付成功后才发布求购</span>
+        </button>
+        <button class="channel-item" type="button" :disabled="submitting" @click="payWithChannel('MOCK')">
+          <span class="ch-name">沙箱支付（演示）</span>
+          <span class="ch-desc">无商户号时使用，立即到账并校验支付结果</span>
+        </button>
+        <p class="channel-tip">支付未到账时求购不会发布，也不会出现在广场。</p>
+        <van-button plain block round :disabled="submitting" @click="cancelChannel">取消</van-button>
       </div>
     </van-popup>
 
@@ -249,6 +266,9 @@ const showPublish = ref(false)
 const showReply = ref(false)
 const showReplies = ref(false)
 const showCondition = ref(false)
+const showChannel = ref(false)
+const pendingPayload = ref(null)
+const pendingFee = ref('0.00')
 const showVideo = ref(false)
 const videoSrc = ref('')
 const activeWant = ref(null)
@@ -475,32 +495,79 @@ async function submitPublish() {
     showToast('图片还在上传，请稍候')
     return
   }
+  pendingPayload.value = {
+    textbookId: form.textbookId || undefined,
+    isbn: form.isbn.trim() || undefined,
+    title: form.title.trim(),
+    conditionLevel: form.conditionLevel,
+    priceMin: min,
+    priceMax: max,
+    quantity: Number(form.quantity) || 1,
+    note: form.note.trim(),
+    videoUrl: form.videoUrl || undefined,
+    expireAt: form.expireDate ? `${form.expireDate}T23:59:59` : undefined,
+    images: uploadedImages(),
+    schoolId: school.id || undefined
+  }
+  pendingFee.value = wantFee.value
+  showChannel.value = true
+}
+
+function cancelChannel() {
+  if (submitting.value) return
+  showChannel.value = false
+}
+
+/**
+ * 选定渠道后才真正下单并支付：
+ * - 微信：后端返回二维码，扫码 + 轮询到 OPEN 才算发布成功；
+ * - 沙箱：立即到账，仍再查一次支付状态，确认 PAID/OPEN 才提示成功；
+ * - 任何一步失败都提示「支付失败，求购未发布」，表单保持可重试。
+ */
+async function payWithChannel(channel) {
+  if (submitting.value || !pendingPayload.value) return
+  showChannel.value = false
   submitting.value = true
   try {
-    const res = await wantApi.publish({
-      textbookId: form.textbookId || undefined,
-      isbn: form.isbn.trim() || undefined,
-      title: form.title.trim(),
-      conditionLevel: form.conditionLevel,
-      priceMin: min,
-      priceMax: max,
-      quantity: Number(form.quantity) || 1,
-      note: form.note.trim(),
-      videoUrl: form.videoUrl || undefined,
-      expireAt: form.expireDate ? `${form.expireDate}T23:59:59` : undefined,
-      images: uploadedImages(),
-      schoolId: school.id || undefined
-    })
+    const res = await wantApi.publish({ ...pendingPayload.value, channel })
+    if (res?.needPay) {
+      showPublish.value = false
+      pendingPayload.value = null
+      resetPublishForm()
+      await Promise.all([loadSquare(), loadMine()])
+      await openPay(res)
+      return
+    }
+    const demandId = res?.demand?.id || res?.demandId
+    if (!demandId) {
+      showToast('支付失败，求购发布未成功')
+      return
+    }
+    const paid = await verifyPaid(demandId)
+    if (!paid) {
+      showToast('支付失败，求购未发布')
+      await loadMine()
+      return
+    }
     showPublish.value = false
+    pendingPayload.value = null
     resetPublishForm()
     await Promise.all([loadSquare(), loadMine()])
-    if (res?.needPay) {
-      await openPay(res)
-    } else {
-      showSuccessToast('求购已发布')
-    }
+    showSuccessToast('支付成功，求购已发布')
+  } catch (e) {
+    showToast(e?.message ? `支付失败，求购未发布：${e.message}` : '支付失败，求购未发布')
   } finally {
     submitting.value = false
+  }
+}
+
+/** 支付结果以服务端为准：只有需求已 OPEN 才算发布成功 */
+async function verifyPaid(demandId) {
+  try {
+    const s = await wantApi.payStatus(demandId)
+    return s?.demandStatus === 'OPEN' || s?.demand?.status === 'OPEN'
+  } catch {
+    return false
   }
 }
 
@@ -762,6 +829,21 @@ onBeforeUnmount(() => {
 
 /* 发布费支付弹层 */
 .pay-sheet { text-align: center; }
+.channel-sheet { padding-bottom: 8px; }
+.channel-amount { margin: 2px 0 14px; font-size: 14px; color: #4b5751; }
+.channel-amount b { color: #b3452f; font-size: 20px; }
+.channel-amount span { color: #9aa39e; font-size: 12px; margin-left: 4px; }
+.channel-item {
+  display: flex; flex-direction: column; align-items: flex-start; gap: 4px;
+  width: 100%; padding: 14px 16px; margin-bottom: 10px;
+  background: #fff; border: 1px solid #e2e8e4; border-radius: 12px;
+  text-align: left; cursor: pointer;
+}
+.channel-item:active { background: #f4f8f5; }
+.channel-item:disabled { opacity: 0.6; cursor: not-allowed; }
+.ch-name { font-size: 15px; font-weight: 600; color: #1f5c43; }
+.ch-desc { font-size: 12px; color: #7d8a83; line-height: 1.5; }
+.channel-tip { margin: 4px 0 12px; font-size: 12px; color: #9aa39e; line-height: 1.6; }
 .pay-amount { margin: 4px 0 10px; font-size: 26px; font-weight: 700; color: #b3452f; }
 .qr-box { display: flex; justify-content: center; align-items: center; min-height: 220px; }
 .qr-box img { width: 200px; height: 200px; border-radius: 8px; }

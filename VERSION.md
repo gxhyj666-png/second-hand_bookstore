@@ -20,7 +20,7 @@
 | `tools\smoke.ps1` | 17 / 17 通过 |
 | `tools\e2e-trade.ps1`（mock 实例） | 24 / 24 通过 |
 | `node tools\flows.mjs --base=http://127.0.0.1:8090` | **163 / 163** 通过（17 段全链路；新增第 17 段「求购升级」8 条：ISBN/成色/视频/截止时间 + 8 张图、ISBN 筛选与匹配数、匹配结果与错商品 40000、带 listingId 应征 + 书名兜底、编辑不传 videoUrl 保留视频） |
-| `node tools\check-clicks.mjs` | 77 个 `.vue` / 341 个可点元素 / 0 问题（2026-12-07 复跑） |
+| `node tools\check-clicks.mjs` | 77 个 `.vue` / 344 个可点元素 / 0 问题（2026-12-07 复跑） |
 | `node tools\check-clicks.mjs --live` | web 35 条 / admin 25 条，0 异常 |
 | `node tools\check-clicks.mjs --clicks` | 135 次 / 0 个点了没反应（2026-12-07 复跑） |
 | `pnpm --dir web build`、`pnpm --dir admin build` | 通过 |
