@@ -558,12 +558,21 @@ esac
 
 HTTPS_DOMAIN_VALUE=$(grep -E '^HTTPS_DOMAIN=' "$REPO_DIR/.env" 2>/dev/null | head -n1 | cut -d= -f2- | tr -d '\r' || true)
 if [ -n "$HTTPS_DOMAIN_VALUE" ]; then
-  HTTPS_CODE=$(curl -s -o /dev/null -w '%{http_code}' "https://$HTTPS_DOMAIN_VALUE/" || true)
+  # web 容器刚重建时 nginx 可能还没开始监听（实测出现过 000 的假阴性），重试最多 10 次、每次 3 秒
+  HTTPS_CODE=""
+  CORS_CODE=""
+  for _try in $(seq 1 10); do
+    HTTPS_CODE=$(curl -s -o /dev/null -w '%{http_code}' "https://$HTTPS_DOMAIN_VALUE/" || true)
+    if [ "$HTTPS_CODE" = "200" ]; then
+      # 同源 CORS 自检：带 Origin 的 GET 不能被 SameOriginCorsFilter 拦成 403
+      # 必须走 https 域名（80 已 301 到 https），用 127.0.0.1 会被跳转成 301
+      CORS_CODE=$(curl -s -o /dev/null -w '%{http_code}' -H "Origin: https://$HTTPS_DOMAIN_VALUE" \
+        "https://$HTTPS_DOMAIN_VALUE/api/v1/listings?page=1&size=1" || true)
+      [ "$CORS_CODE" = "200" ] && break
+    fi
+    sleep 3
+  done
   [ "$HTTPS_CODE" = "200" ] || fail E_HTTPS "https://$HTTPS_DOMAIN_VALUE/ 返回 $HTTPS_CODE"
-  # 同源 CORS 自检：带 Origin 的 GET 不能被 SameOriginCorsFilter 拦成 403
-  # 必须走 https 域名（80 已 301 到 https），用 127.0.0.1 会被跳转成 301
-  CORS_CODE=$(curl -s -o /dev/null -w '%{http_code}' -H "Origin: https://$HTTPS_DOMAIN_VALUE" \
-    "https://$HTTPS_DOMAIN_VALUE/api/v1/listings?page=1&size=1" || true)
   [ "$CORS_CODE" = "200" ] || fail E_CORS "带 Origin 的同源请求被拦（$CORS_CODE）"
 else
   HTTPS_CODE="off"
