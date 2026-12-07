@@ -1,8 +1,11 @@
 package com.textbook.loop.pay;
 
 import com.textbook.loop.config.AppProps;
+import com.wechat.pay.java.core.Config;
 import com.wechat.pay.java.core.RSAAutoCertificateConfig;
+import com.wechat.pay.java.core.RSAPublicKeyConfig;
 import com.wechat.pay.java.core.exception.ServiceException;
+import com.wechat.pay.java.core.notification.NotificationConfig;
 import com.wechat.pay.java.core.notification.NotificationParser;
 import com.wechat.pay.java.core.notification.RequestParam;
 import com.wechat.pay.java.service.payments.model.Transaction;
@@ -44,10 +47,13 @@ public class WechatPayGateway {
 
     private final AppProps props;
 
-    private volatile RSAAutoCertificateConfig config;
+    private volatile Config config;
     private volatile NativePayService nativePayService;
     private volatile RefundService refundService;
     private volatile NotificationParser notificationParser;
+
+    /** 真实扫码可用性缓存：null 未探测 / TRUE 可用 / FALSE 不可用。 */
+    private volatile Boolean available;
 
     public WechatPayGateway(AppProps props) {
         this.props = props;
@@ -183,6 +189,11 @@ public class WechatPayGateway {
 
     // ------------------------------------------------------------------ 内部
 
+    /** 是否走「微信支付公钥」模式（验签用公钥，无需下载平台证书）。 */
+    public boolean publicKeyMode() {
+        return !blank(props.getWechatPublicKeyId()) && !blank(props.getWechatPublicKeyPath());
+    }
+
     private void ensureInit() {
         if (config != null) {
             return;
@@ -195,20 +206,43 @@ public class WechatPayGateway {
                 throw new WechatPayException("微信支付参数未配置完整，缺少：" + missingConfigHint());
             }
             try {
-                RSAAutoCertificateConfig cfg = new RSAAutoCertificateConfig.Builder()
-                        .merchantId(props.getWechatMchId())
-                        .privateKey(readPrivateKey(props.getWechatPrivateKeyPath()))
-                        .merchantSerialNumber(props.getWechatSerialNo())
-                        .apiV3Key(props.getWechatApiV3Key())
-                        .build();
+                Config cfg;
+                NotificationConfig nc;
+                if (publicKeyMode()) {
+                    // 新商户默认「微信支付公钥」模式：验签用公钥，不再下载平台证书
+                    RSAPublicKeyConfig pk = new RSAPublicKeyConfig.Builder()
+                            .merchantId(props.getWechatMchId())
+                            .privateKey(readPrivateKey(props.getWechatPrivateKeyPath()))
+                            .merchantSerialNumber(props.getWechatSerialNo())
+                            .apiV3Key(props.getWechatApiV3Key())
+                            .publicKeyId(props.getWechatPublicKeyId())
+                            .publicKey(readPrivateKey(props.getWechatPublicKeyPath()))
+                            .build();
+                    cfg = pk;
+                    nc = pk;
+                } else {
+                    // 老商户「平台证书」模式：SDK 启动时会调 /v3/certificates 下载并轮换平台证书
+                    RSAAutoCertificateConfig pc = new RSAAutoCertificateConfig.Builder()
+                            .merchantId(props.getWechatMchId())
+                            .privateKey(readPrivateKey(props.getWechatPrivateKeyPath()))
+                            .merchantSerialNumber(props.getWechatSerialNo())
+                            .apiV3Key(props.getWechatApiV3Key())
+                            .build();
+                    cfg = pc;
+                    nc = pc;
+                }
                 nativePayService = new NativePayService.Builder().config(cfg).build();
                 refundService = new RefundService.Builder().config(cfg).build();
-                notificationParser = new NotificationParser(cfg);
+                notificationParser = new NotificationParser(nc);
                 config = cfg;
-                log.info("微信支付已初始化：mchId={} appId={} mode={}",
-                        props.getWechatMchId(), props.getWechatAppId(), props.getWechatPayMode());
+                log.info("微信支付已初始化：mchId={} appId={} mode={} verify={}",
+                        props.getWechatMchId(), props.getWechatAppId(), props.getWechatPayMode(),
+                        publicKeyMode() ? "PUBLIC_KEY" : "PLATFORM_CERT");
             } catch (Exception e) {
-                throw new WechatPayException("微信支付初始化失败：" + e.getMessage(), e);
+                String hint = publicKeyMode() ? ""
+                        : "（若商户平台用的是「微信支付公钥」模式，请配置 APP_WECHAT_PUBLIC_KEY_ID 与 "
+                        + "APP_WECHAT_PUBLIC_KEY_PATH；平台证书模式下载失败常见原因是商户 API 证书已过期）";
+                throw new WechatPayException("微信支付初始化失败：" + e.getMessage() + hint, e);
             }
         }
     }
@@ -277,5 +311,32 @@ public class WechatPayGateway {
     public String mode() {
         String m = props.getWechatPayMode();
         return (m == null || m.isBlank()) ? "native" : m.toLowerCase(Locale.ROOT);
+    }
+
+    /**
+     * 真实扫码当前是否可用：凭证齐全且 SDK 能初始化（能拿到验签材料）。
+     * 结果缓存，避免每次前端探测都去下载证书/失败重试。
+     */
+    public boolean available() {
+        if (!isConfigured()) {
+            return false;
+        }
+        Boolean cached = available;
+        if (cached != null) {
+            return cached;
+        }
+        synchronized (this) {
+            if (available != null) {
+                return available;
+            }
+            try {
+                ensureInit();
+                available = Boolean.TRUE;
+            } catch (Exception e) {
+                log.warn("微信支付不可用（前端将只显示沙箱支付）：{}", e.getMessage());
+                available = Boolean.FALSE;
+            }
+            return available;
+        }
     }
 }

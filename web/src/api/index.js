@@ -293,6 +293,11 @@ export const wantApi = {
   reject: (id) => request.post(`/v1/wants/replies/${id}/reject`)
 }
 
+/** 支付方式探测（微信扫码是否真的可用） */
+export const payApi = {
+  methods: () => request.get('/v1/pay/methods')
+}
+
 /** 加急置顶 */
 export const boostApi = {
   buy: (listingId, data) => request.post(`/v1/listings/${listingId}/boost`, data),

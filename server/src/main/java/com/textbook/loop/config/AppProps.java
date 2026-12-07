@@ -37,6 +37,14 @@ public class AppProps {
     /** 微信支付模式：native 扫码（默认）/ h5 / jsapi（预留） */
     private String wechatPayMode = "native";
 
+    /**
+     * 微信支付公钥模式（新商户默认）：商户平台「API 安全 → 微信支付公钥」的公钥 ID 与文件路径。
+     * 两项都配了就走公钥模式，不再调用 /v3/certificates 下载平台证书（老商户才是平台证书模式）。
+     */
+    private String wechatPublicKeyId = "";
+
+    private String wechatPublicKeyPath = "";
+
     private String alipayAppId = "";
 
     private double commissionRate = 0.05;
@@ -328,6 +336,14 @@ public class AppProps {
     public String getWechatPayMode() { return wechatPayMode; }
 
     public void setWechatPayMode(String wechatPayMode) { this.wechatPayMode = wechatPayMode; }
+
+    public String getWechatPublicKeyId() { return wechatPublicKeyId; }
+
+    public void setWechatPublicKeyId(String wechatPublicKeyId) { this.wechatPublicKeyId = wechatPublicKeyId; }
+
+    public String getWechatPublicKeyPath() { return wechatPublicKeyPath; }
+
+    public void setWechatPublicKeyPath(String wechatPublicKeyPath) { this.wechatPublicKeyPath = wechatPublicKeyPath; }
 
     public String getAlipayAppId() { return alipayAppId; }
 

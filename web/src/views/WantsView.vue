@@ -152,14 +152,15 @@
       <div class="sheet channel-sheet">
         <div class="sheet-title">选择支付渠道</div>
         <p class="channel-amount">发布费用 <b>¥{{ pendingFee }}</b><span>（2 元 / 本）</span></p>
-        <button class="channel-item" type="button" :disabled="submitting" @click="payWithChannel('WECHAT')">
+        <button class="channel-item" type="button" :disabled="submitting || !wechatAvailable" @click="payWithChannel('WECHAT')">
           <span class="ch-name">微信支付</span>
-          <span class="ch-desc">微信扫码付款，支付成功后才发布求购</span>
+          <span class="ch-desc">{{ wechatAvailable ? '微信扫码付款，支付成功后才发布求购' : '暂未开通：商户验签材料未就绪，请先用沙箱支付' }}</span>
         </button>
         <button class="channel-item" type="button" :disabled="submitting" @click="payWithChannel('MOCK')">
           <span class="ch-name">沙箱支付（演示）</span>
           <span class="ch-desc">无商户号时使用，立即到账并校验支付结果</span>
         </button>
+        <p v-if="!wechatAvailable && wechatHint" class="channel-tip">{{ wechatHint }}</p>
         <p class="channel-tip">支付未到账时求购不会发布，也不会出现在广场。</p>
         <van-button plain block round :disabled="submitting" @click="cancelChannel">取消</van-button>
       </div>
@@ -244,7 +245,7 @@ import { computed, onBeforeUnmount, onMounted, reactive, ref } from 'vue'
 import { useRouter } from 'vue-router'
 import { showConfirmDialog, showImagePreview, showSuccessToast, showToast } from 'vant'
 import DemoUploader from '@/components/DemoUploader.vue'
-import { fileApi, isbnApi, wantApi } from '@/api'
+import { fileApi, isbnApi, payApi, wantApi } from '@/api'
 import { useSchoolStore } from '@/store/school'
 import { useUserStore } from '@/store/user'
 import { CONDITION_LABEL, CONDITION_OPTIONS, conditionText, mediaUrl } from '@/utils/format'
@@ -269,6 +270,9 @@ const showCondition = ref(false)
 const showChannel = ref(false)
 const pendingPayload = ref(null)
 const pendingFee = ref('0.00')
+/** 微信扫码是否可用（后端探测：凭证齐全且 SDK 能初始化）；不可用时只给沙箱支付 */
+const wechatAvailable = ref(false)
+const wechatHint = ref('')
 const showVideo = ref(false)
 const videoSrc = ref('')
 const activeWant = ref(null)
@@ -757,8 +761,20 @@ function openChat(item) {
   router.push({ path: '/messages', query: { listingId: item.textbookId || undefined } })
 }
 
+async function loadPayMethods() {
+  try {
+    const res = await payApi.methods()
+    wechatAvailable.value = !!res?.wechat
+    wechatHint.value = res?.wechatHint || ''
+  } catch (e) {
+    wechatAvailable.value = false
+    wechatHint.value = '微信支付暂不可用，请先用沙箱支付'
+  }
+}
+
 onMounted(async () => {
   await school.load()
+  loadPayMethods()
   await Promise.all([loadSquare(), loadMine(), loadReplies()])
 })
 

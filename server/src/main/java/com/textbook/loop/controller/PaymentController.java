@@ -1,5 +1,7 @@
 package com.textbook.loop.controller;
 
+import com.textbook.loop.common.ApiResponse;
+import com.textbook.loop.config.AppProps;
 import com.textbook.loop.pay.WechatPayGateway;
 import com.textbook.loop.service.PaymentService;
 import com.wechat.pay.java.service.payments.model.Transaction;
@@ -7,6 +9,7 @@ import org.slf4j.Logger;
 import org.slf4j.LoggerFactory;
 import org.springframework.http.HttpStatus;
 import org.springframework.http.ResponseEntity;
+import org.springframework.web.bind.annotation.GetMapping;
 import org.springframework.web.bind.annotation.PostMapping;
 import org.springframework.web.bind.annotation.RequestBody;
 import org.springframework.web.bind.annotation.RequestHeader;
@@ -29,10 +32,23 @@ public class PaymentController {
 
     private final WechatPayGateway wechatPay;
     private final PaymentService paymentService;
+    private final AppProps props;
 
-    public PaymentController(WechatPayGateway wechatPay, PaymentService paymentService) {
+    public PaymentController(WechatPayGateway wechatPay, PaymentService paymentService, AppProps props) {
         this.wechatPay = wechatPay;
         this.paymentService = paymentService;
+        this.props = props;
+    }
+
+    /** 前端探测支付方式：微信扫码是否真的可用（凭证齐全且 SDK 能初始化）。 */
+    @GetMapping("/methods")
+    public ApiResponse<Map<String, Object>> methods() {
+        boolean wechat = wechatPay.available();
+        return ApiResponse.ok(Map.of(
+                "provider", props.getPayProvider() == null ? "mock" : props.getPayProvider(),
+                "wechat", wechat,
+                "mock", true,
+                "wechatHint", wechat ? "" : "微信支付未开通：商户验签材料未就绪（需要微信支付公钥或平台证书）"));
     }
 
     @PostMapping("/wechat/notify")
