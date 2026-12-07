@@ -274,7 +274,10 @@
           </template>
           <template v-else-if="isSeller && order.status === 'PENDING_PAY'">
             <van-button round plain :loading="cancelling" @click="cancel">取消订单</van-button>
-            <van-button round type="primary" :loading="confirming" @click="confirmOrder">
+            <van-button v-if="order.feeStatus === 'PAYING'" round type="primary" @click="openPayQr">
+              继续支付服务费（¥{{ feeAmount }}）
+            </van-button>
+            <van-button v-else round type="primary" :loading="confirming" @click="confirmOrder">
               确认订单（¥{{ feeAmount }}）
             </van-button>
           </template>
@@ -374,6 +377,24 @@
           提交修改
         </van-button>
         <p class="muted tip-line">按平台规则，交易地点和时间只能修改一次，修改后需买家确认。</p>
+      </div>
+    </van-popup>
+
+    <!-- 平台服务费：微信扫码支付 -->
+    <van-popup v-model:show="payQrVisible" position="bottom" round :close-on-click-overlay="false">
+      <div class="popup pay-popup">
+        <div class="between popup-head">
+          <strong>支付平台服务费</strong>
+          <van-icon name="cross" size="18" @click="closePayQr" />
+        </div>
+        <p class="pay-amount">¥{{ payQr.amount }}</p>
+        <div class="qr-wrap">
+          <img v-if="payQr.qrImage" :src="`data:image/png;base64,${payQr.qrImage}`" alt="微信支付二维码" />
+          <van-loading v-else size="24" />
+        </div>
+        <p class="muted tip-line center">请用微信「扫一扫」完成支付；支付成功后本页会自动刷新</p>
+        <van-button block round type="primary" class="submit-btn" @click="checkPayNow">我已完成支付</van-button>
+        <p class="muted tip-line center">支付单号 {{ payQr.payNo }}</p>
       </div>
     </van-popup>
   </div>
@@ -584,6 +605,7 @@ const feeAmount = computed(() => {
 const feeStatusText = computed(() => {
   const s = order.value?.feeStatus
   if (s === 'PAID') return '已支付'
+  if (s === 'PAYING') return '待支付'
   if (s === 'REFUNDED') return '已退回'
   if (s === 'FREE') return '会员免服务费'
   return '未支付'
@@ -833,7 +855,7 @@ async function confirmOrder() {
   try {
     await showConfirmDialog({
       title: '确认订单并支付服务费',
-      message: `确认后需支付平台服务费 ¥${feeAmount.value}（按卖家成交收益阶梯计费，演示环境走模拟支付、不会真实扣款）。买家未在 10 分钟内等到确认，订单将自动取消。`,
+      message: `确认后需支付平台服务费 ¥${feeAmount.value}（按卖家成交收益阶梯计费）。付款成功后订单才进入待见面，未支付则买家看不到确认结果。买家未在 10 分钟内等到确认，订单将自动取消。`,
       confirmButtonText: '确认并支付'
     })
   } catch {
@@ -841,14 +863,79 @@ async function confirmOrder() {
   }
   confirming.value = true
   try {
-    await orderApi.confirm(orderNo, 'MOCK')
-    showToast('已确认，等待与买家确认交易地点和时间')
-    await load()
+    const res = await orderApi.confirm(orderNo)
+    if (res?.feeStatus === 'PAYING') {
+      await load()
+      await openPayQr()
+      showToast('请扫码支付平台服务费')
+    } else {
+      showToast('已确认，等待与买家确认交易地点和时间')
+      await load()
+    }
   } catch {
     // 请求层已经提示
   } finally {
     confirming.value = false
   }
+}
+
+// --------------------------------------------------------------- 服务费扫码支付
+
+const payQrVisible = ref(false)
+const payQr = reactive({ qrImage: '', amount: '0.00', payNo: '' })
+let payTimer = null
+
+async function openPayQr() {
+  try {
+    const data = await orderApi.payQr(orderNo)
+    payQr.qrImage = data.qrImage
+    payQr.amount = Number(data.amount || 0).toFixed(2)
+    payQr.payNo = data.payNo
+    payQrVisible.value = true
+    startPayPolling()
+  } catch {
+    // 请求层已经提示（常见：预支付单已过期，重新确认即可）
+  }
+}
+
+function startPayPolling() {
+  stopPayPolling()
+  payTimer = setInterval(checkPayOnce, 3000)
+}
+
+function stopPayPolling() {
+  if (payTimer) {
+    clearInterval(payTimer)
+    payTimer = null
+  }
+}
+
+async function checkPayOnce() {
+  try {
+    const s = await orderApi.payStatus(orderNo)
+    if (s.feeStatus === 'PAID') {
+      stopPayPolling()
+      payQrVisible.value = false
+      showToast('服务费支付成功，订单已确认')
+      await load()
+    } else if (s.orderStatus === 'CLOSED' || s.feeStatus === 'REFUNDED') {
+      stopPayPolling()
+      payQrVisible.value = false
+      showToast('订单已关闭，本次未完成支付')
+      await load()
+    }
+  } catch {
+    // 轮询失败静默重试，避免弹层里一直弹错误提示
+  }
+}
+
+async function checkPayNow() {
+  await checkPayOnce()
+}
+
+function closePayQr() {
+  payQrVisible.value = false
+  stopPayPolling()
 }
 
 function openMeetChange() {
@@ -1200,12 +1287,18 @@ onMounted(() => {
 
 onBeforeUnmount(() => {
   clearTimer()
+  stopPayPolling()
   if (clock) clearInterval(clock)
   clock = null
 })
 </script>
 
 <style scoped>
+.pay-popup { text-align: center; }
+.pay-amount { margin: 4px 0 10px; font-size: 28px; font-weight: 700; color: var(--van-primary-color, #1989fa); }
+.qr-wrap { display: flex; align-items: center; justify-content: center; min-height: 240px; }
+.qr-wrap img { width: 220px; height: 220px; display: block; }
+.center { text-align: center; }
 .wait-tip { flex:1; text-align:right; font-size:12px; line-height:1.4; }
 .order-detail-page {
   background: var(--bg);

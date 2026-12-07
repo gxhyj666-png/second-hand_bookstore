@@ -1,6 +1,7 @@
 package com.textbook.loop.controller;
 
 import com.textbook.loop.common.ApiResponse;
+import com.textbook.loop.common.BizException;
 import com.textbook.loop.common.PageResult;
 import com.textbook.loop.domain.BizMeet;
 import com.textbook.loop.domain.BizOrders;
@@ -108,6 +109,45 @@ public class OrderController {
     public ApiResponse<java.util.List<com.textbook.loop.domain.BizPayment>> payments(@PathVariable String orderNo) {
         orderService.detail(orderNo, UserContext.requireUserId());
         return ApiResponse.ok(paymentService.history(orderNo));
+    }
+
+    /** 卖家支付平台服务费的微信二维码（base64 PNG，前端直接 img 显示）。 */
+    @GetMapping("/{orderNo}/pay/qr")
+    public ApiResponse<Map<String, Object>> payQr(@PathVariable String orderNo) {
+        Long uid = UserContext.requireUserId();
+        BizOrders order = orderService.byNo(orderNo);
+        if (!order.getSellerId().equals(uid)) {
+            throw BizException.forbidden("只有卖家可以支付平台服务费");
+        }
+        com.textbook.loop.domain.BizPayment p = paymentService.pendingByOrder(orderNo);
+        if (p == null || p.getPayUrl() == null || p.getPayUrl().isBlank()) {
+            throw BizException.conflict("当前没有待支付的微信订单，请重新点击确认订单");
+        }
+        Map<String, Object> data = new java.util.LinkedHashMap<>();
+        data.put("payNo", p.getPayNo());
+        data.put("codeUrl", p.getPayUrl());
+        data.put("amount", p.getAmount());
+        data.put("qrImage", com.textbook.loop.pay.QrCodeUtil.pngBase64(p.getPayUrl(), 360));
+        return ApiResponse.ok(data);
+    }
+
+    /** 服务费支付状态轮询：顺带主动查单，回调丢失时也能推进订单。 */
+    @GetMapping("/{orderNo}/pay/status")
+    public ApiResponse<Map<String, Object>> payStatus(@PathVariable String orderNo) {
+        Long uid = UserContext.requireUserId();
+        orderService.detail(orderNo, uid);
+        com.textbook.loop.domain.BizPayment p = paymentService.pendingByOrder(orderNo);
+        if (p != null) {
+            p = paymentService.queryAndSync(p.getPayNo());
+        }
+        BizOrders latest = orderService.byNo(orderNo);
+        Map<String, Object> data = new java.util.LinkedHashMap<>();
+        data.put("orderStatus", latest.getStatus());
+        data.put("feeStatus", latest.getFeeStatus());
+        data.put("payStatus", p == null ? "" : p.getStatus());
+        data.put("payNo", p == null ? "" : p.getPayNo());
+        data.put("paidAt", latest.getPaidAt());
+        return ApiResponse.ok(data);
     }
 
     @PostMapping("/{orderNo}/cancel")

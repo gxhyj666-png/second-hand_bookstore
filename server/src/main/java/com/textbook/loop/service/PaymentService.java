@@ -1,42 +1,77 @@
 package com.textbook.loop.service;
 
 import com.baomidou.mybatisplus.core.conditions.query.LambdaQueryWrapper;
+import com.baomidou.mybatisplus.core.conditions.update.LambdaUpdateWrapper;
 import com.textbook.loop.common.BizException;
 import com.textbook.loop.config.AppProps;
 import com.textbook.loop.domain.BizOrders;
 import com.textbook.loop.domain.BizPayment;
+import com.textbook.loop.domain.BizWantDemand;
+import com.textbook.loop.mapper.BizOrdersMapper;
 import com.textbook.loop.mapper.BizPaymentMapper;
+import com.textbook.loop.mapper.BizWantDemandMapper;
+import com.textbook.loop.pay.WechatPayGateway;
+import com.wechat.pay.java.service.payments.model.Transaction;
+import com.wechat.pay.java.service.refund.model.Refund;
+import com.wechat.pay.java.service.refund.model.Status;
+import org.slf4j.Logger;
+import org.slf4j.LoggerFactory;
 import org.springframework.stereotype.Service;
+import org.springframework.transaction.annotation.Transactional;
 
 import java.math.BigDecimal;
+import java.math.RoundingMode;
 import java.time.LocalDateTime;
+import java.time.OffsetDateTime;
 import java.time.format.DateTimeFormatter;
 import java.util.List;
 import java.util.Locale;
+import java.util.Map;
+import java.util.Objects;
 import java.util.Random;
 
 /**
  * 支付流水：订单平台服务费由卖方在「确认订单」时支付，取消订单时原路退回。
  *
- * <p>真实通道（微信 / 支付宝商家号）通过 {@code app.pay-provider} 与商户号配置切换；
- * 未配置商户号时只允许 mock 通道，避免线上出现「以为在收钱、其实没收到」的假象。</p>
+ * <p>通道：mock 立即成功；wechat 走 Natvie 扫码预下单，订单停在待支付，
+ * 由回调或主动查单把流水改成 PAID 后再推进订单状态。这样不会出现"没付钱也确认"。</p>
  */
 @Service
 public class PaymentService {
 
+    private static final Logger log = LoggerFactory.getLogger(PaymentService.class);
     private static final DateTimeFormatter NO_FMT = DateTimeFormatter.ofPattern("yyyyMMddHHmmss");
     private static final Random RANDOM = new Random();
     private static final List<String> CHANNELS = List.of("MOCK", "WECHAT", "ALIPAY");
+    /** 求购发布费二维码的有效窗口（分钟） */
+    private static final int WANT_PREPAY_MINUTES = 20;
 
     private final BizPaymentMapper paymentMapper;
+    private final BizOrdersMapper ordersMapper;
+    private final BizWantDemandMapper wantDemandMapper;
+    private final NoticeService noticeService;
+    private final WechatPayGateway wechatPay;
     private final AppProps props;
 
-    public PaymentService(BizPaymentMapper paymentMapper, AppProps props) {
+    /** 查单节流：payNo → 上次查询毫秒时间戳 */
+    private final java.util.concurrent.ConcurrentHashMap<String, Long> lastSyncAt =
+            new java.util.concurrent.ConcurrentHashMap<>();
+
+    public PaymentService(BizPaymentMapper paymentMapper, BizOrdersMapper ordersMapper,
+                          BizWantDemandMapper wantDemandMapper, NoticeService noticeService,
+                          WechatPayGateway wechatPay, AppProps props) {
         this.paymentMapper = paymentMapper;
+        this.ordersMapper = ordersMapper;
+        this.wantDemandMapper = wantDemandMapper;
+        this.noticeService = noticeService;
+        this.wechatPay = wechatPay;
         this.props = props;
     }
 
-    /** 卖家确认订单时支付平台服务费；mock 通道立即成功并落流水。 */
+    // ------------------------------------------------------------------ 订单服务费
+
+    /** 卖家确认订单时支付平台服务费；mock 立即成功，微信返回二维码待支付。 */
+    @Transactional
     public BizPayment chargeOrderFee(BizOrders order, Long payerId, String channel) {
         if (order == null) {
             throw BizException.notFound("订单不存在");
@@ -51,12 +86,22 @@ public class PaymentService {
         if (fee.compareTo(BigDecimal.ZERO) <= 0) {
             throw BizException.conflict("该订单无需支付平台服务费");
         }
-        String ch = normalize(channel);
+        String ch = normalizeOrderChannel(channel);
         requireAvailable(ch);
+
+        // 微信通道重复点击确认时复用未过期的预支付单，避免重复下单
+        if ("WECHAT".equals(ch)) {
+            BizPayment reusable = findReusablePrepay(order.getOrderNo());
+            if (reusable != null) {
+                order.setFeeStatus("PAYING");
+                order.setPayChannel(ch);
+                return reusable;
+            }
+        }
 
         LocalDateTime now = LocalDateTime.now();
         BizPayment p = new BizPayment();
-        p.setPayNo("PAY" + now.format(NO_FMT) + String.format("%06d", RANDOM.nextInt(1_000_000)));
+        p.setPayNo(nextPayNo("PAY"));
         p.setOrderId(order.getId());
         p.setOrderNo(order.getOrderNo());
         p.setUserId(payerId);
@@ -68,7 +113,6 @@ public class PaymentService {
         p.setPayUrl("");
         paymentMapper.insert(p);
 
-        // mock 通道直接成功；真实通道在接入商户号后由回调 / 主动查询把状态改为 PAID
         if ("MOCK".equals(ch)) {
             p.setStatus("PAID");
             p.setTradeNo("MOCK-" + p.getPayNo());
@@ -79,16 +123,175 @@ public class PaymentService {
             order.setPayChannel(ch);
             order.setTradeNo(p.getTradeNo());
             order.setPaidAt(now);
-        } else {
-            p.setPayUrl("channel:" + ch + " payNo=" + p.getPayNo());
-            paymentMapper.updateById(p);
-            order.setFeeStatus("UNPAID");
-            order.setPayChannel(ch);
+            return p;
         }
+
+        // 真实通道：预下单拿 code_url，订单保持 PENDING_PAY 等回调
+        long fen = toFen(fee);
+        if (!WechatPayGateway.amountInRange(fen)) {
+            throw BizException.conflict("服务费金额异常，无法发起支付：" + fee);
+        }
+        try {
+            String codeUrl = wechatPay.prepay(p.getPayNo(), "同窗书平台服务费-" + order.getOrderNo(), fen);
+            p.setPayUrl(codeUrl);
+            paymentMapper.updateById(p);
+        } catch (WechatPayGateway.WechatPayException e) {
+            p.setStatus("FAILED");
+            paymentMapper.updateById(p);
+            throw BizException.conflict("微信支付下单失败：" + brief(e.getMessage()));
+        }
+        order.setFeeStatus("PAYING");
+        order.setPayChannel(ch);
         return p;
     }
 
-    /** 取消已支付服务费的订单：原流水置 REFUNDED，并追加一条退款流水。 */
+    /**
+     * 把流水标记为已支付，并在订单仍待确认时推进到「待见面」。
+     * 用条件更新保证回调与主动查单并发时只生效一次。
+     */
+    @Transactional
+    public BizPayment markPaid(String payNo, String tradeNo, LocalDateTime paidAt) {
+        BizPayment p = byNo(payNo);
+        if (p == null) {
+            throw BizException.notFound("支付单不存在：" + payNo);
+        }
+        if ("PAID".equals(p.getStatus())) {
+            return p;
+        }
+        LocalDateTime payTime = paidAt == null ? LocalDateTime.now() : paidAt;
+        int rows = paymentMapper.update(null, new LambdaUpdateWrapper<BizPayment>()
+                .eq(BizPayment::getId, p.getId())
+                .eq(BizPayment::getStatus, "CREATED")
+                .set(BizPayment::getStatus, "PAID")
+                .set(BizPayment::getTradeNo, tradeNo == null ? "" : tradeNo)
+                .set(BizPayment::getPaidAt, payTime));
+        if (rows == 0) {
+            return byNo(payNo);
+        }
+        BizPayment paid = byNo(payNo);
+        if ("WANT".equals(paid.getScene())) {
+            settleWantPayment(paid, payTime);
+            return paid;
+        }
+        if (!"ORDER_FEE".equals(paid.getScene()) || paid.getOrderId() == null || paid.getOrderId() <= 0) {
+            return paid;
+        }
+        BizOrders order = ordersMapper.selectById(paid.getOrderId());
+        if (order == null) {
+            return paid;
+        }
+        if ("PENDING_PAY".equals(order.getStatus())) {
+            int moved = ordersMapper.update(null, new LambdaUpdateWrapper<BizOrders>()
+                    .eq(BizOrders::getId, order.getId())
+                    .eq(BizOrders::getStatus, "PENDING_PAY")
+                    .set(BizOrders::getFeeStatus, "PAID")
+                    .set(BizOrders::getFeePaidAt, payTime)
+                    .set(BizOrders::getPaidAt, payTime)
+                    .set(BizOrders::getPayChannel, paid.getChannel())
+                    .set(BizOrders::getTradeNo, paid.getTradeNo())
+                    .set(BizOrders::getStatus, "MEET_PENDING"));
+            if (moved == 1) {
+                noticeService.push(order.getBuyerId(), "ORDER", "卖家已确认订单",
+                        "订单 " + order.getOrderNo() + " 已确认，平台服务费已支付。请与卖家确认见面地点与时间。",
+                        "ORDER", order.getId());
+            }
+        } else if ("CLOSED".equals(order.getStatus())) {
+            // 关单后才到账（用户扫码晚于关单）：立即原路退回，避免平台白收钱
+            log.warn("订单已关闭但收到支付，触发自动退款 orderNo={} payNo={}", order.getOrderNo(), payNo);
+            safeRefundLatePayment(paid, order);
+        }
+        return paid;
+    }
+
+    /** 处理微信支付结果通知：校验商户与金额后落账。 */
+    @Transactional
+    public BizPayment handleWechatNotify(Transaction tx) {
+        if (tx == null) {
+            throw new WechatPayGateway.WechatPayException("通知报文为空");
+        }
+        if (!Objects.equals(props.getWechatAppId(), tx.getAppid())
+                || !Objects.equals(props.getWechatMchId(), tx.getMchid())) {
+            throw new WechatPayGateway.WechatPayException("回调商户信息不匹配");
+        }
+        BizPayment p = byNo(tx.getOutTradeNo());
+        if (p == null) {
+            throw BizException.notFound("支付单不存在：" + tx.getOutTradeNo());
+        }
+        long expect = toFen(p.getAmount());
+        int actual = tx.getAmount() == null || tx.getAmount().getTotal() == null ? -1 : tx.getAmount().getTotal();
+        if (actual != (int) expect) {
+            throw new WechatPayGateway.WechatPayException(
+                    "回调金额不一致，应付 " + expect + " 分，实付 " + actual + " 分");
+        }
+        if (!WechatPayGateway.isSuccess(tx)) {
+            log.info("微信通知非成功状态 payNo={} state={}", tx.getOutTradeNo(), tx.getTradeState());
+            return p;
+        }
+        return markPaid(p.getPayNo(), tx.getTransactionId(), parseWechatTime(tx.getSuccessTime()));
+    }
+
+    /** 主动查单并同步（回调丢失时的兜底，前端轮询也走这里）。 */
+    public BizPayment queryAndSync(String payNo) {
+        BizPayment p = byNo(payNo);
+        if (p == null) {
+            throw BizException.notFound("支付单不存在：" + payNo);
+        }
+        if (!"CREATED".equals(p.getStatus()) || !"WECHAT".equals(p.getChannel())) {
+            return p;
+        }
+        // 轮询节流：同一笔 3 秒内不重复打微信查单接口，避免触发频率限制
+        long nowMs = System.currentTimeMillis();
+        Long last = lastSyncAt.get(payNo);
+        if (last != null && nowMs - last < 3000) {
+            return p;
+        }
+        lastSyncAt.put(payNo, nowMs);
+        try {
+            Transaction tx = wechatPay.query(payNo);
+            if (tx == null) {
+                return p;
+            }
+            if (WechatPayGateway.isSuccess(tx)) {
+                return markPaid(payNo, tx.getTransactionId(), parseWechatTime(tx.getSuccessTime()));
+            }
+            Transaction.TradeStateEnum state = tx.getTradeState();
+            if (state == Transaction.TradeStateEnum.CLOSED
+                    || state == Transaction.TradeStateEnum.REVOKED
+                    || state == Transaction.TradeStateEnum.PAYERROR) {
+                paymentMapper.update(null, new LambdaUpdateWrapper<BizPayment>()
+                        .eq(BizPayment::getId, p.getId())
+                        .eq(BizPayment::getStatus, "CREATED")
+                        .set(BizPayment::getStatus, "FAILED"));
+                return byNo(payNo);
+            }
+        } catch (WechatPayGateway.WechatPayException e) {
+            log.warn("查单失败 payNo={}：{}", payNo, e.getMessage());
+        }
+        return byNo(payNo);
+    }
+
+    /** 关闭未支付的微信预支付单（订单超时/取消时），并把手里的流水置为失败。 */
+    public void closePrepay(BizOrders order) {
+        if (order == null) {
+            return;
+        }
+        List<BizPayment> created = paymentMapper.selectList(new LambdaQueryWrapper<BizPayment>()
+                .eq(BizPayment::getOrderNo, order.getOrderNo())
+                .eq(BizPayment::getScene, "ORDER_FEE")
+                .eq(BizPayment::getStatus, "CREATED"));
+        for (BizPayment p : created) {
+            int rows = paymentMapper.update(null, new LambdaUpdateWrapper<BizPayment>()
+                    .eq(BizPayment::getId, p.getId())
+                    .eq(BizPayment::getStatus, "CREATED")
+                    .set(BizPayment::getStatus, "FAILED"));
+            if (rows == 1 && "WECHAT".equals(p.getChannel())) {
+                wechatPay.closeQuietly(p.getPayNo());
+            }
+        }
+    }
+
+    /** 取消已支付服务费的订单：原流水置 REFUNDED，微信通道真实申请退款。 */
+    @Transactional
     public BizPayment refundOrderFee(BizOrders order) {
         if (order == null || !"PAID".equals(order.getFeeStatus())) {
             return null;
@@ -100,54 +303,90 @@ public class PaymentService {
         LocalDateTime now = LocalDateTime.now();
         BigDecimal total = BigDecimal.ZERO;
         String channel = "MOCK";
+        int failed = 0;
         for (BizPayment p : paid) {
+            channel = p.getChannel() == null ? "MOCK" : p.getChannel();
+            boolean refunded;
+            String refundTradeNo;
+            if ("WECHAT".equals(p.getChannel())) {
+                try {
+                    String refundNo = nextPayNo("RF");
+                    Refund refund = wechatPay.refund(p.getPayNo(), refundNo,
+                            toFen(p.getAmount()), toFen(p.getAmount()), "订单取消，退回平台服务费");
+                    refundTradeNo = refund == null ? refundNo : String.valueOf(refund.getRefundId());
+                    refunded = refund != null
+                            && (refund.getStatus() == Status.SUCCESS || refund.getStatus() == Status.PROCESSING);
+                    if (!refunded) {
+                        log.error("微信退款未受理 payNo={} status={}", p.getPayNo(),
+                                refund == null ? "null" : refund.getStatus());
+                    }
+                } catch (Exception e) {
+                    refunded = false;
+                    refundTradeNo = "";
+                    log.error("微信退款失败 payNo={}：{}", p.getPayNo(), e.getMessage());
+                }
+            } else {
+                refunded = true;
+                refundTradeNo = "MOCK-REFUND-" + p.getPayNo();
+            }
+            if (!refunded) {
+                failed++;
+                continue;
+            }
             p.setStatus("REFUNDED");
             p.setRefundedAt(now);
             paymentMapper.updateById(p);
             total = total.add(p.getAmount() == null ? BigDecimal.ZERO : p.getAmount());
-            channel = p.getChannel() == null ? "MOCK" : p.getChannel();
+
+            BizPayment refundRow = new BizPayment();
+            refundRow.setPayNo(nextPayNo("REF"));
+            refundRow.setOrderId(order.getId());
+            refundRow.setOrderNo(order.getOrderNo());
+            refundRow.setUserId(order.getSellerId());
+            refundRow.setScene("REFUND");
+            refundRow.setChannel(channel);
+            refundRow.setAmount(p.getAmount());
+            refundRow.setStatus("REFUNDED");
+            refundRow.setTradeNo(refundTradeNo);
+            refundRow.setPayUrl("");
+            refundRow.setPaidAt(now);
+            refundRow.setRefundedAt(now);
+            paymentMapper.insert(refundRow);
+        }
+        if (failed > 0) {
+            order.setFeeStatus("PAID");
+            log.error("订单 {} 有 {} 笔服务费退款失败，需在后台人工处理", order.getOrderNo(), failed);
+            noticeService.push(order.getSellerId(), "REFUND", "服务费退款处理中",
+                    "订单 " + order.getOrderNo() + " 已取消，服务费退款暂未成功，平台将人工处理。", "ORDER", order.getId());
+            return null;
         }
         if (total.compareTo(BigDecimal.ZERO) <= 0) {
             order.setFeeStatus("REFUNDED");
             return null;
         }
-        BizPayment refund = new BizPayment();
-        refund.setPayNo("REF" + now.format(NO_FMT) + String.format("%06d", RANDOM.nextInt(1_000_000)));
-        refund.setOrderId(order.getId());
-        refund.setOrderNo(order.getOrderNo());
-        refund.setUserId(order.getSellerId());
-        refund.setScene("REFUND");
-        refund.setChannel(channel);
-        refund.setAmount(total);
-        refund.setStatus("REFUNDED");
-        refund.setTradeNo("MOCK-REFUND-" + order.getOrderNo());
-        refund.setPayUrl("");
-        refund.setPaidAt(now);
-        refund.setRefundedAt(now);
-        paymentMapper.insert(refund);
         order.setFeeStatus("REFUNDED");
         order.setRefundReason("服务费原路退回");
-        return refund;
+        return paymentMapper.selectOne(new LambdaQueryWrapper<BizPayment>()
+                .eq(BizPayment::getOrderNo, order.getOrderNo())
+                .eq(BizPayment::getScene, "REFUND")
+                .orderByDesc(BizPayment::getId)
+                .last("limit 1"));
     }
 
-    public List<BizPayment> history(String orderNo) {
-        return paymentMapper.selectList(new LambdaQueryWrapper<BizPayment>()
-                .eq(BizPayment::getOrderNo, orderNo)
-                .orderByDesc(BizPayment::getId));
-    }
+    // ------------------------------------------------------------------ 其他收费场景
 
-    /** 商户会员购买：独立流水场景 MEMBERSHIP（orderId=0，orderNo 为空），mock 立即成功。 */
+    /** 商户会员购买：独立流水场景 MEMBERSHIP（orderId=0），当前仅支持 mock。 */
     public BizPayment chargeMembership(Long userId, Long merchantId, BigDecimal amount, String channel) {
         return chargeScene(userId, "MEMBERSHIP", amount, channel);
     }
 
-    /** 求购发布服务费（按册计）与加急置顶费共用：落一条独立场景流水，mock 立即成功。 */
+    /** 求购发布服务费与加急置顶费：独立场景流水，当前仅支持 mock。 */
     public BizPayment chargeScene(Long userId, String scene, BigDecimal amount, String channel) {
-        String ch = normalize(channel);
+        String ch = normalize(channel, "MOCK");
         requireAvailable(ch);
         LocalDateTime now = LocalDateTime.now();
         BizPayment p = new BizPayment();
-        p.setPayNo("PAY" + now.format(NO_FMT) + String.format("%06d", RANDOM.nextInt(1_000_000)));
+        p.setPayNo(nextPayNo("PAY"));
         p.setOrderId(0L);
         p.setOrderNo("");
         p.setUserId(userId);
@@ -167,8 +406,225 @@ public class PaymentService {
         return p;
     }
 
-    private String normalize(String channel) {
-        String ch = (channel == null || channel.isBlank()) ? "MOCK" : channel.trim().toUpperCase(Locale.ROOT);
+    /** 求购发布服务费：支付成功（或回调到账）后由 {@link #settleWantPayment} 把需求转 OPEN。 */
+    @Transactional
+    public BizPayment chargeWant(Long userId, Long demandId, BigDecimal fee, String channel) {
+        if (fee == null || fee.compareTo(BigDecimal.ZERO) <= 0) {
+            throw BizException.conflict("求购发布服务费金额异常：" + fee);
+        }
+        String ch = normalizeOrderChannel(channel);
+        requireAvailable(ch);
+
+        // 微信通道重复点击时复用未过期的预支付单，避免一次发布生成多张二维码
+        if ("WECHAT".equals(ch)) {
+            BizPayment reusable = findReusableWantPrepay(demandId);
+            if (reusable != null) {
+                return reusable;
+            }
+        }
+
+        LocalDateTime now = LocalDateTime.now();
+        BizPayment p = new BizPayment();
+        p.setPayNo(nextPayNo("PAY"));
+        p.setOrderId(demandId);
+        p.setOrderNo("");
+        p.setUserId(userId);
+        p.setScene("WANT");
+        p.setChannel(ch);
+        p.setAmount(fee);
+        p.setStatus("CREATED");
+        p.setTradeNo("");
+        p.setPayUrl("");
+        paymentMapper.insert(p);
+
+        if ("MOCK".equals(ch)) {
+            p.setStatus("PAID");
+            p.setTradeNo("MOCK-" + p.getPayNo());
+            p.setPaidAt(now);
+            paymentMapper.updateById(p);
+            return p;
+        }
+
+        long fen = toFen(fee);
+        if (!WechatPayGateway.amountInRange(fen)) {
+            throw BizException.conflict("服务费金额异常，无法发起支付：" + fee);
+        }
+        try {
+            String codeUrl = wechatPay.prepay(p.getPayNo(), "同窗书求购发布费-D" + demandId, fen);
+            p.setPayUrl(codeUrl);
+            paymentMapper.updateById(p);
+        } catch (WechatPayGateway.WechatPayException e) {
+            p.setStatus("FAILED");
+            paymentMapper.updateById(p);
+            throw BizException.conflict("微信支付下单失败：" + brief(e.getMessage()));
+        }
+        return p;
+    }
+
+    /** 求购当前可展示的待支付流水（微信待扫码）。 */
+    public BizPayment pendingByWant(Long demandId) {
+        return findReusableWantPrepay(demandId);
+    }
+
+    /** 批量取每条求购最近一笔发布费流水，用于列表展示支付状态。 */
+    public Map<Long, BizPayment> latestWantPayments(java.util.Collection<Long> demandIds) {
+        Map<Long, BizPayment> map = new java.util.HashMap<>();
+        if (demandIds == null || demandIds.isEmpty()) {
+            return map;
+        }
+        List<BizPayment> rows = paymentMapper.selectList(new LambdaQueryWrapper<BizPayment>()
+                .eq(BizPayment::getScene, "WANT")
+                .in(BizPayment::getOrderId, demandIds)
+                .orderByAsc(BizPayment::getId));
+        for (BizPayment p : rows) {
+            if (p.getOrderId() != null) {
+                map.put(p.getOrderId(), p);
+            }
+        }
+        return map;
+    }
+
+    /** 关闭求购的未支付预支付单（用户关闭需求 / 待支付超时）。 */
+    public void closeWantPrepay(Long demandId) {
+        if (demandId == null || demandId <= 0) {
+            return;
+        }
+        List<BizPayment> created = paymentMapper.selectList(new LambdaQueryWrapper<BizPayment>()
+                .eq(BizPayment::getScene, "WANT")
+                .eq(BizPayment::getOrderId, demandId)
+                .eq(BizPayment::getStatus, "CREATED"));
+        for (BizPayment p : created) {
+            int rows = paymentMapper.update(null, new LambdaUpdateWrapper<BizPayment>()
+                    .eq(BizPayment::getId, p.getId())
+                    .eq(BizPayment::getStatus, "CREATED")
+                    .set(BizPayment::getStatus, "FAILED"));
+            if (rows == 1 && "WECHAT".equals(p.getChannel())) {
+                wechatPay.closeQuietly(p.getPayNo());
+            }
+        }
+    }
+
+    public List<BizPayment> history(String orderNo) {
+        return paymentMapper.selectList(new LambdaQueryWrapper<BizPayment>()
+                .eq(BizPayment::getOrderNo, orderNo)
+                .orderByDesc(BizPayment::getId));
+    }
+
+    /** 订单当前可用于展示的待支付流水（微信待扫码）。 */
+    public BizPayment pendingByOrder(String orderNo) {
+        return findReusablePrepay(orderNo);
+    }
+
+    public BizPayment byNo(String payNo) {
+        return paymentMapper.selectOne(new LambdaQueryWrapper<BizPayment>()
+                .eq(BizPayment::getPayNo, payNo).last("limit 1"));
+    }
+
+    // ------------------------------------------------------------------ 内部
+
+    private BizPayment findReusablePrepay(String orderNo) {
+        LocalDateTime since = LocalDateTime.now().minusMinutes(Math.max(1, props.getOrderExpireMinutes()));
+        return paymentMapper.selectOne(new LambdaQueryWrapper<BizPayment>()
+                .eq(BizPayment::getOrderNo, orderNo)
+                .eq(BizPayment::getScene, "ORDER_FEE")
+                .eq(BizPayment::getChannel, "WECHAT")
+                .eq(BizPayment::getStatus, "CREATED")
+                .isNotNull(BizPayment::getPayUrl)
+                .ne(BizPayment::getPayUrl, "")
+                .ge(BizPayment::getCreatedAt, since)
+                .orderByDesc(BizPayment::getId)
+                .last("limit 1"));
+    }
+
+    private BizPayment findReusableWantPrepay(Long demandId) {
+        if (demandId == null || demandId <= 0) {
+            return null;
+        }
+        // 求购发布费的二维码给足 20 分钟（需求本身 15 分钟未付就自动关闭，这里留点余量）
+        LocalDateTime since = LocalDateTime.now().minusMinutes(WANT_PREPAY_MINUTES);
+        return paymentMapper.selectOne(new LambdaQueryWrapper<BizPayment>()
+                .eq(BizPayment::getScene, "WANT")
+                .eq(BizPayment::getOrderId, demandId)
+                .eq(BizPayment::getChannel, "WECHAT")
+                .eq(BizPayment::getStatus, "CREATED")
+                .isNotNull(BizPayment::getPayUrl)
+                .ne(BizPayment::getPayUrl, "")
+                .ge(BizPayment::getCreatedAt, since)
+                .orderByDesc(BizPayment::getId)
+                .last("limit 1"));
+    }
+
+    /** 求购发布费到账：需求由 PENDING_PAY 转 OPEN；需求已关闭则原路退回，避免白收钱。 */
+    private void settleWantPayment(BizPayment paid, LocalDateTime payTime) {
+        if (paid.getOrderId() == null || paid.getOrderId() <= 0) {
+            return;
+        }
+        BizWantDemand demand = wantDemandMapper.selectById(paid.getOrderId());
+        if (demand == null) {
+            log.warn("求购发布费到账但需求不存在 demandId={} payNo={}", paid.getOrderId(), paid.getPayNo());
+            safeRefundLateWant(paid, null);
+            return;
+        }
+        if ("PENDING_PAY".equals(demand.getStatus())) {
+            int moved = wantDemandMapper.update(null, new LambdaUpdateWrapper<BizWantDemand>()
+                    .eq(BizWantDemand::getId, demand.getId())
+                    .eq(BizWantDemand::getStatus, "PENDING_PAY")
+                    .set(BizWantDemand::getStatus, "OPEN")
+                    .set(BizWantDemand::getUpdatedAt, payTime));
+            if (moved == 1) {
+                log.info("求购发布费到账，需求已开放 demandId={} payNo={}", demand.getId(), paid.getPayNo());
+            }
+        } else if ("CLOSED".equals(demand.getStatus())) {
+            log.warn("求购已关闭但收到发布费，触发自动退款 demandId={} payNo={}", demand.getId(), paid.getPayNo());
+            safeRefundLateWant(paid, demand);
+        }
+    }
+
+    private void safeRefundLateWant(BizPayment p, BizWantDemand demand) {
+        if (!"WECHAT".equals(p.getChannel())) {
+            return;
+        }
+        try {
+            String refundNo = nextPayNo("RF");
+            Refund refund = wechatPay.refund(p.getPayNo(), refundNo,
+                    toFen(p.getAmount()), toFen(p.getAmount()), "求购未发布成功，退回发布服务费");
+            log.info("求购发布费退款已提交 payNo={} refundId={}", p.getPayNo(),
+                    refund == null ? "-" : refund.getRefundId());
+            if (demand != null) {
+                noticeService.push(demand.getBuyerId(), "REFUND", "求购发布费已退回",
+                        "求购已关闭，支付的发布服务费正在原路退回。", "WANT", demand.getId());
+            }
+        } catch (Exception e) {
+            log.error("求购发布费退款失败 payNo={}：{}", p.getPayNo(), e.getMessage());
+        }
+    }
+
+    private void safeRefundLatePayment(BizPayment p, BizOrders order) {        try {
+            String refundNo = nextPayNo("RF");
+            Refund refund = wechatPay.refund(p.getPayNo(), refundNo,
+                    toFen(p.getAmount()), toFen(p.getAmount()), "订单已关闭，退回平台服务费");
+            log.info("关单后退款已提交 payNo={} refundId={}", p.getPayNo(),
+                    refund == null ? "-" : refund.getRefundId());
+            noticeService.push(order.getSellerId(), "REFUND", "服务费已退回",
+                    "订单 " + order.getOrderNo() + " 已关闭，支付的服务费正在原路退回。", "ORDER", order.getId());
+        } catch (Exception e) {
+            log.error("关单后退款失败 payNo={}：{}", p.getPayNo(), e.getMessage());
+            noticeService.push(order.getSellerId(), "REFUND", "服务费退款处理中",
+                    "订单 " + order.getOrderNo() + " 已关闭，服务费退款暂未成功，平台将人工处理。", "ORDER", order.getId());
+        }
+    }
+
+    private String normalizeOrderChannel(String channel) {
+        if (channel == null || channel.isBlank()) {
+            // 订单服务费是平台收入主通道：配了 wechat 就默认走微信，否则仍用 mock
+            String provider = props.getPayProvider();
+            return provider == null || provider.isBlank() ? "MOCK" : provider.trim().toUpperCase(Locale.ROOT);
+        }
+        return normalize(channel, "MOCK");
+    }
+
+    private String normalize(String channel, String fallback) {
+        String ch = (channel == null || channel.isBlank()) ? fallback : channel.trim().toUpperCase(Locale.ROOT);
         if (!CHANNELS.contains(ch)) {
             throw BizException.badRequest("不支持的支付方式：" + channel);
         }
@@ -177,8 +633,8 @@ public class PaymentService {
 
     private void requireAvailable(String channel) {
         if ("WECHAT".equals(channel)) {
-            if (isBlank(props.getWechatMchId()) || isBlank(props.getWechatAppId())) {
-                throw BizException.conflict("微信支付尚未开通：请先配置商户号与 AppID（APP_WECHAT_MCH_ID / APP_WECHAT_APP_ID）");
+            if (!wechatPay.isConfigured()) {
+                throw BizException.conflict("微信支付尚未开通，缺少配置：" + wechatPay.missingConfigHint());
             }
         } else if ("ALIPAY".equals(channel)) {
             if (isBlank(props.getAlipayAppId())) {
@@ -187,7 +643,47 @@ public class PaymentService {
         }
     }
 
+    private String nextPayNo(String prefix) {
+        String ts = LocalDateTime.now().format(NO_FMT);
+        for (int i = 0; i < 5; i++) {
+            String no = prefix + ts + String.format("%06d", RANDOM.nextInt(1_000_000));
+            Long exists = paymentMapper.selectCount(new LambdaQueryWrapper<BizPayment>()
+                    .eq(BizPayment::getPayNo, no));
+            if (exists == null || exists == 0) {
+                return no;
+            }
+        }
+        return prefix + ts + System.nanoTime() % 1_000_000;
+    }
+
+    private static long toFen(BigDecimal yuan) {
+        if (yuan == null) {
+            return 0;
+        }
+        return yuan.multiply(BigDecimal.valueOf(100)).setScale(0, RoundingMode.HALF_UP).longValueExact();
+    }
+
+    private static LocalDateTime parseWechatTime(String successTime) {
+        if (successTime == null || successTime.isBlank()) {
+            return LocalDateTime.now();
+        }
+        try {
+            return OffsetDateTime.parse(successTime).toLocalDateTime();
+        } catch (Exception e) {
+            return LocalDateTime.now();
+        }
+    }
+
     private static boolean isBlank(String s) {
         return s == null || s.isBlank();
+    }
+
+    /** 微信 SDK 的异常信息常带整段 JSON，截到一行便于直接弹给用户看。 */
+    private static String brief(String msg) {
+        if (msg == null || msg.isBlank()) {
+            return "未知错误，请稍后重试";
+        }
+        String oneLine = msg.replaceAll("\\s+", " ").trim();
+        return oneLine.length() > 120 ? oneLine.substring(0, 120) + "…" : oneLine;
     }
 }

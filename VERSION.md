@@ -6,17 +6,17 @@
 | 冻结日期 | **2026-12-06**（v1.4 同日更早、v1.3 冻结于 2026-12-05，v1.2 同日早先、v1.1 同日更早、v1.0 冻结于 2026-12-04） |
 | 对应提交 | 见 `git log -1`（本文件随冻结提交一起提交，打包时 `git log -1` 即此版本） |
 | 形态 | 前后端分离单体：`server/` + `web/`（学生/商户端 H5）+ `admin/`（平台端），`miniapp/` 为参考实现不交付 |
-| 数据库 | 56 张表（`db/schema.sql`，H2 版由 `tools/gen-h2-schema.js` 生成；v1.5 新增 `biz_want_demand`、`biz_want_reply`、`biz_listing_boost`、`sys_content_audit`、`sys_user_ban`，`biz_listing` 增 `boost_until`） |
-| 后端 | 207 个 Java 源文件 / 23 Controller / 30 Service / 56 实体 + 56 Mapper / 209 个路由映射 |
+| 数据库 | 57 张表（`db/schema.sql`，H2 版由 `tools/gen-h2-schema.js` 生成；v1.5 新增 `biz_want_demand`、`biz_want_reply`、`biz_listing_boost`、`sys_content_audit`、`sys_user_ban`，`biz_listing` 增 `boost_until`；v1.5.1 新增 `biz_want_image` 支持求购多图） |
+| 后端 | 213 个 Java 源文件 / 27 Controller / 35 Service / 57 实体 + 57 Mapper / 215 个路由映射（2026-12-07 接入微信支付 Native + 求购付费发布） |
 | 前端 | web 42 个视图、admin 24 个视图（v1.5 新增 web 求购广场 / 校园榜单，admin 内容审核 / 封禁管理 / 操作日志） |
 | 线上 | `https://114-55-1-139.sslip.io`（用户端）、`http://114.55.1.139:8080`（后台） |
 | Android 包 | `同窗书-v1.0-android.apk`（Capacitor 壳，`com.textbook.loop`，minSdk 23 / targetSdk 35，debug 签名，内置 API 指向 `https://114-55-1-139.sslip.io/api`） |
 
-## 本版验证基线（2026-12-06 全绿）
+## 本版验证基线（2026-12-07 全绿）
 
 | 项 | 结果 |
 | --- | --- |
-| `.\mvnw.cmd -B test "-DargLine=-Djdk.attach.allowAttachSelf=true"` | 66 / 66 通过（沙箱内 Mockito 需显式允许 self-attach） |
+| `.\mvnw.cmd -B test "-DargLine=-Djdk.attach.allowAttachSelf=true"` | 78 / 78 通过（新增 `WechatPayGatewayTest` 5 + `QrCodeUtilTest` 2 + `WantFlowTest` 5） |
 | `tools\smoke.ps1` | 17 / 17 通过 |
 | `tools\e2e-trade.ps1`（mock 实例） | 24 / 24 通过 |
 | `node tools\flows.mjs --base=http://127.0.0.1:8090` | 155 / 155 通过（16 段全链路，第 16 段为求购/加急/榜单/内容审核/封禁） |

@@ -37,6 +37,8 @@ public class WantController {
         public BigDecimal priceMax;
         public Integer quantity;
         public String note;
+        /** 选填，最多 6 张，上传接口返回的站内路径 */
+        public List<String> images;
         public String channel;
     }
 
@@ -49,7 +51,26 @@ public class WantController {
     public ApiResponse<Map<String, Object>> publish(@RequestBody PublishReq req) {
         Long userId = UserContext.requireUserId();
         return ApiResponse.ok(wantService.publish(userId, req.textbookId, req.title, req.priceMin,
-                req.priceMax, req.quantity, req.note, req.channel));
+                req.priceMax, req.quantity, req.note, req.images, req.channel));
+    }
+
+    /** 待支付求购的发布费二维码（base64 PNG）。 */
+    @GetMapping("/{id}/pay/qr")
+    public ApiResponse<Map<String, Object>> payQr(@PathVariable Long id) {
+        return ApiResponse.ok(wantService.payQr(UserContext.requireUserId(), id));
+    }
+
+    /** 发布费支付状态轮询：支付成功后需求才会出现在广场。 */
+    @GetMapping("/{id}/pay/status")
+    public ApiResponse<Map<String, Object>> payStatus(@PathVariable Long id) {
+        return ApiResponse.ok(wantService.payStatus(UserContext.requireUserId(), id));
+    }
+
+    /** 重新发起发布费支付（二维码过期或中途退出后继续支付）。 */
+    @PostMapping("/{id}/pay")
+    public ApiResponse<Map<String, Object>> pay(@PathVariable Long id, @RequestBody(required = false) Map<String, Object> body) {
+        String channel = body == null ? null : (body.get("channel") == null ? null : String.valueOf(body.get("channel")));
+        return ApiResponse.ok(wantService.pay(UserContext.requireUserId(), id, channel));
     }
 
     @GetMapping

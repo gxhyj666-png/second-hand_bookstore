@@ -22,6 +22,21 @@ public class AppProps {
 
     private String wechatAppId = "";
 
+    /** 商户 API 证书序列号（微信商户平台 → API 安全 → 商户 API 证书） */
+    private String wechatSerialNo = "";
+
+    /** 商户 API 私钥 pem 文件路径（apiclient_key.pem，建议绝对路径或 classpath: 前缀） */
+    private String wechatPrivateKeyPath = "";
+
+    /** APIv3 密钥（32 字节，商户平台 → API 安全 → APIv3 密钥） */
+    private String wechatApiV3Key = "";
+
+    /** 支付结果回调地址，必须公网可达 */
+    private String wechatNotifyUrl = "";
+
+    /** 微信支付模式：native 扫码（默认）/ h5 / jsapi（预留） */
+    private String wechatPayMode = "native";
+
     private String alipayAppId = "";
 
     private double commissionRate = 0.05;
@@ -293,6 +308,26 @@ public class AppProps {
     public String getWechatAppId() { return wechatAppId; }
 
     public void setWechatAppId(String wechatAppId) { this.wechatAppId = wechatAppId; }
+
+    public String getWechatSerialNo() { return wechatSerialNo; }
+
+    public void setWechatSerialNo(String wechatSerialNo) { this.wechatSerialNo = wechatSerialNo; }
+
+    public String getWechatPrivateKeyPath() { return wechatPrivateKeyPath; }
+
+    public void setWechatPrivateKeyPath(String wechatPrivateKeyPath) { this.wechatPrivateKeyPath = wechatPrivateKeyPath; }
+
+    public String getWechatApiV3Key() { return wechatApiV3Key; }
+
+    public void setWechatApiV3Key(String wechatApiV3Key) { this.wechatApiV3Key = wechatApiV3Key; }
+
+    public String getWechatNotifyUrl() { return wechatNotifyUrl; }
+
+    public void setWechatNotifyUrl(String wechatNotifyUrl) { this.wechatNotifyUrl = wechatNotifyUrl; }
+
+    public String getWechatPayMode() { return wechatPayMode; }
+
+    public void setWechatPayMode(String wechatPayMode) { this.wechatPayMode = wechatPayMode; }
 
     public String getAlipayAppId() { return alipayAppId; }
 

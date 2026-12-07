@@ -1034,6 +1034,18 @@ CREATE TABLE IF NOT EXISTS sys_user_ban (
     PRIMARY KEY (id)
 );
 
+-- -----------------------------------------------------------------------------
+-- 53. 求购图片（发布需求时选填，最多 6 张，用于说明品相诉求/参考书影）
+-- -----------------------------------------------------------------------------
+CREATE TABLE IF NOT EXISTS biz_want_image (
+    id         BIGINT       NOT NULL AUTO_INCREMENT,
+    demand_id  BIGINT       NOT NULL,
+    url        VARCHAR(255) NOT NULL DEFAULT '',
+    sort_no    INT          NOT NULL DEFAULT 0,
+    created_at DATETIME     NOT NULL DEFAULT CURRENT_TIMESTAMP,
+    PRIMARY KEY (id)
+);
+
 
 -- -----------------------------------------------------------------------------
 -- 普通索引（MySQL 里写在 CREATE TABLE 的 KEY 行，H2 需要单独 CREATE INDEX）
@@ -1126,3 +1138,4 @@ CREATE INDEX IF NOT EXISTS sys_content_audit_idx_status_time ON sys_content_audi
 CREATE INDEX IF NOT EXISTS sys_content_audit_idx_biz ON sys_content_audit (biz_type, biz_id);
 CREATE INDEX IF NOT EXISTS sys_user_ban_idx_user ON sys_user_ban (user_id, status);
 CREATE INDEX IF NOT EXISTS sys_user_ban_idx_operator ON sys_user_ban (operator_id);
+CREATE INDEX IF NOT EXISTS biz_want_image_idx_demand ON biz_want_image (demand_id, sort_no);

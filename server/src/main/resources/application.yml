@@ -4,7 +4,10 @@ server:
 spring:
   config:
     # 云市场凭证（AppCode）与本机开关放私有文件；不存在也不报错，仓库里只留占位
-    import: optional:classpath:application-market-local.yml
+    # 微信支付商户号/私钥同理，单独放 application-wechat-local.yml（已 gitignore）
+    import:
+      - optional:classpath:application-market-local.yml
+      - optional:classpath:application-wechat-local.yml
   application:
     name: textbook-loop
   profiles:
@@ -48,6 +51,14 @@ app:
   pay-provider: ${APP_PAY_PROVIDER:mock}
   wechat-mch-id: ${APP_WECHAT_MCH_ID:}
   wechat-app-id: ${APP_WECHAT_APP_ID:}
+  # 微信支付 APIv3：商户证书序列号、商户私钥 pem 路径、APIv3 密钥、回调地址
+  wechat-serial-no: ${APP_WECHAT_SERIAL_NO:}
+  wechat-private-key-path: ${APP_WECHAT_PRIVATE_KEY_PATH:}
+  wechat-api-v3-key: ${APP_WECHAT_API_V3_KEY:}
+  # 必须公网可达，如 https://你的域名/api/v1/pay/wechat/notify
+  wechat-notify-url: ${APP_WECHAT_NOTIFY_URL:}
+  # native 扫码（默认）/ h5 / jsapi（预留）
+  wechat-pay-mode: ${APP_WECHAT_PAY_MODE:native}
   alipay-app-id: ${APP_ALIPAY_APP_ID:}
   # 运营推广提成比例：下线订单核销完成后按成交额计提
   promoter-rate: ${APP_PROMOTER_RATE:0.01}

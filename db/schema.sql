@@ -1040,7 +1040,7 @@ CREATE TABLE biz_want_demand (
     price_min   DECIMAL(10,2) NOT NULL DEFAULT 0.00,
     price_max   DECIMAL(10,2) NOT NULL DEFAULT 0.00,
     quantity    INT           NOT NULL DEFAULT 1 COMMENT '求购册数（服务费按册计）',
-    status      VARCHAR(16)   NOT NULL DEFAULT 'OPEN' COMMENT 'OPEN/MATCHED/CLOSED',
+    status      VARCHAR(16)   NOT NULL DEFAULT 'OPEN' COMMENT 'PENDING_PAY 待支付发布费 / OPEN/MATCHED/CLOSED',
     note        VARCHAR(300)  NOT NULL DEFAULT '',
     created_at  DATETIME      NOT NULL DEFAULT CURRENT_TIMESTAMP,
     updated_at  DATETIME      NOT NULL DEFAULT CURRENT_TIMESTAMP ON UPDATE CURRENT_TIMESTAMP,
@@ -1120,3 +1120,16 @@ CREATE TABLE sys_user_ban (
     KEY idx_user (user_id, status),
     KEY idx_operator (operator_id)
 ) ENGINE=InnoDB DEFAULT CHARSET=utf8mb4 COMMENT='用户封禁';
+
+-- -----------------------------------------------------------------------------
+-- 53. 求购图片（发布需求时选填，最多 6 张，用于说明品相诉求/参考书影）
+-- -----------------------------------------------------------------------------
+CREATE TABLE biz_want_image (
+    id         BIGINT       NOT NULL AUTO_INCREMENT,
+    demand_id  BIGINT       NOT NULL,
+    url        VARCHAR(255) NOT NULL DEFAULT '',
+    sort_no    INT          NOT NULL DEFAULT 0,
+    created_at DATETIME     NOT NULL DEFAULT CURRENT_TIMESTAMP,
+    PRIMARY KEY (id),
+    KEY idx_demand (demand_id, sort_no)
+) ENGINE=InnoDB DEFAULT CHARSET=utf8mb4 COMMENT='求购图片';

@@ -21,6 +21,7 @@
         <java.version>17</java.version>
         <mybatis-plus.version>3.5.5</mybatis-plus.version>
         <jjwt.version>0.12.5</jjwt.version>
+        <wechatpay.version>0.2.17</wechatpay.version>
     </properties>
 
     <dependencies>
@@ -83,6 +84,13 @@
             <groupId>com.google.zxing</groupId>
             <artifactId>javase</artifactId>
             <version>3.5.3</version>
+        </dependency>
+
+        <!-- 微信支付 APIv3 官方 SDK：Native 预下单 / 查单 / 退款 / 回调验签解密 -->
+        <dependency>
+            <groupId>com.github.wechatpay-apiv3</groupId>
+            <artifactId>wechatpay-java</artifactId>
+            <version>${wechatpay.version}</version>
         </dependency>
 
         <dependency>

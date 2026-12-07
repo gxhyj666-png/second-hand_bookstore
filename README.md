@@ -45,7 +45,9 @@
 5. **检索匹配与推荐**：按课程/教材/关键词/品相/价格区间检索（区间支持预设与自定义，SQL 层过滤），四种排序（最新、价格升、价格降、热度）；
    游客可浏览与搜索，推荐走"收藏 + 成交过的同课程"召回，冷启动兜底热门。
 6. **订单与担保交易**：主干三态 `PENDING_PAY → WAIT_VERIFY → COMPLETED`，旁支
-   `REFUNDING / REFUND_AGREED / REFUNDED / ARBITRATING / CLOSED`；**待支付仅维持 5 分钟**，超时自动关单（`@Scheduled`）；
+   `REFUNDING / REFUND_AGREED / REFUNDED / ARBITRATING / CLOSED`；**待卖家确认仅维持 10 分钟**，超时自动关单（`@Scheduled`）；
+   卖家确认时按阶梯付平台服务费（≤10 元 1 元 / ≤20 元 2 元 / ≤30 元 3 元 / 30 元以上 10%），已接 **微信支付 APIv3 Native 扫码**：
+   预下单返回二维码，**支付成功回调后才进入待见面**，取消时服务费原路退回；
    支持买家取消、卖家取消、付款后取消（`close_type` 记录 TIMEOUT/BUYER_CANCEL/SELLER_CANCEL/PAID_CANCEL，
    责任方按规则扣 3 分）；下单即锁商品（条件更新防超卖）、幂等表防重复提交。
 7. **约见与线下核销**：买卖双方在会话里发起**交易地点 + 时间**并确认；买家支付后可出示 **6 位核销码**
@@ -203,7 +205,7 @@ second-hand_bookstore/
 ├── mvnw / mvnw.cmd         # Maven Wrapper（无需预装 Maven，首次自动下载 3.9.9）
 ├── .run/                   # IDEA 共享运行配置（后端 dev / 后端 mysql / Web / Admin / 一键全启）
 ├── db/
-│   ├── schema.sql          # MySQL 8 正式 DDL（56 张表，说明见 docs/02-数据库设计.md）
+│   ├── schema.sql          # MySQL 8 正式 DDL（57 张表，说明见 docs/02-数据库设计.md）
 │   └── seed.sql            # 纯 SQL 示例数据（后端已有 DataInitializer，二选一）
 ├── docs/
 │   ├── 01-项目模块介绍.md   # 模块划分 / 功能点 / 技术难点

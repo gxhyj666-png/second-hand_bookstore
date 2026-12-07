@@ -206,15 +206,26 @@ public class OrderService {
         }
         long unpaid = ordersMapper.selectCount(new LambdaQueryWrapper<BizOrders>()
                 .eq(BizOrders::getSellerId, sellerId)
-                .eq(BizOrders::getFeeStatus, "UNPAID")
+                .in(BizOrders::getFeeStatus, "UNPAID", "PAYING")
                 .eq(BizOrders::getStatus, "MEET_PENDING"));
         if (unpaid > 0) {
             throw BizException.conflict("你有 " + unpaid + " 笔订单的平台服务费尚未结清，请先支付后再确认新订单");
         }
         order.setCommission(settlementFee(order));
         boolean memberFree = membershipService.applyFreeFee(order);
+        boolean feePaid = true;
         if (!memberFree) {
-            paymentService.chargeOrderFee(order, sellerId, channel);
+            var pay = paymentService.chargeOrderFee(order, sellerId, channel);
+            feePaid = "PAID".equals(pay.getStatus());
+        }
+        if (!feePaid) {
+            // 微信扫码待支付：订单停在待支付，等回调/主动查单确认后再推进
+            order.setStatus("PENDING_PAY");
+            if (order.getMeetPlace() == null) {
+                order.setMeetPlace("");
+            }
+            ordersMapper.updateById(order);
+            return order;
         }
         order.setStatus("MEET_PENDING");
         if (order.getMeetPlace() == null) {
@@ -936,6 +947,8 @@ public class OrderService {
         order.setClosedAt(LocalDateTime.now());
         order.setRemark(reason);
         ordersMapper.updateById(order);
+        // 关单同时关掉微信预支付单，避免用户对着已取消的订单继续付款
+        paymentService.closePrepay(order);
         releaseListing(order.getListingId());
         noticeService.push(order.getBuyerId(), "ORDER", "订单已关闭",
                 "订单 " + order.getOrderNo() + "：" + reason, "ORDER", order.getId());

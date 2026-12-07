@@ -484,6 +484,19 @@ if [ "$BOOST_COL" = "0" ]; then
     || fail E_SCHEMA "biz_listing 增加 boost_until 失败"
 fi
 
+# v1.5.1 求购多图与付费发布：新增求购图片表（幂等，老库直接补建）
+docker exec -i tl-mysql mysql --default-character-set=utf8mb4 -uroot -proot textbook_loop >/dev/null 2>&1 <<'SQL' || fail E_DB_MIGRATE "求购图片表迁移失败"
+CREATE TABLE IF NOT EXISTS biz_want_image (
+  id BIGINT NOT NULL AUTO_INCREMENT,
+  demand_id BIGINT NOT NULL,
+  url VARCHAR(255) NOT NULL DEFAULT '',
+  sort_no INT NOT NULL DEFAULT 0,
+  created_at DATETIME NOT NULL DEFAULT CURRENT_TIMESTAMP,
+  PRIMARY KEY (id),
+  KEY idx_demand (demand_id, sort_no)
+) ENGINE=InnoDB DEFAULT CHARSET=utf8mb4 COMMENT='求购图片';
+SQL
+
 echo "[5/8] 构建并启动容器（含前端，约 5-10 分钟）"
 # 上传的图片/视频挂在宿主机 /opt/uploads，容器重建不会丢
 mkdir -p /opt/uploads || fail E_BUILD "创建 /opt/uploads 失败"
@@ -499,7 +512,7 @@ done
 
 echo "[7/8] 校验表数量"
 TABLES=$(docker exec tl-mysql mysql -uroot -proot textbook_loop -N -e 'show tables' 2>/dev/null | wc -l | tr -d ' ')
-[ "$TABLES" = "56" ] || fail E_TABLES "表数量是 $TABLES，期望 56"
+[ "$TABLES" = "57" ] || fail E_TABLES "表数量是 $TABLES，期望 57"
 
 echo "[8/8] 校验前端与登录"
 WEB=$(curl -s -o /dev/null -w '%{http_code}' http://127.0.0.1/)
