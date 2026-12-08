@@ -9,7 +9,7 @@
 | 数据库 | 57 张表（`db/schema.sql`，H2 版由 `tools/gen-h2-schema.js` 生成；v1.7 不新增表，`biz_want_demand` 增 `isbn / condition_level / video_url / expire_at / remind_at / reminded` 六列与 `idx_isbn`、`idx_expire` 两个索引） |
 | 后端 | 214 个 Java 源文件 / 27 Controller / 36 Service / 57 实体 + 57 Mapper / 218 个路由映射（2026-12-08 发布页 ISBN 未收录可手填） |
 | 前端 | web 42 个视图、admin 24 个视图（v1.7 重做求购广场发布/应征交互，不改路由数） |
-| 线上 | `https://114-55-1-139.sslip.io`（用户端）、`http://114.55.1.139:8080`（后台）；**2026-12-07 部署 v1.6（`a451990`）后随本版再部署 v1.7**（57 表，健康检查 UP，生产支付通道为 mock）；2026-12-08 补丁 `a10bc5a`（发布页 ISBN 未收录可手填）已部署并线上复验 |
+| 线上 | `https://114-55-1-139.sslip.io`（用户端）、`http://114.55.1.139:8080`（后台）；**2026-12-07 部署 v1.6（`a451990`）后随本版再部署 v1.7**（57 表，健康检查 UP，生产支付通道为 mock）；2026-12-08 补丁 `a10bc5a`（发布页 ISBN 未收录可手填）已部署并线上复验；同日补丁「教材原价不再自动带入图书库定价」（改为留空 + 提示图书库标注价，按封底填写） |
 | Android 包 | `同窗书-v1.0-android.apk`（Capacitor 壳，`com.textbook.loop`，minSdk 23 / targetSdk 35，debug 签名，内置 API 指向 `https://114-55-1-139.sslip.io/api`） |
 
 ## 本版验证基线（2026-12-07 全绿）

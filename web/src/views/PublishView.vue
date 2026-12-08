@@ -113,7 +113,7 @@
           v-model="form.originalPrice"
           type="number"
           label="教材原价"
-          placeholder="0.00"
+          placeholder="按封底定价填写"
           input-align="right"
         >
           <template #button><span class="unit">元</span></template>
@@ -126,6 +126,10 @@
         />
         <van-cell title="课程（可选）" :value="course ? course.name : '不指定课程'" is-link @click="openCoursePopup" />
       </van-cell-group>
+
+      <p v-if="book && Number(book.price) > 0" class="field-note">
+        图书库标注定价 {{ money(book.price) }}，可能与你手上版本不一致（套装价 / 错价），请以封底为准填写教材原价
+      </p>
 
       <div v-if="pi" class="price-hint">
         <span>参考定价</span>
@@ -498,9 +502,10 @@ function applyBook(res) {
   form.title = book.value.title || ''
   form.author = book.value.author || ''
   form.publisher = book.value.publisher || ''
-  form.originalPrice = book.value.price == null ? '' : String(book.value.price)
+  // 定价不再自动带入：第三方库常把套装价/错价当单册定价（如小学教材全解工具版返回 327.60），
+  // 由卖家按封底填写，图书库价格只在下方作为提示展示
+  form.originalPrice = ''
   if (res.coverUrl) form.coverUrl = res.coverUrl
-  if (!form.price && book.value.price) form.price = (Number(book.value.price) * 0.4).toFixed(2)
   showToast(`已识别：${book.value.title || '教材'}`)
   if (id) {
     loadPriceIndex(id)
@@ -577,9 +582,8 @@ async function chooseBook(b) {
   form.title = b.title || ''
   form.author = b.author || ''
   form.publisher = b.publisher || ''
-  form.originalPrice = b.price == null ? '' : String(b.price)
-  // 二手教材常见按定价四折起步，用户仍可修改
-  if (!form.price && b.price) form.price = (Number(b.price) * 0.4).toFixed(2)
+  // 同 applyBook：图书库定价只作提示，不预填，避免把套装价/错价带成商品原价
+  form.originalPrice = ''
   loadPriceIndex(b.id)
 }
 
@@ -948,6 +952,13 @@ onMounted(() => {
 .unit {
   color: var(--muted);
   margin-left: 4px;
+}
+.field-note {
+  display: block;
+  font-size: 12px;
+  line-height: 1.5;
+  color: var(--muted);
+  padding: 6px 20px 0;
 }
 .price-hint {
   display: flex;
