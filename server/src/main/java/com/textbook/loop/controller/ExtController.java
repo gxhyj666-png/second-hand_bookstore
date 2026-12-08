@@ -107,8 +107,9 @@ public class ExtController {
     // ---------------- ISBN ----------------
 
     @GetMapping("/isbn/{isbn}")
-    public ApiResponse<Map<String, Object>> isbn(@PathVariable String isbn) {
-        return ApiResponse.ok(isbnService.lookup(isbn));
+    public ApiResponse<Map<String, Object>> isbn(@PathVariable String isbn,
+                                                 @RequestParam(value = "remote", required = false) Boolean remote) {
+        return ApiResponse.ok(isbnService.lookup(isbn, Boolean.TRUE.equals(remote)));
     }
 
     /** 拍照识别书背 EAN-13 条码（本地 ZXing 解码，离线可用），识别后自动查书名。 */

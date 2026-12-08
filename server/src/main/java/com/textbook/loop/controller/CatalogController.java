@@ -82,6 +82,27 @@ public class CatalogController {
         return ApiResponse.ok(isbnService.importFromIsbn(body == null ? null : body.get("isbn")));
     }
 
+    /**
+     * 第三方图书库没收录、或识别结果与手上的书不符时，用户按书背信息手填后落库（幂等）。
+     * 返回 textbookId 供发布链路使用；后台可再校正。
+     */
+    @PostMapping("/textbooks/manual")
+    public ApiResponse<Map<String, Object>> textbookManual(@RequestBody(required = false) Map<String, String> body) {
+        UserContext.requireUserId();
+        Map<String, String> req = body == null ? Map.of() : body;
+        java.math.BigDecimal price = null;
+        String rawPrice = req.get("price");
+        if (rawPrice != null && !rawPrice.isBlank()) {
+            try {
+                price = new java.math.BigDecimal(rawPrice.trim());
+            } catch (NumberFormatException ignored) {
+                // 价格格式不对就当没填，不阻断发布
+            }
+        }
+        return ApiResponse.ok(isbnService.manualBook(req.get("isbn"), req.get("title"),
+                req.get("author"), req.get("publisher"), price));
+    }
+
     @GetMapping("/recommend")
     public ApiResponse<List<BizListing>> recommend(@RequestParam(defaultValue = "8") int limit,
                                                    @RequestParam(required = false) Long schoolId) {

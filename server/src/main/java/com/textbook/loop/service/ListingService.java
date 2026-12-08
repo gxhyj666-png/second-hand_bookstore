@@ -67,6 +67,18 @@ public class ListingService {
     public BizListing publish(Long sellerId, Long textbookId, Long courseId, BigDecimal price, String condition,
                               String description, String dorm, List<String> images, String videoUrl,
                               boolean isSet, Integer volumeCount) {
+        return publish(sellerId, textbookId, courseId, price, condition, description, dorm, images, videoUrl,
+                isSet, volumeCount, null, null);
+    }
+
+    /**
+     * @param titleOverride         用户手填/修正后的书名（识别结果与手上的书不符时），空则用教材库的书名
+     * @param originalPriceOverride 用户手填的教材原价，空则用教材库定价
+     */
+    @Transactional
+    public BizListing publish(Long sellerId, Long textbookId, Long courseId, BigDecimal price, String condition,
+                              String description, String dorm, List<String> images, String videoUrl,
+                              boolean isSet, Integer volumeCount, String titleOverride, BigDecimal originalPriceOverride) {
         SysTextbook book = textbookMapper.selectById(textbookId);
         if (book == null) {
             throw BizException.notFound("教材不存在，请先选择教材");
@@ -85,12 +97,12 @@ public class ListingService {
         l.setSchoolId(resolveSchoolId(sellerId, courseId));
         l.setTextbookId(textbookId);
         l.setCourseId(courseId);
-        l.setTitle(book.getTitle() + (book.getEdition() == null ? "" : " " + book.getEdition()));
+        l.setTitle(titleOf(book, titleOverride));
         // AI 内容审查（规则版）：高危词直接拒绝，中危词留痕等人工复核
         String auditText = l.getTitle() + " " + (description == null ? "" : description);
         contentService.assertAllowed(auditText);
         l.setPrice(price);
-        l.setOriginalPrice(book.getPrice());
+        l.setOriginalPrice(originalPriceOverride != null ? originalPriceOverride : book.getPrice());
         l.setConditionLevel(condition);
         l.setDescription(description);
         l.setCoverUrl(photoUrls.isEmpty() ? book.getCoverUrl() : photoUrls.get(0));
@@ -232,6 +244,22 @@ public class ListingService {
     public BizListing update(Long userId, Long id, Long textbookId, Long courseId, BigDecimal price,
                              String condition, String description, String dorm,
                              List<String> images, String videoUrl, Boolean isSet, Integer volumeCount) {
+        return update(userId, id, textbookId, courseId, price, condition, description, dorm,
+                images, videoUrl, isSet, volumeCount, null, null);
+    }
+
+    /**
+     * 编辑商品。传了 images 视为「发布页整表单保存」：教材、课程、品相、照片都会被覆盖；
+     * 不传 images 只更新出现的标量字段（旧调用方如快捷改价仍可用）。
+     *
+     * @param titleOverride         用户手填/修正后的书名，空则沿用教材库的书名
+     * @param originalPriceOverride 用户手填的教材原价，空则沿用教材库定价
+     */
+    @Transactional
+    public BizListing update(Long userId, Long id, Long textbookId, Long courseId, BigDecimal price,
+                             String condition, String description, String dorm,
+                             List<String> images, String videoUrl, Boolean isSet, Integer volumeCount,
+                             String titleOverride, BigDecimal originalPriceOverride) {
         BizListing l = owned(userId, id);
         if (!STATUS_ON_SALE.equals(l.getStatus()) && !STATUS_OFFLINE.equals(l.getStatus())) {
             throw BizException.conflict("交易中或已售出的商品不可编辑");
@@ -243,8 +271,15 @@ public class ListingService {
                 throw BizException.notFound("教材不存在，请先选择教材");
             }
             l.setTextbookId(textbookId);
-            l.setTitle(book.getTitle() + (book.getEdition() == null ? "" : " " + book.getEdition()));
+            l.setTitle(titleOf(book, null));
             l.setOriginalPrice(book.getPrice());
+        }
+        // 用户改过书名 / 原价（第三方库识别不准或教材库定价不对）时以用户填的为准
+        if (titleOverride != null && !titleOverride.isBlank()) {
+            l.setTitle(titleOverride.trim());
+        }
+        if (originalPriceOverride != null) {
+            l.setOriginalPrice(originalPriceOverride);
         }
         if (full) {
             // 整表单保存时课程允许被清空（选「不指定课程」），所属学校跟着课程重算
@@ -285,6 +320,14 @@ public class ListingService {
         }
         listingMapper.updateById(l);
         return l;
+    }
+
+    /** 商品标题：用户手填优先，否则「教材名 + 版次」。 */
+    private static String titleOf(SysTextbook book, String override) {
+        if (override != null && !override.isBlank()) {
+            return override.trim();
+        }
+        return book.getTitle() + (book.getEdition() == null || book.getEdition().isBlank() ? "" : " " + book.getEdition());
     }
 
     /**

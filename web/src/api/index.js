@@ -23,7 +23,7 @@ export const verifyApi = {
 
 /** ISBN 查询 */
 export const isbnApi = {
-  lookup: (isbn) => request.get(`/v1/isbn/${encodeURIComponent(isbn)}`),
+  lookup: (isbn, params) => request.get(`/v1/isbn/${encodeURIComponent(isbn)}`, { params }),
   /** 拍照识别书背 EAN-13 条码（后端本地 ZXing 解码 + 第三方图书库补书名） */
   scan: (file) => {
     const form = new FormData()
@@ -48,6 +48,8 @@ export const catalogApi = {
   priceIndex: (id) => request.get(`/v1/textbooks/${id}/price-index`),
   /** 按 ISBN 落成教材库条目（幂等），识别到库外新书时用，返回 { textbookId, created } */
   textbookFromIsbn: (isbn) => request.post('/v1/textbooks/from-isbn', { isbn }),
+  /** 第三方图书库没收录、或识别有误时，按用户手填的书背信息落库（幂等），返回 textbookId */
+  manualBook: (data) => request.post('/v1/textbooks/manual', data),
   recommend: (limit = 8) => request.get('/v1/recommend', { params: { limit } })
 }
 

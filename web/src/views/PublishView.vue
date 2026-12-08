@@ -106,14 +106,28 @@
       />
 
       <van-cell-group inset class="form-group">
-        <van-cell v-if="editing && book" title="教材" :value="book.title" />
-        <van-cell v-else title="教材" :value="book ? book.title : '请选择'" is-link @click="openBookPopup" />
-        <van-cell v-if="book" title="作者 / 出版社" :value="[book.author, book.publisher].filter(Boolean).join(' · ') || '--'" />
-        <van-cell v-if="book" title="版次 / 定价" :value="[book.edition, book.price ? money(book.price) : ''].filter(Boolean).join(' · ') || '--'" />
+        <van-field v-model="form.title" label="书名" maxlength="128" placeholder="扫码识别或按书背填写" />
+        <van-field v-model="form.author" label="作者" placeholder="选填" />
+        <van-field v-model="form.publisher" label="出版社" placeholder="选填" />
+        <van-field
+          v-model="form.originalPrice"
+          type="number"
+          label="教材原价"
+          placeholder="0.00"
+          input-align="right"
+        >
+          <template #button><span class="unit">元</span></template>
+        </van-field>
+        <van-cell
+          title="关联教材库"
+          :value="book && book.id ? book.title : '未关联（按手填书名发布）'"
+          is-link
+          @click="openBookPopup"
+        />
         <van-cell title="课程（可选）" :value="course ? course.name : '不指定课程'" is-link @click="openCoursePopup" />
       </van-cell-group>
 
-      <div v-if="book" class="price-hint">
+      <div v-if="pi" class="price-hint">
         <span>参考定价</span>
         <strong v-if="pi && pi.suggest" class="price">{{ money(pi.suggest) }}</strong>
         <span v-else class="muted">暂无可参考成交价</span>
@@ -130,13 +144,6 @@
         >
           <template #button><span class="unit">元</span></template>
         </van-field>
-        <van-field
-          v-if="book && book.price"
-          :model-value="money(book.price)"
-          label="教材原价"
-          readonly
-          input-align="right"
-        />
         <van-cell title="品相" :value="form.condition ? conditionText(form.condition) : '请选择'" is-link @click="conditionPopup = true" />
         <van-cell title="成套出售" :label="form.isSet ? '整套按一件商品出售，不拆卖单册' : '单册出售'">
           <template #right-icon>
@@ -364,6 +371,10 @@ function pickPhoto() {
 }
 
 const form = reactive({
+  title: '',
+  author: '',
+  publisher: '',
+  originalPrice: '',
   price: '',
   condition: '',
   description: '',
@@ -438,11 +449,12 @@ async function lookupIsbn() {
   }
   isbnLoading.value = true
   try {
-    const res = await isbnApi.lookup(clean)
+    // 手动查询先问第三方图书库（remote=true），这样能确认「库里到底有没有这本书」；
+    // 第三方没收录时不再弹教材选择框，改为让用户按书背信息手填（书名/作者/原价都可改）。
+    const res = await isbnApi.lookup(clean, { remote: true })
     if (!res?.found) {
-      // 号码本身不合法时只提示，别再弹教材选择框（选哪个都不对）
-      showToast(res?.message || '本地教材库未收录，请手动选择或填写')
-      if (res?.source !== 'invalid') openBookPopup()
+      showToast(res?.source === 'invalid' ? (res?.message || 'ISBN 格式不正确') : '图书库没有收录这本，请按书背信息填写书名与原价')
+      if (res?.source !== 'invalid') manualMode()
       return
     }
     applyBook(res)
@@ -454,11 +466,21 @@ async function lookupIsbn() {
   }
 }
 
+/** 识别不到（第三方库未收录 / 没调通）时进入手填模式：清掉旧教材关联，但保留已填 ISBN */
+function manualMode() {
+  book.value = null
+  pi.value = null
+  form.title = ''
+  form.author = ''
+  form.publisher = ''
+  form.originalPrice = ''
+}
+
 /** 把 /v1/isbn/{isbn} 或 /v1/isbn/scan 的返回灌进表单，供手输与扫码共用 */
 function applyBook(res) {
   if (!res?.found) {
-    showToast(res?.message || '没有查到这本书，请手动选择或填写')
-    if (res?.source !== 'invalid') openBookPopup()
+    showToast(res?.source === 'invalid' ? (res?.message || 'ISBN 格式不正确') : '图书库没有收录这本，请按书背信息填写书名与原价')
+    if (res?.source !== 'invalid') manualMode()
     return
   }
   // 兼容 { found, textbook } 与扁平字段两种返回
@@ -472,6 +494,11 @@ function applyBook(res) {
     edition: res.edition ?? t.edition,
     price: res.price ?? t.price
   }
+  // 识别结果一律灌进可编辑字段：第三方库的书名/定价偶尔不准，用户能直接改
+  form.title = book.value.title || ''
+  form.author = book.value.author || ''
+  form.publisher = book.value.publisher || ''
+  form.originalPrice = book.value.price == null ? '' : String(book.value.price)
   if (res.coverUrl) form.coverUrl = res.coverUrl
   if (!form.price && book.value.price) form.price = (Number(book.value.price) * 0.4).toFixed(2)
   showToast(`已识别：${book.value.title || '教材'}`)
@@ -547,6 +574,10 @@ async function chooseBook(b) {
   book.value = b
   bookPopup.value = false
   pi.value = null
+  form.title = b.title || ''
+  form.author = b.author || ''
+  form.publisher = b.publisher || ''
+  form.originalPrice = b.price == null ? '' : String(b.price)
   // 二手教材常见按定价四折起步，用户仍可修改
   if (!form.price && b.price) form.price = (Number(b.price) * 0.4).toFixed(2)
   loadPriceIndex(b.id)
@@ -618,6 +649,10 @@ async function loadForEdit() {
       edition: d.textbook?.edition,
       price: d.textbook?.price ?? one.originalPrice
     }
+    form.title = one.title || book.value.title || ''
+    form.author = d.textbook?.author || ''
+    form.publisher = d.textbook?.publisher || ''
+    form.originalPrice = one.originalPrice == null ? '' : String(one.originalPrice)
     course.value = d.course ? { id: d.course.id, name: d.course.name } : null
     form.price = one.price == null ? '' : String(one.price)
     form.condition = one.conditionLevel || one.condition || ''
@@ -647,9 +682,8 @@ function removeOriginalVideo() {
 
 async function submit() {
   if (submitting.value) return
-  if (!book.value) return showToast('请先选择教材')
   if (importing.value) return showToast('正在把这个 ISBN 加入教材库，请稍候再发布')
-  if (!book.value.id) return showToast('请从教材库中选择教材，或重新识别 ISBN')
+  if (!form.title.trim()) return showToast('请填写书名')
   const price = Number(form.price)
   if (!(price > 0)) return showToast('请填写大于 0 的售价')
   if (!form.condition) return showToast('请选择教材品相')
@@ -665,19 +699,41 @@ async function submit() {
 
   submitting.value = true
   try {
-    if (editing.value) {
-      await listingApi.update(editingId.value, {
-        textbookId: book.value.id,
-        courseId: course.value?.id || null,
-        price,
-        condition: form.condition,
-        description: form.description.trim(),
-        dorm: form.dorm.trim(),
-        images: urls,
-        videoUrl: videoUrl.value || originalVideo.value,
-        isSet: Boolean(form.isSet),
-        volumeCount: form.isSet ? Number(form.volumeCount) : 1
+    let textbookId = book.value?.id
+    if (!textbookId) {
+      // 第三方图书库没收录 / 用户没关联教材库：先按手填的书背信息落成教材条目（按 ISBN 幂等），
+      // 拿到 textbookId 才能进商品表；没填 ISBN 时后端会用 M 开头的占位号。
+      const clean = isbn.value.replace(/[^0-9Xx]/g, '')
+      const created = await catalogApi.manualBook({
+        isbn: clean.length === 10 || clean.length === 13 ? clean : '',
+        title: form.title.trim(),
+        author: form.author.trim(),
+        publisher: form.publisher.trim(),
+        price: form.originalPrice === '' ? '' : String(form.originalPrice)
       })
+      textbookId = created?.textbookId
+      if (!textbookId) {
+        showToast('书名保存失败，请稍后重试，或从教材库里选一本')
+        return
+      }
+      book.value = { ...(book.value || {}), id: textbookId, title: form.title.trim() }
+    }
+    const payload = {
+      textbookId,
+      courseId: course.value?.id || null,
+      price,
+      condition: form.condition,
+      description: form.description.trim(),
+      dorm: form.dorm.trim(),
+      images: urls,
+      videoUrl: videoUrl.value || originalVideo.value,
+      isSet: Boolean(form.isSet),
+      volumeCount: form.isSet ? Number(form.volumeCount) : 1,
+      title: form.title.trim(),
+      originalPrice: form.originalPrice === '' ? null : Number(form.originalPrice)
+    }
+    if (editing.value) {
+      await listingApi.update(editingId.value, payload)
       // 带类型的照片行（详情页「7 张实拍」按类型标注），失败不影响图廊，图库已由 update 写好
       try {
         await listingApi.savePhotos(editingId.value, photoList)
@@ -688,18 +744,7 @@ async function submit() {
       router.replace(`/listing/${editingId.value}`)
       return
     }
-    const res = await listingApi.publish({
-      textbookId: book.value.id,
-      courseId: course.value?.id || null,
-      price,
-      condition: form.condition,
-      description: form.description.trim(),
-      dorm: form.dorm.trim(),
-      images: urls,
-      videoUrl: videoUrl.value || originalVideo.value,
-      isSet: Boolean(form.isSet),
-      volumeCount: form.isSet ? Number(form.volumeCount) : 1
-    })
+    const res = await listingApi.publish(payload)
     if (res?.id) {
       try {
         await listingApi.savePhotos(res.id, photoList)
