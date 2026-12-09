@@ -76,8 +76,26 @@ public class BizOrders implements Serializable {
     /** 线下交易签到照片（卖家上传） */
     private String signPhotoUrl;
 
-    /** 签到时间 */
+    /** 卖家签到时间 */
     private LocalDateTime signAt;
+
+    /** 买家签到照片 */
+    private String buyerSignPhoto;
+
+    /** 买家签到时间 */
+    private LocalDateTime buyerSignAt;
+
+    /** 买家签到位置与约定地点的距离（米） */
+    private Integer signDistanceM;
+
+    /** 买家确认交易完成时间 */
+    private LocalDateTime buyerDoneAt;
+
+    /** 卖家确认交易完成时间 */
+    private LocalDateTime sellerDoneAt;
+
+    /** 核销后无人确认时的自动完成时间（默认 24 小时） */
+    private LocalDateTime autoCompleteAt;
 
     /** 商户订单所属商户 ID，0 为个人 */
     private Long merchantId;

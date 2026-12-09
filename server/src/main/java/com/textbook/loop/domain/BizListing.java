@@ -68,7 +68,13 @@ public class BizListing implements Serializable {
     /** 册数：单册固定 1，套装 2-50 */
     private Integer volumeCount;
 
-    /** 所在宿舍楼 */
+    /** 取书地点（上架时必填，下单默认见面地点） */
+    private String pickupPlace;
+
+    /** 取书时间（上架时必填，下单默认见面时间） */
+    private LocalDateTime pickupTime;
+
+    /** 所在宿舍楼（历史字段，v1.8 起不再写入） */
     private String dorm;
 
     /** ON_SALE/LOCKED/SOLD/OFFLINE/REJECTED */

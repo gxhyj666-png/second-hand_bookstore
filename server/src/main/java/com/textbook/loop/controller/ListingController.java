@@ -34,12 +34,14 @@ public class ListingController {
 
     public record PublishReq(Long textbookId, Long courseId, BigDecimal price, String condition,
                              String description, String dorm, List<String> images, String videoUrl,
-                             Boolean isSet, Integer volumeCount, String title, BigDecimal originalPrice) {
+                             Boolean isSet, Integer volumeCount, String title, BigDecimal originalPrice,
+                             String pickupPlace, java.time.LocalDateTime pickupTime) {
     }
 
     public record UpdateReq(Long textbookId, Long courseId, BigDecimal price, String condition,
                             String description, String dorm, List<String> images, String videoUrl,
-                            Boolean isSet, Integer volumeCount, String title, BigDecimal originalPrice) {
+                            Boolean isSet, Integer volumeCount, String title, BigDecimal originalPrice,
+                            String pickupPlace, java.time.LocalDateTime pickupTime) {
     }
 
     public record TrackReq(String event, String refType, Long refId, String page, String sessionId) {
@@ -49,7 +51,8 @@ public class ListingController {
     public ApiResponse<BizListing> publish(@RequestBody PublishReq req) {
         return ApiResponse.ok(listingService.publish(UserContext.requireUserId(), req.textbookId(), req.courseId(),
                 req.price(), req.condition(), req.description(), req.dorm(), req.images(), req.videoUrl(),
-                Boolean.TRUE.equals(req.isSet()), req.volumeCount(), req.title(), req.originalPrice()));
+                Boolean.TRUE.equals(req.isSet()), req.volumeCount(), req.title(), req.originalPrice(),
+                req.pickupPlace(), req.pickupTime()));
     }
 
     @GetMapping("/listings")
@@ -63,9 +66,10 @@ public class ListingController {
                                                       @RequestParam(required = false) Long sellerId,
                                                       @RequestParam(required = false) BigDecimal minPrice,
                                                       @RequestParam(required = false) BigDecimal maxPrice,
-                                                      @RequestParam(required = false) Long schoolId) {
+                                                      @RequestParam(required = false) Long schoolId,
+                                                      @RequestParam(required = false) String scope) {
         return ApiResponse.ok(listingService.search(UserContext.currentUserIdOrNull(), textbookId, courseId,
-                keyword, condition, sort, sellerId, minPrice, maxPrice, schoolId, page, size));
+                keyword, condition, sort, sellerId, minPrice, maxPrice, schoolId, scope, page, size));
     }
 
     @GetMapping("/listings/mine")
@@ -85,7 +89,8 @@ public class ListingController {
     public ApiResponse<BizListing> update(@PathVariable Long id, @RequestBody UpdateReq req) {
         return ApiResponse.ok(listingService.update(UserContext.requireUserId(), id, req.textbookId(),
                 req.courseId(), req.price(), req.condition(), req.description(), req.dorm(),
-                req.images(), req.videoUrl(), req.isSet(), req.volumeCount(), req.title(), req.originalPrice()));
+                req.images(), req.videoUrl(), req.isSet(), req.volumeCount(), req.title(), req.originalPrice(),
+                req.pickupPlace(), req.pickupTime()));
     }
 
     @PostMapping("/listings/{id}/offline")

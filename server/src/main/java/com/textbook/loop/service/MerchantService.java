@@ -185,6 +185,13 @@ public class MerchantService {
             l.setVolumeCount(ListingService.normalizeVolume(asSet, d.volumeCount()));
             l.setVideoUrl(d.videoUrl() == null ? "" : d.videoUrl().trim());
             l.setDorm(d.dorm() == null ? "商户仓库" : d.dorm());
+            // 取书地点/时间：商户批量上架默认按仓库与次日，前端传了就以传的为准
+            l.setPickupPlace(d.pickupPlace() == null || d.pickupPlace().isBlank()
+                    ? (d.dorm() == null || d.dorm().isBlank() ? "商户仓库" : d.dorm().trim())
+                    : ListingService.requirePickupPlace(d.pickupPlace()));
+            l.setPickupTime(d.pickupTime() == null
+                    ? java.time.LocalDateTime.now().plusDays(1).withNano(0)
+                    : ListingService.requirePickupTime(d.pickupTime()));
             l.setStatus("ON_SALE");
             l.setViewCount(0);
             l.setFavoriteCount(0);
@@ -233,6 +240,12 @@ public class MerchantService {
         l.setDescription(d.description() == null ? "" : d.description());
         if (d.dorm() != null && !d.dorm().isBlank()) {
             l.setDorm(d.dorm().trim());
+        }
+        if (d.pickupPlace() != null && !d.pickupPlace().isBlank()) {
+            l.setPickupPlace(ListingService.requirePickupPlace(d.pickupPlace()));
+        }
+        if (d.pickupTime() != null) {
+            l.setPickupTime(ListingService.requirePickupTime(d.pickupTime()));
         }
         l.setVideoUrl(d.videoUrl() == null ? "" : d.videoUrl().trim());
         if (d.isSet() != null) {
@@ -703,6 +716,7 @@ public class MerchantService {
     public record Draft(String title, Long textbookId, Long courseId, BigDecimal price, BigDecimal originalPrice,
                         String conditionLevel, String description, String coverUrl, Integer imageCount,
                         String dorm, List<String> images, String videoUrl,
-                        Boolean isSet, Integer volumeCount) {
+                        Boolean isSet, Integer volumeCount,
+                        String pickupPlace, java.time.LocalDateTime pickupTime) {
     }
 }

@@ -36,13 +36,15 @@ public class ListingService {
     private final SysTextbookMapper textbookMapper;
     private final SysCourseMapper courseMapper;
     private final SysUserMapper userMapper;
+    private final SysSchoolMapper schoolMapper;
 
     private final AiContentService contentService;
 
     public ListingService(BizListingMapper listingMapper, BizListingImageMapper imageMapper,
                           BizFavoriteMapper favoriteMapper, BizTrackEventMapper trackMapper,
                           SysTextbookMapper textbookMapper, SysCourseMapper courseMapper,
-                          SysUserMapper userMapper, AiContentService contentService) {
+                          SysUserMapper userMapper, SysSchoolMapper schoolMapper,
+                          AiContentService contentService) {
         this.listingMapper = listingMapper;
         this.imageMapper = imageMapper;
         this.favoriteMapper = favoriteMapper;
@@ -50,17 +52,20 @@ public class ListingService {
         this.textbookMapper = textbookMapper;
         this.courseMapper = courseMapper;
         this.userMapper = userMapper;
+        this.schoolMapper = schoolMapper;
         this.contentService = contentService;
     }
 
     public BizListing publish(Long sellerId, Long textbookId, Long courseId, BigDecimal price, String condition,
                               String description, String dorm, List<String> images) {
-        return publish(sellerId, textbookId, courseId, price, condition, description, dorm, images, "", false, 1);
+        return publish(sellerId, textbookId, courseId, price, condition, description, dorm, images, "", false, 1,
+                null, null, LEGACY_PICKUP_PLACE, legacyPickupTime());
     }
 
     public BizListing publish(Long sellerId, Long textbookId, Long courseId, BigDecimal price, String condition,
                               String description, String dorm, List<String> images, String videoUrl) {
-        return publish(sellerId, textbookId, courseId, price, condition, description, dorm, images, videoUrl, false, 1);
+        return publish(sellerId, textbookId, courseId, price, condition, description, dorm, images, videoUrl, false, 1,
+                null, null, LEGACY_PICKUP_PLACE, legacyPickupTime());
     }
 
     @Transactional
@@ -68,17 +73,29 @@ public class ListingService {
                               String description, String dorm, List<String> images, String videoUrl,
                               boolean isSet, Integer volumeCount) {
         return publish(sellerId, textbookId, courseId, price, condition, description, dorm, images, videoUrl,
-                isSet, volumeCount, null, null);
+                isSet, volumeCount, null, null, LEGACY_PICKUP_PLACE, legacyPickupTime());
+    }
+
+    /** 兼容旧调用方（内部批量上架、单元测试）的签名：取书地点时间给默认值。对外接口走 14 参重载强校验。 */
+    @Transactional
+    public BizListing publish(Long sellerId, Long textbookId, Long courseId, BigDecimal price, String condition,
+                              String description, String dorm, List<String> images, String videoUrl,
+                              boolean isSet, Integer volumeCount, String titleOverride, BigDecimal originalPriceOverride) {
+        return publish(sellerId, textbookId, courseId, price, condition, description, dorm, images, videoUrl,
+                isSet, volumeCount, titleOverride, originalPriceOverride, LEGACY_PICKUP_PLACE, legacyPickupTime());
     }
 
     /**
      * @param titleOverride         用户手填/修正后的书名（识别结果与手上的书不符时），空则用教材库的书名
      * @param originalPriceOverride 用户手填的教材原价，空则用教材库定价
+     * @param pickupPlace           取书地点（需求要求上架时必填）
+     * @param pickupTime            取书时间（需求要求上架时必填）
      */
     @Transactional
     public BizListing publish(Long sellerId, Long textbookId, Long courseId, BigDecimal price, String condition,
                               String description, String dorm, List<String> images, String videoUrl,
-                              boolean isSet, Integer volumeCount, String titleOverride, BigDecimal originalPriceOverride) {
+                              boolean isSet, Integer volumeCount, String titleOverride, BigDecimal originalPriceOverride,
+                              String pickupPlace, LocalDateTime pickupTime) {
         SysTextbook book = textbookMapper.selectById(textbookId);
         if (book == null) {
             throw BizException.notFound("教材不存在，请先选择教材");
@@ -112,6 +129,9 @@ public class ListingService {
         l.setIsSet(isSet ? 1 : 0);
         l.setVolumeCount(normalizeVolume(isSet, volumeCount));
         l.setDorm(dorm);
+        // 取书地点与时间是需求里的硬性字段：上架时就要写清去哪儿取、什么时候取
+        l.setPickupPlace(requirePickupPlace(pickupPlace));
+        l.setPickupTime(requirePickupTime(pickupTime));
         // 默认未上架：卖家先在自己的「我的发布」里核对价格与照片，再手动上架才对外可见
         l.setStatus(STATUS_OFFLINE);
         l.setViewCount(0);
@@ -146,6 +166,15 @@ public class ListingService {
                 minPrice, maxPrice, null, page, size);
     }
 
+    /** 兼容旧调用方的签名：不带检索范围（等价于本校）。 */
+    public PageResult<BizListing> search(Long currentUserId, Long textbookId, Long courseId, String keyword,
+                                         String condition, String sort, Long sellerId,
+                                         BigDecimal minPrice, BigDecimal maxPrice, Long schoolId,
+                                         long page, long size) {
+        return search(currentUserId, textbookId, courseId, keyword, condition, sort, sellerId,
+                minPrice, maxPrice, schoolId, null, page, size);
+    }
+
     /**
      * 带价格区间与校区过滤的检索。校园二手教材成交价集中在 5–50 元，买家常按「10 元以下 / 20–30 元」粗筛；
      * 必须在 SQL 里 ge/le 过滤，不能捞回整页再在内存里筛（否则分页和 total 都会算错）。
@@ -154,10 +183,12 @@ public class ListingService {
     public PageResult<BizListing> search(Long currentUserId, Long textbookId, Long courseId, String keyword,
                                          String condition, String sort, Long sellerId,
                                          BigDecimal minPrice, BigDecimal maxPrice, Long schoolId,
-                                         long page, long size) {
+                                         String scope, long page, long size) {
+        List<Long> scopeSchoolIds = resolveScopeSchoolIds(schoolId, scope);
         LambdaQueryWrapper<BizListing> q = new LambdaQueryWrapper<BizListing>()
                 .eq(BizListing::getStatus, "ON_SALE")
-                .eq(schoolId != null && schoolId > 0, BizListing::getSchoolId, schoolId)
+                .eq(scopeSchoolIds == null && schoolId != null && schoolId > 0, BizListing::getSchoolId, schoolId)
+                .in(scopeSchoolIds != null && !scopeSchoolIds.isEmpty(), BizListing::getSchoolId, scopeSchoolIds)
                 .eq(textbookId != null, BizListing::getTextbookId, textbookId)
                 .eq(courseId != null, BizListing::getCourseId, courseId)
                 .eq(condition != null && !condition.isBlank(), BizListing::getConditionLevel, condition)
@@ -224,7 +255,8 @@ public class ListingService {
     /** 只改价格/描述等文字字段（「我的发布」里的快捷改价走这里）。 */
     @Transactional
     public BizListing update(Long userId, Long id, BigDecimal price, String description, String dorm, String videoUrl) {
-        return update(userId, id, null, null, price, null, description, dorm, null, videoUrl, null, null);
+        return update(userId, id, null, null, price, null, description, dorm, null, videoUrl, null, null,
+                null, null, null, null);
     }
 
     /** 发布页整表单保存的旧签名（未涉及套装字段时使用，套装状态保持原值）。 */
@@ -233,7 +265,7 @@ public class ListingService {
                              String condition, String description, String dorm,
                              List<String> images, String videoUrl) {
         return update(userId, id, textbookId, courseId, price, condition, description, dorm,
-                images, videoUrl, null, null);
+                images, videoUrl, null, null, null, null, LEGACY_PICKUP_PLACE, legacyPickupTime());
     }
 
     /**
@@ -245,7 +277,17 @@ public class ListingService {
                              String condition, String description, String dorm,
                              List<String> images, String videoUrl, Boolean isSet, Integer volumeCount) {
         return update(userId, id, textbookId, courseId, price, condition, description, dorm,
-                images, videoUrl, isSet, volumeCount, null, null);
+                images, videoUrl, isSet, volumeCount, null, null, LEGACY_PICKUP_PLACE, legacyPickupTime());
+    }
+
+    /** 兼容旧调用方（未带取书地点时间）的签名。 */
+    @Transactional
+    public BizListing update(Long userId, Long id, Long textbookId, Long courseId, BigDecimal price,
+                             String condition, String description, String dorm,
+                             List<String> images, String videoUrl, Boolean isSet, Integer volumeCount,
+                             String titleOverride, BigDecimal originalPriceOverride) {
+        return update(userId, id, textbookId, courseId, price, condition, description, dorm,
+                images, videoUrl, isSet, volumeCount, titleOverride, originalPriceOverride, null, null);
     }
 
     /**
@@ -254,12 +296,15 @@ public class ListingService {
      *
      * @param titleOverride         用户手填/修正后的书名，空则沿用教材库的书名
      * @param originalPriceOverride 用户手填的教材原价，空则沿用教材库定价
+     * @param pickupPlace           取书地点（整表单保存时必填）
+     * @param pickupTime            取书时间（整表单保存时必填）
      */
     @Transactional
     public BizListing update(Long userId, Long id, Long textbookId, Long courseId, BigDecimal price,
                              String condition, String description, String dorm,
                              List<String> images, String videoUrl, Boolean isSet, Integer volumeCount,
-                             String titleOverride, BigDecimal originalPriceOverride) {
+                             String titleOverride, BigDecimal originalPriceOverride,
+                             String pickupPlace, LocalDateTime pickupTime) {
         BizListing l = owned(userId, id);
         if (!STATUS_ON_SALE.equals(l.getStatus()) && !STATUS_OFFLINE.equals(l.getStatus())) {
             throw BizException.conflict("交易中或已售出的商品不可编辑");
@@ -307,6 +352,18 @@ public class ListingService {
         if (videoUrl != null) {
             l.setVideoUrl(videoUrl.trim());
         }
+        // 整表单保存（images != null）时取书地点与时间同样必填，避免编辑把硬性字段清掉
+        if (full) {
+            l.setPickupPlace(requirePickupPlace(pickupPlace));
+            l.setPickupTime(requirePickupTime(pickupTime));
+        } else {
+            if (pickupPlace != null) {
+                l.setPickupPlace(requirePickupPlace(pickupPlace));
+            }
+            if (pickupTime != null) {
+                l.setPickupTime(requirePickupTime(pickupTime));
+            }
+        }
         if (isSet != null) {
             l.setIsSet(isSet ? 1 : 0);
             l.setVolumeCount(normalizeVolume(isSet, volumeCount));
@@ -320,6 +377,69 @@ public class ListingService {
         }
         listingMapper.updateById(l);
         return l;
+    }
+
+    /** 旧调用方（批量上架/单元测试）用的默认取书地点；对外接口必须由用户填写。 */
+    public static final String LEGACY_PICKUP_PLACE = "校内约定见面";
+
+    static LocalDateTime legacyPickupTime() {
+        return LocalDateTime.now().plusDays(1).withNano(0);
+    }
+
+    public static String requirePickupPlace(String place) {
+        if (place == null || place.isBlank()) {
+            throw BizException.badRequest("请填写取书地点（如 图书馆一楼大厅）");
+        }
+        String p = place.trim();
+        if (p.length() > 128) {
+            throw BizException.badRequest("取书地点过长（最多 128 个字）");
+        }
+        return p;
+    }
+
+    public static LocalDateTime requirePickupTime(LocalDateTime time) {
+        if (time == null) {
+            throw BizException.badRequest("请选择取书时间");
+        }
+        if (time.isBefore(LocalDateTime.now().minusMinutes(5))) {
+            throw BizException.badRequest("取书时间不能早于当前时间");
+        }
+        return time.withNano(0);
+    }
+
+    /**
+     * 检索范围：本校 / 全市 / 全省 / 全国。需求要求默认只看本校，允许主动放开。
+     * 返回 null 表示不按学校过滤（全国）；返回空列表表示当前学校查不到同城/同省学校（退回本校）。
+     */
+    private List<Long> resolveScopeSchoolIds(Long schoolId, String scope) {
+        if (schoolId == null || schoolId <= 0 || scope == null || scope.isBlank()) {
+            return null;
+        }
+        String s = scope.trim().toLowerCase();
+        if ("nation".equals(s) || "all".equals(s) || "全国".equals(s)) {
+            return null;
+        }
+        SysSchool self = schoolMapper.selectById(schoolId);
+        if (self == null) {
+            return null;
+        }
+        if ("school".equals(s) || "本校".equals(s)) {
+            return List.of(schoolId);
+        }
+        boolean city = "city".equals(s) || "全市".equals(s);
+        boolean province = "province".equals(s) || "全省".equals(s);
+        if (!city && !province) {
+            return List.of(schoolId);
+        }
+        LambdaQueryWrapper<SysSchool> q = new LambdaQueryWrapper<SysSchool>()
+                .eq(SysSchool::getStatus, "ENABLED");
+        if (city) {
+            q.eq(SysSchool::getCity, self.getCity());
+        } else {
+            q.eq(SysSchool::getProvince, self.getProvince());
+        }
+        List<Long> ids = schoolMapper.selectList(q).stream().map(SysSchool::getId).toList();
+        return ids.isEmpty() ? List.of(schoolId) : ids;
     }
 
     /** 商品标题：用户手填优先，否则「教材名 + 版次」。 */

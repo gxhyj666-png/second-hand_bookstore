@@ -529,6 +529,28 @@ if [ "$WANT_EXPIRE_IDX" = "0" ]; then
     || fail E_SCHEMA "biz_want_demand 增加 idx_expire 失败"
 fi
 
+# v1.8 交易闭环：商品补取书地点时间，订单补买家签到与双方确认（幂等，MySQL 8 无 ADD COLUMN IF NOT EXISTS）
+PICKUP_COL=$(docker exec tl-mysql mysql -uroot -proot textbook_loop -N -e "select count(*) from information_schema.COLUMNS where TABLE_SCHEMA='textbook_loop' and TABLE_NAME='biz_listing' and COLUMN_NAME='pickup_place'" 2>/dev/null)
+if [ "$PICKUP_COL" = "0" ]; then
+  docker exec tl-mysql mysql --default-character-set=utf8mb4 -uroot -proot textbook_loop -e "
+    ALTER TABLE biz_listing
+      ADD COLUMN pickup_place VARCHAR(128) NOT NULL DEFAULT '' COMMENT '取书地点（v1.8 发布/编辑必填）' AFTER dorm,
+      ADD COLUMN pickup_time DATETIME NULL COMMENT '取书时间（v1.8 发布/编辑必填）' AFTER pickup_place" 2>/dev/null \
+    || fail E_SCHEMA "biz_listing 增加 v1.8 列失败"
+fi
+SIGN_COL=$(docker exec tl-mysql mysql -uroot -proot textbook_loop -N -e "select count(*) from information_schema.COLUMNS where TABLE_SCHEMA='textbook_loop' and TABLE_NAME='biz_orders' and COLUMN_NAME='buyer_sign_photo'" 2>/dev/null)
+if [ "$SIGN_COL" = "0" ]; then
+  docker exec tl-mysql mysql --default-character-set=utf8mb4 -uroot -proot textbook_loop -e "
+    ALTER TABLE biz_orders
+      ADD COLUMN buyer_sign_photo VARCHAR(255) NOT NULL DEFAULT '' COMMENT '买家到场签到照' AFTER sign_at,
+      ADD COLUMN buyer_sign_at DATETIME NULL COMMENT '买家签到时间' AFTER buyer_sign_photo,
+      ADD COLUMN sign_distance_m INT NULL COMMENT '买家签到点与约定地点距离（米）' AFTER buyer_sign_at,
+      ADD COLUMN buyer_done_at DATETIME NULL COMMENT '买家确认完成时间' AFTER sign_distance_m,
+      ADD COLUMN seller_done_at DATETIME NULL COMMENT '卖家确认完成时间' AFTER buyer_done_at,
+      ADD COLUMN auto_complete_at DATETIME NULL COMMENT '核销后 24 小时自动完成时间' AFTER seller_done_at" 2>/dev/null \
+    || fail E_SCHEMA "biz_orders 增加 v1.8 列失败"
+fi
+
 echo "[5/8] 构建并启动容器（含前端，约 5-10 分钟）"
 # 上传的图片/视频挂在宿主机 /opt/uploads，容器重建不会丢
 mkdir -p /opt/uploads || fail E_BUILD "创建 /opt/uploads 失败"

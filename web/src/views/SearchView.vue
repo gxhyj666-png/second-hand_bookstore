@@ -41,6 +41,20 @@
         <button v-if="hasFilter" class="chip reset" type="button" @click="clearFilters">重置</button>
       </div>
 
+      <div class="container scope-row">
+        <span class="scope-label">范围</span>
+        <button
+          v-for="item in SCOPES"
+          :key="item.value"
+          class="scope"
+          :class="{ active: scope === item.value }"
+          type="button"
+          @click="pickScope(item.value)"
+        >
+          {{ item.label }}
+        </button>
+      </div>
+
       <div class="container sort-row">
         <button
           v-for="s in SORTS"
@@ -159,6 +173,12 @@ const route = useRoute()
 const router = useRouter()
 
 const PAGE_SIZE = 12
+const SCOPES = [
+  { value: 'school', label: '校内' },
+  { value: 'city', label: '同城' },
+  { value: 'province', label: '同省' },
+  { value: 'nation', label: '全国' }
+]
 const SORTS = [
   { value: 'relevance', label: '综合' },
   { value: 'newest', label: '最新' },
@@ -173,6 +193,8 @@ const textbookId = ref(null)
 const condition = ref('')
 const sort = ref('relevance')
 const mineMode = ref(false)
+// 默认只看本校；同城/同省/全国由后端按学校所在城市/省份展开（schoolId 由请求层自动带上）
+const scope = ref('school')
 
 // 价格区间：字符串保存（输入框绑定），提交前转数字；空串代表不限
 const minPrice = ref('')
@@ -320,6 +342,12 @@ function resetPrice() {
   reset()
 }
 
+function pickScope(value) {
+  if (scope.value === value) return
+  scope.value = value
+  reset()
+}
+
 function pickSort(value) {
   if (sort.value === value) return
   sort.value = value
@@ -361,7 +389,7 @@ async function loadPage() {
     if (mineMode.value) {
       res = await listingApi.mine({ page: currentPage, size: PAGE_SIZE })
     } else {
-      const params = { page: currentPage, size: PAGE_SIZE, sort: sort.value }
+      const params = { page: currentPage, size: PAGE_SIZE, sort: sort.value, scope: scope.value }
       if (keyword.value.trim()) params.keyword = keyword.value.trim()
       if (courseId.value) params.courseId = courseId.value
       if (textbookId.value) params.textbookId = textbookId.value
@@ -505,6 +533,34 @@ onMounted(() => {
 .chip.reset {
   color: var(--muted);
   border-style: dashed;
+}
+.scope-row {
+  display: flex;
+  align-items: center;
+  gap: 6px;
+  padding: 8px 12px 0;
+  overflow-x: auto;
+}
+.scope-label {
+  flex: none;
+  font-size: 12px;
+  color: var(--muted);
+}
+.scope {
+  flex: none;
+  border: 1px solid var(--line);
+  background: #fff;
+  color: var(--ink-2);
+  font-size: 12px;
+  padding: 4px 10px;
+  border-radius: 999px;
+  cursor: pointer;
+}
+.scope.active {
+  border-color: var(--brand);
+  color: var(--brand);
+  background: var(--brand-weak);
+  font-weight: 600;
 }
 .sort-row {
   display: flex;

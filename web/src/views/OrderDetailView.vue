@@ -64,6 +64,37 @@
           </p>
         </section>
 
+        <!-- 买家签到 -->
+        <section v-if="isBuyer && ['WAIT_VERIFY', 'WAIT_CONFIRM'].includes(order.status)" id="sign-card" class="card">
+          <div class="between">
+            <h2 class="card-title">到场签到</h2>
+            <span class="tag" :class="order.buyerSignAt ? 'ok' : 'info'">
+              {{ order.buyerSignAt ? '已签到' : '待签到' }}
+            </span>
+          </div>
+          <p class="muted tip-line">
+            当面拿到书后上传一张现场照再签到。签到会记录你与约定地点的距离，超过 2 公里无法签到。
+          </p>
+          <div class="sign-wrap">
+            <DemoUploader v-model="signForm.photoUrl" label="现场照片" file-key="buyer-sign" />
+          </div>
+          <van-button
+            block
+            round
+            type="primary"
+            class="submit-btn"
+            :loading="signing"
+            loading-text="签到中"
+            @click="submitBuyerSign"
+          >
+            {{ order.buyerSignAt ? '重新签到' : '签到' }}
+          </van-button>
+          <p v-if="order.buyerSignAt" class="muted tip-line">
+            已于 {{ fmtTime(order.buyerSignAt) }} 签到<span v-if="order.signDistanceM != null">，距约定地点约 {{ order.signDistanceM }} 米</span>。
+          </p>
+          <p v-if="order.pickupPlace" class="muted tip-line">约定地点：{{ order.pickupPlace }}</p>
+        </section>
+
         <!-- 卖家核销 -->
         <section v-if="isSeller && order.status === 'WAIT_VERIFY'" id="verify-card" class="card">
           <div class="between">
@@ -104,6 +135,32 @@
             重新生成核销码
           </van-button>
           <p class="muted tip-line">买家核销码失效或未出示时，由你重新生成，旧码立即作废。</p>
+        </section>
+
+        <!-- 确认完成 -->
+        <section v-if="order.status === 'WAIT_CONFIRM'" class="card">
+          <div class="between">
+            <h2 class="card-title">确认完成</h2>
+            <span class="tag warn">待双方确认</span>
+          </div>
+          <p class="muted tip-line">
+            卖家已核销。买卖双方都点「确认完成」后订单完成并结算；{{ autoTip }}
+          </p>
+          <p class="muted confirm-state">
+            买家：{{ order.buyerDoneAt ? '已确认' : '未确认' }} · 卖家：{{ order.sellerDoneAt ? '已确认' : '未确认' }}
+          </p>
+          <van-button
+            v-if="!myDone"
+            block
+            round
+            type="primary"
+            class="submit-btn"
+            :loading="finishingOrder"
+            @click="confirmComplete"
+          >
+            确认完成
+          </van-button>
+          <p v-else class="muted tip-line">你已确认，等待对方确认。</p>
         </section>
 
         <!-- 退款卡片 -->
@@ -293,9 +350,24 @@
           </template>
           <template v-else-if="isBuyer && order.status === 'WAIT_VERIFY'">
             <van-button round plain :loading="cancelling" @click="cancel">取消订单</van-button>
+            <van-button v-if="!order.buyerSignAt" round plain type="primary" @click="scrollToSign">
+              去签到
+            </van-button>
             <van-button round type="primary" :loading="codeLoading" @click="loadCode">
               刷新核销码
             </van-button>
+          </template>
+          <template v-else-if="order.status === 'WAIT_CONFIRM'">
+            <van-button
+              v-if="!myDone"
+              round
+              type="primary"
+              :loading="finishingOrder"
+              @click="confirmComplete"
+            >
+              确认完成
+            </van-button>
+            <span v-else class="muted wait-tip">已确认，等对方确认</span>
           </template>
           <template v-else-if="isBuyer && order.status === 'COMPLETED'">
             <van-button v-if="canApplyRefund" round plain type="danger" @click="refundPopup = true">
@@ -442,6 +514,8 @@ const confirmingMeet = ref(false)
 const changingMeet = ref(false)
 const cancelling = ref(false)
 const verifying = ref(false)
+const signing = ref(false)
+const finishingOrder = ref(false)
 const regenerating = ref(false)
 const refunding = ref(false)
 const agreeing = ref(false)
@@ -453,6 +527,7 @@ const creatingMeet = ref(false)
 const confirmingId = ref(null)
 
 const verifyForm = reactive({ code: '', signPhotoUrl: '' })
+const signForm = reactive({ photoUrl: '' })
 const refundForm = reactive({ reason: '', photoUrl: '', type: 'RETURN' })
 const meetForm = reactive({ type: 'TRADE', place: '', datetime: '' })
 const meetChangeForm = reactive({ place: '', datetime: '' })
@@ -476,6 +551,12 @@ const isSeller = computed(
 const cover = computed(() => usableCover(listing.value?.coverUrl))
 const condition = computed(() => listing.value?.conditionLevel || listing.value?.condition || '')
 const showCode = computed(() => isBuyer.value && ['WAIT_VERIFY', 'FROZEN'].includes(order.value?.status))
+const myDone = computed(() => Boolean(isBuyer.value ? order.value?.buyerDoneAt : order.value?.sellerDoneAt))
+const autoTip = computed(() => {
+  const ts = order.value?.autoCompleteAt
+  if (!ts) return '24 小时内双方未全部确认，系统将自动完成订单。'
+  return `若 ${fmtTime(ts)} 前仍未全部确认，系统将自动完成订单。`
+})
 const readonly = computed(() => ['REFUNDED', 'CLOSED', 'SETTLED'].includes(order.value?.status))
 
 const needsRefundId = computed(
@@ -1057,12 +1138,61 @@ async function submitVerify() {
       code: verifyForm.code.trim(),
       signPhotoUrl: verifyForm.signPhotoUrl
     })
-    showToast('核销成功，交易已完成')
+    showToast('核销成功，等买卖双方确认后订单完成')
     await load()
   } catch {
     // 请求层已经提示
   } finally {
     verifying.value = false
+  }
+}
+
+function scrollToSign() {
+  const el = document.querySelector('#sign-card')
+  if (el) el.scrollIntoView({ behavior: 'smooth', block: 'start' })
+}
+
+/** 浏览器定位；拿不到坐标就让用户重试，宁可签到失败也不放过位置校验。 */
+function locate() {
+  return new Promise((resolve, reject) => {
+    if (!navigator.geolocation) return reject(new Error('当前浏览器不支持定位，请用手机浏览器打开'))
+    navigator.geolocation.getCurrentPosition(
+      (pos) => resolve({ lat: pos.coords.latitude, lng: pos.coords.longitude }),
+      () => reject(new Error('定位失败，请允许定位权限后重试')),
+      { enableHighAccuracy: true, timeout: 10000, maximumAge: 60000 }
+    )
+  })
+}
+
+async function submitBuyerSign() {
+  if (signing.value) return
+  if (!signForm.photoUrl) return showToast('请先上传一张现场照片')
+  signing.value = true
+  try {
+    const { lat, lng } = await locate()
+    await orderApi.buyerSign(orderNo, { photoUrl: signForm.photoUrl, lat, lng })
+    showToast('签到成功')
+    signForm.photoUrl = ''
+    await load()
+  } catch (e) {
+    if (e?.message) showToast(e.message)
+    // 请求层已经提示业务错误
+  } finally {
+    signing.value = false
+  }
+}
+
+async function confirmComplete() {
+  if (finishingOrder.value) return
+  finishingOrder.value = true
+  try {
+    await orderApi.confirmComplete(orderNo)
+    showToast('已确认完成')
+    await load()
+  } catch {
+    // 请求层已经提示
+  } finally {
+    finishingOrder.value = false
   }
 }
 

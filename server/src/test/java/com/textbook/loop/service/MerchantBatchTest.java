@@ -47,12 +47,12 @@ class MerchantBatchTest {
 
     private MerchantService.Draft draft(String title, List<String> images, String videoUrl) {
         return new MerchantService.Draft(title, null, null, new BigDecimal("19.90"), new BigDecimal("45.00"),
-                "GOOD", "批量上架测试用书", null, null, "商户仓库", images, videoUrl, null, null);
+                "GOOD", "批量上架测试用书", null, null, "商户仓库", images, videoUrl, null, null, null, null);
     }
 
     private MerchantService.Draft setDraft(String title, List<String> images, boolean isSet, int volumeCount) {
         return new MerchantService.Draft(title, null, null, new BigDecimal("46.00"), new BigDecimal("99.60"),
-                "LIKE_NEW", "上下册整套出售，不单卖", null, null, "", images, "", isSet, volumeCount);
+                "LIKE_NEW", "上下册整套出售，不单卖", null, null, "", images, "", isSet, volumeCount, null, null);
     }
 
     private List<BizListingImage> imagesOf(Long listingId) {
@@ -99,7 +99,7 @@ class MerchantBatchTest {
     @DisplayName("批量上架：只传 coverUrl 的老写法兼容成一张图")
     void batchPublishFallsBackToCoverUrl() {
         MerchantService.Draft legacy = new MerchantService.Draft("老格式书", null, null, new BigDecimal("9.90"),
-                null, "LIKE_NEW", "", "demo/books/2/cover.jpg", 1, "", null, null, null, null);
+                null, "LIKE_NEW", "", "demo/books/2/cover.jpg", 1, "", null, null, null, null, null, null);
         Map<String, Object> res = merchantService.batchPublish(MERCHANT_USER, List.of(legacy));
         List<Long> ids = (List<Long>) res.get("listingIds");
         BizListing saved = listingMapper.selectById(ids.get(0));
@@ -148,7 +148,7 @@ class MerchantBatchTest {
         MerchantService.Draft edit = new MerchantService.Draft("改过名的书", null, null,
                 new BigDecimal("12.30"), new BigDecimal("50.00"), "FAIR", "改过描述：有笔记",
                 null, null, "梅园 2 栋", List.of("demo/books/4/cover.jpg", "demo/books/4/p1.jpg", "demo/books/4/p2.jpg"),
-                "/api/v1/files/202612/new-intro.mp4", null, null);
+                "/api/v1/files/202612/new-intro.mp4", null, null, null, null);
         merchantService.updateListing(MERCHANT_USER, id, edit);
 
         BizListing saved = listingMapper.selectById(id);

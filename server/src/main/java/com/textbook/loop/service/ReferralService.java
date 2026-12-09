@@ -140,7 +140,7 @@ public class ReferralService {
     }
 
     /**
-     * 订单核销完成时计提：买家是被邀请人 → 直接邀请人拿一级，邀请人的邀请人拿二级。
+     * 订单完成时计提：买家是被邀请人 → 只有直接邀请人拿一级 1%（v1.8 起取消二级分销）。
      * 同一订单唯一，重复回调靠唯一键兜住。
      */
     @Transactional
@@ -151,20 +151,13 @@ public class ReferralService {
             return;
         }
         Long level1Id = r.getInviterId();
+        // v1.8：需求要求只记直接下线，二级不再计提（level2 留 0 以便历史数据同表对账）
         Long level2Id = 0L;
-        BizReferral upper = referralMapper.selectOne(new LambdaQueryWrapper<BizReferral>()
-                .eq(BizReferral::getInviteeId, level1Id).last("limit 1"));
-        if (upper != null) {
-            level2Id = upper.getInviterId();
-        }
-        if (level2Id.equals(order.getBuyerId()) || level2Id.equals(level1Id)) {
-            level2Id = 0L;
-        }
         BigDecimal amount = order.getAmount() == null ? BigDecimal.ZERO : order.getAmount();
         BigDecimal rate1 = BigDecimal.valueOf(props.getDistributionRate1()).setScale(4, RoundingMode.HALF_UP);
-        BigDecimal rate2 = BigDecimal.valueOf(props.getDistributionRate2()).setScale(4, RoundingMode.HALF_UP);
+        BigDecimal rate2 = BigDecimal.ZERO.setScale(4, RoundingMode.HALF_UP);
         BigDecimal a1 = amount.multiply(rate1).setScale(2, RoundingMode.HALF_UP);
-        BigDecimal a2 = level2Id == 0 ? BigDecimal.ZERO : amount.multiply(rate2).setScale(2, RoundingMode.HALF_UP);
+        BigDecimal a2 = BigDecimal.ZERO.setScale(2, RoundingMode.HALF_UP);
         if (a1.compareTo(BigDecimal.ZERO) <= 0 && a2.compareTo(BigDecimal.ZERO) <= 0) {
             return;
         }

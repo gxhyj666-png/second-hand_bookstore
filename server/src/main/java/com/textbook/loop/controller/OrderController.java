@@ -38,6 +38,9 @@ public class OrderController {
     public record VerifyReq(String code, String signPhotoUrl) {
     }
 
+    public record BuyerSignReq(String photoUrl, java.math.BigDecimal lat, java.math.BigDecimal lng) {
+    }
+
     public record MeetReq(String type, String place, LocalDateTime time) {
     }
 
@@ -175,6 +178,19 @@ public class OrderController {
     }
 
     // ---------------- 约见 ----------------
+
+    /** 买家到场签到：拍照 + 定位（与约定自提点/学校超过 2 公里拒绝）。 */
+    @PostMapping("/{orderNo}/buyer-sign")
+    public ApiResponse<BizOrders> buyerSign(@PathVariable String orderNo, @RequestBody BuyerSignReq req) {
+        return ApiResponse.ok(orderService.buyerSign(UserContext.requireUserId(), orderNo,
+                req.photoUrl(), req.lat(), req.lng()));
+    }
+
+    /** 双方各自确认完成：都点了才完成，或核销后 24 小时自动完成。 */
+    @PostMapping("/{orderNo}/confirm-complete")
+    public ApiResponse<BizOrders> confirmComplete(@PathVariable String orderNo) {
+        return ApiResponse.ok(orderService.confirmComplete(UserContext.requireUserId(), orderNo));
+    }
 
     @PostMapping("/{orderNo}/meets")
     public ApiResponse<BizMeet> proposeMeet(@PathVariable String orderNo, @RequestBody MeetReq req) {

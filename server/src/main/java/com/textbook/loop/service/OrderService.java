@@ -64,6 +64,7 @@ public class OrderService {
     private final PaymentService paymentService;
     private final MembershipService membershipService;
     private final ReferralService referralService;
+    private final SysSchoolMapper schoolMapper;
 
     public OrderService(BizOrdersMapper ordersMapper, BizListingMapper listingMapper,
                         SysIdempotentMapper idempotentMapper, BizPickupPointMapper pointMapper,
@@ -73,7 +74,7 @@ public class OrderService {
                         SysUserMapper userMapper, BizCreditLogMapper creditLogMapper,
                         NoticeService noticeService, IdentityService identityService, AppProps props,
                         PaymentService paymentService, MembershipService membershipService,
-                        ReferralService referralService) {
+                        ReferralService referralService, SysSchoolMapper schoolMapper) {
         this.ordersMapper = ordersMapper;
         this.listingMapper = listingMapper;
         this.idempotentMapper = idempotentMapper;
@@ -93,6 +94,7 @@ public class OrderService {
         this.paymentService = paymentService;
         this.membershipService = membershipService;
         this.referralService = referralService;
+        this.schoolMapper = schoolMapper;
     }
 
     // ------------------------------------------------------------------ 下单/支付
@@ -316,7 +318,13 @@ public class OrderService {
                     isBuyer ? "买家取消订单，平台服务费原路退回" : "卖家取消交易，平台服务费原路退回", closeType);
             noticeService.push(isBuyer ? order.getSellerId() : order.getBuyerId(), "ORDER", "订单已取消",
                     "订单 " + orderNo + " 已取消，平台服务费原路退回。", "ORDER", order.getId());
-            if (isSeller) {
+            // 约定时间前 5 分钟内才取消：不管买家还是卖家，都算「临门一脚」失约，扣 1 分
+            boolean nearMeet = order.getMeetTime() != null
+                    && !now.isBefore(order.getMeetTime().minusMinutes(5))
+                    && !now.isAfter(order.getMeetTime().plusMinutes(30));
+            if (nearMeet) {
+                addCredit(operatorId, -1, "CANCEL_NEAR_MEET", "约定时间前后 5 分钟内取消交易", "ORDER", order.getId());
+            } else if (isSeller) {
                 addCredit(order.getSellerId(), -3, "SELLER_CANCEL", "卖家取消已确认订单", "ORDER", order.getId());
             } else if (meetPassed) {
                 addCredit(order.getBuyerId(), -3, "PAID_CANCEL", "约定时间已到仍取消交易", "ORDER", order.getId());
@@ -406,7 +414,7 @@ public class OrderService {
         return map;
     }
 
-    /** 卖家线下核销：核对 6 位码与有效期，记录签到照片，订单完成、商品售出、结算、双方信用 +5。 */
+    /** 卖家线下核销：核对 6 位码与有效期并记录签到照片。核销只代表「书已当面交付」，订单进入待双方确认。 */
     @Transactional
     public BizOrders verify(Long operatorId, String orderNo, String code, String signPhotoUrl) {
         BizOrders order = byNo(orderNo);
@@ -435,18 +443,15 @@ public class OrderService {
             throw BizException.conflict("核销码不正确");
         }
         LocalDateTime now = LocalDateTime.now();
-        BigDecimal fee = settlementFee(order);
-        order.setCommission(fee);
-        order.setStatus("COMPLETED");
-        order.setCompletedAt(now);
+        order.setCommission(settlementFee(order));
+        // 核销后停在「待双方确认」：货款由双方线下自行扫码结清，平台不参与也不记录
+        order.setStatus("WAIT_CONFIRM");
+        order.setVerifiedAt(now);
         order.setSignAt(now);
         order.setSignPhotoUrl(signPhotoUrl == null ? "" : signPhotoUrl);
         order.setVerifyCode("");
+        order.setAutoCompleteAt(now.plusHours(24));
         ordersMapper.updateById(order);
-
-        listingMapper.update(null, new LambdaUpdateWrapper<BizListing>()
-                .eq(BizListing::getId, order.getListingId())
-                .set(BizListing::getStatus, "SOLD"));
 
         BizPickupVerify pv = new BizPickupVerify();
         pv.setOrderId(order.getId());
@@ -455,8 +460,84 @@ public class OrderService {
         pv.setOperatorId(operatorId);
         pv.setCode("");
         pv.setMethod("SELLER_SIGN");
-        ordersMapper.selectById(order.getId());
         verifyMapper.insert(pv);
+
+        noticeService.push(order.getBuyerId(), "ORDER", "卖家已核销，请确认收书",
+                "订单 " + orderNo + " 已当面核销。货款请与卖家当面结清，确认无误后点「确认完成」；双方都确认或 24 小时后系统自动完成。",
+                "ORDER", order.getId());
+        return order;
+    }
+
+    /** 买家到场签到：拍照 + 定位，定位与约定自提点/学校超过 2 公里视为不在现场。 */
+    @Transactional
+    public BizOrders buyerSign(Long userId, String orderNo, String photoUrl, BigDecimal lat, BigDecimal lng) {
+        BizOrders order = byNo(orderNo);
+        if (!order.getBuyerId().equals(userId)) {
+            throw BizException.forbidden("只有买家可以签到");
+        }
+        if (!"WAIT_VERIFY".equals(order.getStatus()) && !"WAIT_CONFIRM".equals(order.getStatus())) {
+            throw BizException.conflict("订单当前状态不可签到：" + order.getStatus());
+        }
+        if (photoUrl == null || photoUrl.isBlank()) {
+            throw BizException.badRequest("请拍摄签到照片");
+        }
+        if (lat == null || lng == null) {
+            throw BizException.badRequest("签到需要授权定位，请打开定位后重试");
+        }
+        Integer distance = distanceToMeetPoint(order, lat, lng);
+        if (distance != null && distance > 2000) {
+            throw BizException.badRequest("位置校验未通过：你距离约定地点约 " + distance + " 米，请到约定地点再签到");
+        }
+        order.setBuyerSignPhoto(photoUrl.trim());
+        order.setBuyerSignAt(LocalDateTime.now());
+        order.setSignDistanceM(distance);
+        ordersMapper.updateById(order);
+        return order;
+    }
+
+    /**
+     * 双方确认完成：买家、卖家各点一次；两边都点了（或 24 小时到点由定时任务触发）才算完成。
+     */
+    @Transactional
+    public BizOrders confirmComplete(Long userId, String orderNo) {
+        BizOrders order = byNo(orderNo);
+        boolean buyer = order.getBuyerId().equals(userId);
+        boolean seller = order.getSellerId().equals(userId);
+        if (!buyer && !seller) {
+            throw BizException.forbidden("无权确认该订单");
+        }
+        if (!"WAIT_CONFIRM".equals(order.getStatus())) {
+            throw BizException.conflict("订单当前状态不可确认完成：" + order.getStatus());
+        }
+        LocalDateTime now = LocalDateTime.now();
+        if (buyer) {
+            order.setBuyerDoneAt(now);
+        } else {
+            order.setSellerDoneAt(now);
+        }
+        ordersMapper.updateById(order);
+        if (order.getBuyerDoneAt() != null && order.getSellerDoneAt() != null) {
+            finishOrder(order, "双方确认完成交易");
+        } else {
+            noticeService.push(buyer ? order.getSellerId() : order.getBuyerId(), "ORDER", "对方已确认完成",
+                    "订单 " + orderNo + " 的" + (buyer ? "买家" : "卖家") + "已确认完成，请你也确认；24 小时后系统会自动完成。",
+                    "ORDER", order.getId());
+        }
+        return order;
+    }
+
+    /** 交易真正完成：商品售出、写结算、双方 +5 信用、推广提成与分销结算。 */
+    private void finishOrder(BizOrders order, String reason) {
+        LocalDateTime now = LocalDateTime.now();
+        BigDecimal fee = settlementFee(order);
+        order.setStatus("COMPLETED");
+        order.setCompletedAt(now);
+        order.setCommission(fee);
+        ordersMapper.updateById(order);
+
+        listingMapper.update(null, new LambdaUpdateWrapper<BizListing>()
+                .eq(BizListing::getId, order.getListingId())
+                .set(BizListing::getStatus, "SOLD"));
 
         BizSettlement settlement = new BizSettlement();
         settlement.setOrderId(order.getId());
@@ -474,8 +555,47 @@ public class OrderService {
         settlePromotion(order);
         referralService.settle(order);
         noticeService.push(order.getBuyerId(), "ORDER", "交易完成",
-                "订单 " + orderNo + " 已完成，记得互相评价。", "ORDER", order.getId());
-        return order;
+                "订单 " + order.getOrderNo() + " 已完成（" + reason + "），记得互相评价。", "ORDER", order.getId());
+        noticeService.push(order.getSellerId(), "ORDER", "交易完成",
+                "订单 " + order.getOrderNo() + " 已完成（" + reason + "），货款已当面结清。", "ORDER", order.getId());
+    }
+
+    /** 与约定自提点（没有则与学校）的直线距离，单位米；缺少坐标时返回 null（不做硬校验）。 */
+    private Integer distanceToMeetPoint(BizOrders order, BigDecimal lat, BigDecimal lng) {
+        BigDecimal refLat = null;
+        BigDecimal refLng = null;
+        if (order.getPointId() != null && order.getPointId() > 0) {
+            BizPickupPoint point = pointMapper.selectById(order.getPointId());
+            if (point != null) {
+                refLat = point.getLatitude();
+                refLng = point.getLongitude();
+            }
+        }
+        if (refLat == null || refLng == null) {
+            BizListing listing = listingMapper.selectById(order.getListingId());
+            if (listing != null && listing.getSchoolId() != null) {
+                SysSchool school = schoolMapper.selectById(listing.getSchoolId());
+                if (school != null) {
+                    refLat = school.getLatitude();
+                    refLng = school.getLongitude();
+                }
+            }
+        }
+        if (refLat == null || refLng == null) {
+            return null;
+        }
+        return (int) Math.round(haversine(lat.doubleValue(), lng.doubleValue(),
+                refLat.doubleValue(), refLng.doubleValue()) * 1000);
+    }
+
+    private static double haversine(double lat1, double lng1, double lat2, double lng2) {
+        double r = 6371.0088;
+        double dLat = Math.toRadians(lat2 - lat1);
+        double dLng = Math.toRadians(lng2 - lng1);
+        double a = Math.sin(dLat / 2) * Math.sin(dLat / 2)
+                + Math.cos(Math.toRadians(lat1)) * Math.cos(Math.toRadians(lat2))
+                * Math.sin(dLng / 2) * Math.sin(dLng / 2);
+        return r * 2 * Math.atan2(Math.sqrt(a), Math.sqrt(1 - a));
     }
 
     /**
@@ -906,6 +1026,21 @@ public class OrderService {
         }
         if (!list.isEmpty()) {
             log.info("自动关闭超时订单 {} 笔", list.size());
+        }
+        // 核销后双方一直没点确认完成 → 24 小时到点自动完成，钱货两清不悬着
+        List<BizOrders> stale = ordersMapper.selectList(new LambdaQueryWrapper<BizOrders>()
+                .eq(BizOrders::getStatus, "WAIT_CONFIRM")
+                .isNotNull(BizOrders::getAutoCompleteAt)
+                .lt(BizOrders::getAutoCompleteAt, LocalDateTime.now()));
+        for (BizOrders order : stale) {
+            try {
+                finishOrder(order, "核销后 24 小时未确认，系统自动完成");
+            } catch (Exception e) {
+                log.warn("自动完成订单失败 orderNo={} err={}", order.getOrderNo(), e.getMessage());
+            }
+        }
+        if (!stale.isEmpty()) {
+            log.info("自动完成核销后超时订单 {} 笔", stale.size());
         }
     }
 

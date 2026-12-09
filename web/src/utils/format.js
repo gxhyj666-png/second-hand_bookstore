@@ -14,6 +14,7 @@ export const ORDER_STATUS = {
   PENDING_PAY: { text: '待卖家确认', tone: 'warn' },
   MEET_PENDING: { text: '地点时间待确认', tone: 'warn' },
   WAIT_VERIFY: { text: '待核销', tone: 'info' },
+  WAIT_CONFIRM: { text: '待确认完成', tone: 'warn' },
   COMPLETED: { text: '已完成', tone: 'ok' },
   REFUNDING: { text: '退款中', tone: 'warn' },
   REFUND_AGREED: { text: '退款已同意', tone: 'warn' },

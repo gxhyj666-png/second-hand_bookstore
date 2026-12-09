@@ -194,6 +194,8 @@ class OrderFlowTest {
         confirmAndAccept(created.getOrderNo());
         String code = String.valueOf(orderService.verifyCode(created.getOrderNo(), BUYER).get("code"));
         BizOrders done = orderService.verify(SELLER, created.getOrderNo(), code, "ut-sign.jpg");
+        assertEquals("WAIT_CONFIRM", done.getStatus());
+        done = completeBoth(created.getOrderNo());
         assertEquals("COMPLETED", done.getStatus());
 
         orderService.applyRefund(BUYER, created.getOrderNo(), "书里有 12 页缺页", "ut-evidence.jpg", "RETURN");
@@ -217,6 +219,7 @@ class OrderFlowTest {
 
         String code = String.valueOf(orderService.verifyCode(created.getOrderNo(), BUYER).get("code"));
         BizOrders done = orderService.verify(SELLER, created.getOrderNo(), code, "ut-sign.jpg");
+        done = completeBoth(created.getOrderNo());
 
         assertEquals(new BigDecimal("2.00"), done.getCommission());
         BizSettlement settlement = settlementMapper.selectOne(new LambdaQueryWrapper<BizSettlement>()
@@ -235,6 +238,7 @@ class OrderFlowTest {
         confirmAndAccept(created.getOrderNo());
         String code = String.valueOf(orderService.verifyCode(created.getOrderNo(), BUYER).get("code"));
         BizOrders done = orderService.verify(SELLER, created.getOrderNo(), code, "ut-sign.jpg");
+        done = completeBoth(created.getOrderNo());
         assertEquals("COMPLETED", done.getStatus());
 
         BizRefund refund = orderService.applyRefund(BUYER, created.getOrderNo(), "书页缺失", "ut-evidence.jpg",
@@ -248,6 +252,50 @@ class OrderFlowTest {
         assertEquals("FAILED", settlement.getStatus());
         // 原始服务费金额仍保留在结算行里，便于对账追溯
         assertEquals(new BigDecimal("2.00"), settlement.getCommission());
+    }
+
+    @Test
+    @DisplayName("核销后双方各确认一次才完成；24 小时未确认由定时任务自动完成")
+    void verifyNeedsBothSidesOrAutoComplete() {
+        BizListing listing = freshListing();
+        BizOrders created = orderService.create(BUYER, listing.getId(), null, "ut-autocomplete");
+        confirmAndAccept(created.getOrderNo());
+        String code = String.valueOf(orderService.verifyCode(created.getOrderNo(), BUYER).get("code"));
+        BizOrders verified = orderService.verify(SELLER, created.getOrderNo(), code, "ut-sign.jpg");
+        assertEquals("WAIT_CONFIRM", verified.getStatus());
+        assertNotNull(verified.getAutoCompleteAt());
+
+        // 只有买家确认：还不能完成
+        orderService.confirmComplete(BUYER, created.getOrderNo());
+        assertEquals("WAIT_CONFIRM", ordersMapper.selectById(created.getId()).getStatus());
+
+        // 双方都确认：完成
+        orderService.confirmComplete(SELLER, created.getOrderNo());
+        assertEquals("COMPLETED", ordersMapper.selectById(created.getId()).getStatus());
+    }
+
+    @Test
+    @DisplayName("核销后 24 小时无人确认：定时任务自动完成并写结算")
+    void autoCompleteAfterVerify() {
+        BizListing listing = freshListing();
+        BizOrders created = orderService.create(BUYER, listing.getId(), null, "ut-auto-24h");
+        confirmAndAccept(created.getOrderNo());
+        String code = String.valueOf(orderService.verifyCode(created.getOrderNo(), BUYER).get("code"));
+        orderService.verify(SELLER, created.getOrderNo(), code, "ut-sign.jpg");
+        ordersMapper.update(null, new com.baomidou.mybatisplus.core.conditions.update.LambdaUpdateWrapper<BizOrders>()
+                .eq(BizOrders::getId, created.getId())
+                .set(BizOrders::getAutoCompleteAt, LocalDateTime.now().minusMinutes(1)));
+
+        orderService.closeExpiredOrders();
+
+        assertEquals("COMPLETED", ordersMapper.selectById(created.getId()).getStatus());
+        assertNotNull(settlementMapper.selectOne(new LambdaQueryWrapper<BizSettlement>()
+                .eq(BizSettlement::getOrderId, created.getId())));
+    }
+
+    private BizOrders completeBoth(String orderNo) {
+        orderService.confirmComplete(BUYER, orderNo);
+        return orderService.confirmComplete(SELLER, orderNo);
     }
 
     @Test

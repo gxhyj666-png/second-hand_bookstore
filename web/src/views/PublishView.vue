@@ -172,7 +172,21 @@
           show-word-limit
           placeholder="例如：只写了前三章笔记，无缺页，书角轻微磨损"
         />
-        <p class="muted small dorm-tip">交易地点在下单时选校内自提点，不需要在这里填写。</p>
+        <van-field
+          v-model="form.pickupPlace"
+          label="取书地点"
+          required
+          maxlength="128"
+          placeholder="例如：图书馆一楼大厅 / 梅园 2 栋楼下"
+        />
+        <van-field label="取书时间" required>
+          <template #input>
+            <input v-model="form.pickupTime" type="datetime-local" class="native-input" :min="minPickupTime" />
+          </template>
+        </van-field>
+        <p class="muted small pickup-tip">
+          买家常按这两项安排见面，请填能真正到场的地点与时间；时间需晚于当前时刻（最多可约 60 天内）。
+        </p>
       </van-cell-group>
 
       <!-- 7 张照片位 -->
@@ -382,6 +396,8 @@ const form = reactive({
   price: '',
   condition: '',
   description: '',
+  pickupPlace: '',
+  pickupTime: '',
   dorm: '',
   isSet: false,
   volumeCount: 3
@@ -392,6 +408,13 @@ function onSetChange(on) {
   if (on && (!form.volumeCount || form.volumeCount < 2)) form.volumeCount = 3
   if (!on) form.volumeCount = 1
 }
+
+/** datetime-local 的最小可选值：当前时刻（精确到分钟），避免选到过去。 */
+const minPickupTime = computed(() => {
+  const d = new Date(Date.now() + 5 * 60 * 1000)
+  const pad = (n) => String(n).padStart(2, '0')
+  return `${d.getFullYear()}-${pad(d.getMonth() + 1)}-${pad(d.getDate())}T${pad(d.getHours())}:${pad(d.getMinutes())}`
+})
 
 const PHOTO_SLOTS = [
   { type: 'COVER', label: '封面', required: true },
@@ -661,6 +684,8 @@ async function loadForEdit() {
     form.price = one.price == null ? '' : String(one.price)
     form.condition = one.conditionLevel || one.condition || ''
     form.description = one.description || ''
+    form.pickupPlace = one.pickupPlace || ''
+    form.pickupTime = one.pickupTime ? String(one.pickupTime).slice(0, 16) : ''
     form.dorm = one.dorm || ''
     form.isSet = Boolean(one.isSet)
     form.volumeCount = Number(one.volumeCount || 1)
@@ -697,6 +722,11 @@ async function submit() {
   if (photoCount.value < REQUIRED_PHOTOS) {
     return showToast(`请上传全部 ${REQUIRED_PHOTOS} 张照片（还差 ${REQUIRED_PHOTOS - photoCount.value} 张）`)
   }
+  if (!form.pickupPlace.trim()) return showToast('请填写取书地点')
+  if (!form.pickupTime) return showToast('请选择取书时间')
+  if (new Date(form.pickupTime).getTime() < Date.now() - 5 * 60 * 1000) {
+    return showToast('取书时间不能早于当前时间')
+  }
 
   const photoList = PHOTO_SLOTS.filter((s) => photos[s.type]).map((s) => ({ type: s.type, url: photos[s.type] }))
   const urls = photoList.map((p) => p.url)
@@ -729,6 +759,8 @@ async function submit() {
       condition: form.condition,
       description: form.description.trim(),
       dorm: form.dorm.trim(),
+      pickupPlace: form.pickupPlace.trim(),
+      pickupTime: form.pickupTime.length === 16 ? `${form.pickupTime}:00` : form.pickupTime,
       images: urls,
       videoUrl: videoUrl.value || originalVideo.value,
       isSet: Boolean(form.isSet),
@@ -909,7 +941,16 @@ onMounted(() => {
   margin: 8px 0 0;
   line-height: 1.5;
 }
-.dorm-tip {
+.native-input {
+  width: 100%;
+  border: none;
+  outline: none;
+  background: transparent;
+  font-size: 15px;
+  color: #1f2d27;
+}
+
+.pickup-tip {
   margin: 0;
   padding: 10px 16px 12px;
   line-height: 1.5;

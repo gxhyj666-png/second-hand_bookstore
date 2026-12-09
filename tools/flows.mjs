@@ -137,6 +137,13 @@ async function smsLogin(phone, loginType) {
   return api('POST', '/v1/auth/sms-login', { body });
 }
 
+async function schoolGeo() {
+  const list = await api('GET', '/v1/schools?lat=22.555&lng=113.883');
+  const rows = list.records || list || [];
+  const hit = rows.find((x) => Number(x.id) === 1) || rows[0] || {};
+  return { lat: Number(hit.latitude ?? 25.27), lng: Number(hit.longitude ?? 110.29) };
+}
+
 async function completeOrder(buyerToken, sellerToken, listingId) {
   const order = await api('POST', '/v1/orders', {
     token: buyerToken,
@@ -150,11 +157,20 @@ async function completeOrder(buyerToken, sellerToken, listingId) {
   });
   await api('POST', `/v1/orders/meets/${meet.id}/confirm`, { token: buyerToken, body: { agreed: true, note: 'ok' } });
   const code = await api('GET', `/v1/orders/${order.orderNo}/verify-code`, { token: buyerToken });
-  const done = await api('POST', `/v1/orders/${order.orderNo}/verify`, {
+  let done = await api('POST', `/v1/orders/${order.orderNo}/verify`, {
     token: sellerToken,
     body: { code: code.code, signPhotoUrl: 'demo/sign-flow.jpg' },
   });
-  if (done.status !== 'COMPLETED') throw new Error(`订单未完成：${done.status}`);
+  if (done.status !== 'WAIT_CONFIRM') throw new Error(`核销后应为待确认完成，实际：${done.status}`);
+  const geo = await schoolGeo();
+  await api('POST', `/v1/orders/${order.orderNo}/buyer-sign`, {
+    token: buyerToken,
+    body: { photoUrl: 'demo/sign-buyer.jpg', lat: geo.lat, lng: geo.lng },
+  });
+  await api('POST', `/v1/orders/${order.orderNo}/confirm-complete`, { token: buyerToken });
+  const closed = await api('POST', `/v1/orders/${order.orderNo}/confirm-complete`, { token: sellerToken });
+  if (closed.status !== 'COMPLETED') throw new Error(`双方确认后未完成：${closed.status}`);
+  done = closed;
   // 平台服务费：卖方在确认订单时按阶梯支付（≤10 元 1 元 / 10-20 元 2 元 / 20-30 元 3 元 / 30 元以上 10%）
   const amount = Number(order.amount);
   const expectedFee = amount <= 10 ? 1 : amount <= 20 ? 2 : amount <= 30 ? 3 : Math.round(amount * 0.1 * 100) / 100;
@@ -364,13 +380,13 @@ const buyerLogin = await smsLogin('13800000002');
 let listing = null;
 await expectFail(
   '售价为 0 应 40000',
-  () => api('POST', '/v1/listings', { token: newToken, body: { textbookId: 1, courseId: 1, price: 0, condition: 'GOOD', description: 'bad', dorm: '1-101', images: SEVEN_PHOTOS } }),
+  () => api('POST', '/v1/listings', { token: newToken, body: { textbookId: 1, courseId: 1, price: 0, condition: 'GOOD', description: 'bad', dorm: '1-101', pickupPlace: '图书馆一楼大厅', pickupTime: localIso(60), images: SEVEN_PHOTOS } }),
   /40000/
 );
 
 await expectFail(
   '非法品相应 40000',
-  () => api('POST', '/v1/listings', { token: newToken, body: { textbookId: 1, courseId: 1, price: 12, condition: 'BRAND_NEW', description: 'bad', dorm: '1-101', images: SEVEN_PHOTOS } }),
+  () => api('POST', '/v1/listings', { token: newToken, body: { textbookId: 1, courseId: 1, price: 12, condition: 'BRAND_NEW', description: 'bad', dorm: '1-101', pickupPlace: '图书馆一楼大厅', pickupTime: localIso(60), images: SEVEN_PHOTOS } }),
   /40000/
 );
 
@@ -384,7 +400,7 @@ await expectFail(
   '照片不足 7 张应 40000（照片是硬性要求）',
   () => api('POST', '/v1/listings', {
     token: newToken,
-    body: { textbookId: 1, courseId: 1, price: 12, condition: 'GOOD', description: 'only 6 photos', dorm: '1-101', images: SEVEN_PHOTOS.slice(0, 6) },
+    body: { textbookId: 1, courseId: 1, price: 12, condition: 'GOOD', description: 'only 6 photos', dorm: '1-101', pickupPlace: '图书馆一楼大厅', pickupTime: localIso(60), images: SEVEN_PHOTOS.slice(0, 6) },
   }),
   /40000[\s\S]*7 张教材照片[\s\S]*6 张/
 );
@@ -398,7 +414,7 @@ await step('发布商品（合法）→ 默认未上架', async () => {
       price: 19.9,
       condition: 'LIKE_NEW',
       description: '流程测试商品：无笔记，包邮到宿舍',
-      dorm: '3-201',
+      dorm: '3-201', pickupPlace: '图书馆一楼大厅', pickupTime: localIso(60),
       images: SEVEN_PHOTOS,
     },
   });
@@ -441,7 +457,7 @@ await step('套装书发布：记录册数，整套按一件商品交易', async
       price: 46,
       condition: 'LIKE_NEW',
       description: '上下册整套出售，不拆卖单册',
-      dorm: '3-201',
+      dorm: '3-201', pickupPlace: '图书馆一楼大厅', pickupTime: localIso(60),
       images: SEVEN_PHOTOS,
       isSet: true,
       volumeCount: 2,
@@ -461,7 +477,7 @@ await step('套装书册数非法应 40000（填 1 / 填 51）', async () => {
     price: 46,
     condition: 'LIKE_NEW',
     description: '套装册数校验',
-    dorm: '3-201',
+    dorm: '3-201', pickupPlace: '图书馆一楼大厅', pickupTime: localIso(60),
     images: SEVEN_PHOTOS,
     isSet: true,
   };
@@ -483,7 +499,7 @@ await step('单册书误传册数会被归一为 1', async () => {
       price: 12,
       condition: 'GOOD',
       description: '单册却传了 9 册',
-      dorm: '3-201',
+      dorm: '3-201', pickupPlace: '图书馆一楼大厅', pickupTime: localIso(60),
       images: SEVEN_PHOTOS,
       isSet: false,
       volumeCount: 9,
@@ -500,7 +516,7 @@ await step('单册书误传册数会被归一为 1', async () => {
 await step('修改售价与描述', async () => {
   const u = await api('PUT', `/v1/listings/${listing.id}`, {
     token: newToken,
-    body: { price: 17.5, description: '流程测试商品：已降价', dorm: '3-201', videoUrl: '' },
+    body: { price: 17.5, description: '流程测试商品：已降价', dorm: '3-201', pickupPlace: '图书馆一楼大厅', pickupTime: localIso(60), videoUrl: '' },
   });
   const p = Number(u.price ?? u);
   if (p !== 17.5) throw new Error(`价格未更新：${u.price}`);
@@ -517,7 +533,7 @@ await step('编辑：整表单保存（品相 / 描述 / 照片整组替换）',
       price: 16,
       condition: 'GOOD',
       description: '编辑后的描述：换成了完整七图',
-      dorm: '3-203',
+      dorm: '3-203', pickupPlace: '图书馆一楼大厅', pickupTime: localIso(60),
       images: newPhotos,
       videoUrl: '',
     },
@@ -543,7 +559,7 @@ await step('编辑：单册改成上下册套装，再改回单册', async () =>
       price: 32,
       condition: 'GOOD',
       description: '改成上下册整套出售',
-      dorm: '3-203',
+      dorm: '3-203', pickupPlace: '图书馆一楼大厅', pickupTime: localIso(60),
       images: SEVEN_PHOTOS,
       videoUrl: '',
       isSet: true,
@@ -562,7 +578,7 @@ await step('编辑：单册改成上下册套装，再改回单册', async () =>
       price: 16,
       condition: 'GOOD',
       description: '又拆回单册出售',
-      dorm: '3-203',
+      dorm: '3-203', pickupPlace: '图书馆一楼大厅', pickupTime: localIso(60),
       images: SEVEN_PHOTOS,
       videoUrl: '',
       isSet: false,
@@ -580,7 +596,7 @@ await expectFail(
   '编辑时照片不足 7 张应 40000',
   () => api('PUT', `/v1/listings/${listing.id}`, {
     token: newToken,
-    body: { textbookId: textbook.id, courseId: course.id, price: 16, condition: 'GOOD', description: '少图', dorm: '3-203', images: SEVEN_PHOTOS.slice(0, 6) },
+    body: { textbookId: textbook.id, courseId: course.id, price: 16, condition: 'GOOD', description: '少图', dorm: '3-203', pickupPlace: '图书馆一楼大厅', pickupTime: localIso(60), images: SEVEN_PHOTOS.slice(0, 6) },
   }),
   /40000[\s\S]*7 张教材照片[\s\S]*6 张/
 );
@@ -589,7 +605,7 @@ await expectFail(
   '不能编辑别人的商品（40300）',
   () => api('PUT', `/v1/listings/${listing.id}`, {
     token: buyerLogin.token,
-    body: { textbookId: textbook.id, courseId: course.id, price: 1, condition: 'GOOD', description: '越权', dorm: '', images: SEVEN_PHOTOS },
+    body: { textbookId: textbook.id, courseId: course.id, price: 1, condition: 'GOOD', description: '越权', dorm: '', pickupPlace: '图书馆一楼大厅', pickupTime: localIso(60), images: SEVEN_PHOTOS },
   }),
   /40300/
 );
@@ -739,13 +755,23 @@ await expectFail(
   /40900/
 );
 
-await step('卖家核销 → 订单完成', async () => {
+await step('卖家核销 → 买家签到 → 双方确认完成', async () => {
   const c = await api('GET', `/v1/orders/${order.orderNo}/verify-code`, { token: buyerToken });
-  const done = await api('POST', `/v1/orders/${order.orderNo}/verify`, {
+  const verified = await api('POST', `/v1/orders/${order.orderNo}/verify`, {
     token: sellerToken,
     body: { code: c.code, signPhotoUrl: 'demo/sign-flow.jpg' },
   });
-  if (done.status !== 'COMPLETED') throw new Error(`核销后状态：${done.status}`);
+  if (verified.status !== 'WAIT_CONFIRM') throw new Error(`核销后状态：${verified.status}`);
+  const geo = await schoolGeo();
+  const signed = await api('POST', `/v1/orders/${order.orderNo}/buyer-sign`, {
+    token: buyerToken,
+    body: { photoUrl: 'demo/sign-buyer.jpg', lat: geo.lat, lng: geo.lng },
+  });
+  if (signed.status !== 'WAIT_CONFIRM') throw new Error(`签到后状态：${signed.status}`);
+  const buyerDone = await api('POST', `/v1/orders/${order.orderNo}/confirm-complete`, { token: buyerToken });
+  if (buyerDone.status !== 'WAIT_CONFIRM') throw new Error(`买家确认后状态：${buyerDone.status}`);
+  const done = await api('POST', `/v1/orders/${order.orderNo}/confirm-complete`, { token: sellerToken });
+  if (done.status !== 'COMPLETED') throw new Error(`双方确认后状态：${done.status}`);
   return `status=${done.status}`;
 });
 
@@ -779,7 +805,7 @@ let listing2 = null;
 await step('再发布一件用于售后测试', async () => {
   listing2 = await api('POST', '/v1/listings', {
     token: newToken,
-    body: { textbookId: textbook.id, courseId: course.id, price: 23.0, condition: 'GOOD', description: '售后测试商品', dorm: '3-201', images: SEVEN_PHOTOS },
+    body: { textbookId: textbook.id, courseId: course.id, price: 23.0, condition: 'GOOD', description: '售后测试商品', dorm: '3-201', pickupPlace: '图书馆一楼大厅', pickupTime: localIso(60), images: SEVEN_PHOTOS },
   });
   if (listing2.status !== 'OFFLINE') throw new Error(`首发应未上架：${listing2.status}`);
   await api('POST', `/v1/listings/${listing2.id}/online`, { token: newToken });
@@ -844,7 +870,7 @@ await step('退款单可被买卖双方查询', async () => {
 await step('仅退款：卖家同意即原路退回', async () => {
   const l3 = await api('POST', '/v1/listings', {
     token: newToken,
-    body: { textbookId: textbook.id, courseId: course.id, price: 25.0, condition: 'GOOD', description: '仅退款测试', dorm: '3-201', images: SEVEN_PHOTOS },
+    body: { textbookId: textbook.id, courseId: course.id, price: 25.0, condition: 'GOOD', description: '仅退款测试', dorm: '3-201', pickupPlace: '图书馆一楼大厅', pickupTime: localIso(60), images: SEVEN_PHOTOS },
   });
   await api('POST', `/v1/listings/${l3.id}/online`, { token: newToken });
   const o = await completeOrder(buyerToken, sellerToken, l3.id);
@@ -1105,12 +1131,12 @@ await step('商户批量上架 2 件（多图 + 视频）+ 批量改价 + 批量
         {
           title: `流程批量书 A ${tag}`, textbookId: textbook.id, courseId: course.id, price: 9.9,
           originalPrice: 45.0, conditionLevel: 'GOOD', description: 'A',
-          images: photosA, videoUrl: '/demo/books/1/intro.mp4', dorm: '1-101',
+          images: photosA, videoUrl: '/demo/books/1/intro.mp4', dorm: '1-101', pickupPlace: '图书馆一楼大厅', pickupTime: localIso(60),
         },
         {
           title: `流程批量书 B ${tag}`, textbookId: textbook.id, courseId: course.id, price: 12.9,
           originalPrice: 52.0, conditionLevel: 'LIKE_NEW', description: 'B',
-          images: photosB, videoUrl: '', dorm: '1-102',
+          images: photosB, videoUrl: '', dorm: '1-102', pickupPlace: '图书馆一楼大厅', pickupTime: localIso(60),
         },
       ],
     },
@@ -1160,7 +1186,7 @@ await step('商户编辑未上架商品：改价 + 换图 + 换视频', async ()
       originalPrice: 40,
       conditionLevel: 'FAIR',
       description: '编辑后的描述：书角有磨损',
-      dorm: '梅园 9 栋',
+      dorm: '梅园 9 栋', pickupPlace: '图书馆一楼大厅', pickupTime: localIso(60),
       images: newImages,
       videoUrl: '/demo/books/3/intro.mp4',
     },
@@ -1717,7 +1743,7 @@ await step('会员订单确认时免平台服务费（commission=0，feeStatus=F
   return `order=${order.orderNo} amount=${order.amount} fee=FREE`;
 });
 
-await step('两级分销：成交核销后一级 1% / 二级 0.5% 入账', async () => {
+await step('分销只结算直接下线：成交核销并双方确认后一级 1% 入账', async () => {
   const list = await api('GET', '/v1/listings?sellerId=3&page=1&size=20');
   const row = (list.records || []).find((r) => r.status === 'ON_SALE');
   if (!row) throw new Error('没有可用于分销测试的在售商品');
@@ -1733,15 +1759,25 @@ await step('两级分销：成交核销后一级 1% / 二级 0.5% 入账', async
   });
   await api('POST', `/v1/orders/meets/${meet.id}/confirm`, { token: buyerToken, body: { agreed: true, note: 'ok' } });
   const code = await api('GET', `/v1/orders/${order.orderNo}/verify-code`, { token: buyerToken });
-  await api('POST', `/v1/orders/${order.orderNo}/verify`, {
+  const verified = await api('POST', `/v1/orders/${order.orderNo}/verify`, {
     token: p2Seller3Token,
     body: { code: code.code, signPhotoUrl: 'demo/sign-flow.jpg' },
   });
+  if (verified.status !== 'WAIT_CONFIRM') throw new Error(`核销后状态：${verified.status}`);
+  const geo = await schoolGeo();
+  await api('POST', `/v1/orders/${order.orderNo}/buyer-sign`, {
+    token: buyerToken,
+    body: { photoUrl: 'demo/sign-buyer.jpg', lat: geo.lat, lng: geo.lng },
+  });
+  await api('POST', `/v1/orders/${order.orderNo}/confirm-complete`, { token: buyerToken });
+  const closed = await api('POST', `/v1/orders/${order.orderNo}/confirm-complete`, { token: p2Seller3Token });
+  if (closed.status !== 'COMPLETED') throw new Error(`双方确认后状态：${closed.status}`);
   const rows = await api('GET', '/v1/referral/commissions?page=1&size=10', { token: p2Seller3Token });
   const hit = (rows.records || []).find((c) => c.orderNo === order.orderNo);
   if (!hit) throw new Error(`分销提成未生成：${order.orderNo}`);
   const level1 = Number(hit.level1Amount);
   if (!(level1 > 0)) throw new Error(`一级提成应大于 0：${level1}`);
+  if (Number(hit.level2Amount) !== 0) throw new Error(`不应再有二级提成：${hit.level2Amount}`);
   return `order=${order.orderNo} 一级=${hit.level1Amount} 二级=${hit.level2Amount}`;
 });
 
@@ -1927,7 +1963,7 @@ await step('内容审核：中风险发布进复核 → 驳回下架', async () 
       price: 20,
       condition: 'GOOD',
       description: '可以加微信付款，脱离平台更便宜',
-      dorm: '',
+      dorm: '', pickupPlace: '图书馆一楼大厅', pickupTime: localIso(60),
       images: SEVEN_PHOTOS,
     },
   });
@@ -2075,7 +2111,7 @@ await step('编辑商品不传 videoUrl 时保留原展示视频', async () => {
       price: 21,
       condition: 'GOOD',
       description: '验证编辑不丢视频',
-      dorm: '',
+      dorm: '', pickupPlace: '图书馆一楼大厅', pickupTime: localIso(60),
       images: SEVEN_PHOTOS,
       videoUrl: '/api/v1/files/202612/edit-keep.mp4',
     },
@@ -2092,7 +2128,7 @@ await step('编辑商品不传 videoUrl 时保留原展示视频', async () => {
       price: 22,
       condition: 'GOOD',
       description: '只改价格与描述',
-      dorm: '',
+      dorm: '', pickupPlace: '图书馆一楼大厅', pickupTime: localIso(60),
       images: SEVEN_PHOTOS,
     },
   });

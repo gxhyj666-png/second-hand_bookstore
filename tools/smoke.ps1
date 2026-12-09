@@ -93,7 +93,7 @@ if (-not $pick -and $sellerToken) {
     Write-Host '     [准备] 卖家在售商品为空，现发布一件用于冒烟' -ForegroundColor DarkGray
     $pick = Api 'POST' '/v1/listings' $sellerToken @{
         textbookId = 1; courseId = 1; price = 18.00; condition = 'LIKE_NEW'
-        description = '冒烟脚本自动补发的在售商品'; dorm = '3-201'; images = $sevenPhotos
+        description = '冒烟脚本自动补发的在售商品'; dorm = '3-201'; pickupPlace = '图书馆一楼大厅'; pickupTime = (Get-Date).AddHours(1).ToString('yyyy-MM-ddTHH:mm:ss'); images = $sevenPhotos
     }
     # 新发布默认未上架，冒烟要能买，先上架
     if ($pick.status -ne 'OFFLINE') { throw "新发布商品应为未上架，实际 $($pick.status)" }
@@ -117,7 +117,7 @@ Step '推荐列表（公开）' {
 $myListing = Step '买家发布商品（含 7 张照片）' {
     $publish = Api 'POST' '/v1/listings' $buyerToken @{
         textbookId = 1; courseId = 1; price = 12.50; condition = 'LIKE_NEW'
-        description = '冒烟测试商品'; dorm = '3-201'; images = $sevenPhotos
+        description = '冒烟测试商品'; dorm = '3-201'; pickupPlace = '图书馆一楼大厅'; pickupTime = (Get-Date).AddHours(1).ToString('yyyy-MM-ddTHH:mm:ss'); images = $sevenPhotos
     }
     $photos = @(
         @{ type = 'COVER'; url = 'demo/cover.jpg' },
@@ -135,7 +135,7 @@ $myListing = Step '买家发布商品（含 7 张照片）' {
     Api 'POST' "/v1/listings/$($publish.id)/online" $buyerToken $null | Out-Null
     $edited = Api 'PUT' "/v1/listings/$($publish.id)" $buyerToken @{
         textbookId = 1; courseId = 1; price = 11.00; condition = 'GOOD'
-        description = '冒烟测试商品（已编辑）'; dorm = '3-202'; images = $sevenPhotos; videoUrl = ''
+        description = '冒烟测试商品（已编辑）'; dorm = '3-202'; pickupPlace = '图书馆一楼大厅'; pickupTime = (Get-Date).AddHours(1).ToString('yyyy-MM-ddTHH:mm:ss'); images = $sevenPhotos; videoUrl = ''
     }
     if ([decimal]$edited.price -ne 11.00) { throw "编辑后价格未更新：$($edited.price)" }
     Api 'POST' "/v1/listings/$($publish.id)/offline" $buyerToken $null | Out-Null
@@ -181,7 +181,16 @@ $done = Step '卖家核销 + 签到照片' {
     $o = Api 'POST' "/v1/orders/$($order.orderNo)/verify" $sellerToken @{
         code = $codeInfo.code; signPhotoUrl = 'demo/sign.jpg'
     }
-    if ($o.status -ne 'COMPLETED') { throw "核销后状态异常：$($o.status)" }
+    if ($o.status -ne 'WAIT_CONFIRM') { throw "核销后状态异常：$($o.status)" }
+    $schools = Api 'GET' '/v1/schools?lat=22.555&lng=113.883' $null $null
+    $school = @($schools) | Where-Object { $_.id -eq 1 } | Select-Object -First 1
+    if (-not $school) { $school = @($schools)[0] }
+    Api 'POST' "/v1/orders/$($order.orderNo)/buyer-sign" $buyerToken @{
+        photoUrl = 'demo/sign-buyer.jpg'; lat = $school.latitude; lng = $school.longitude
+    } | Out-Null
+    Api 'POST' "/v1/orders/$($order.orderNo)/confirm-complete" $buyerToken $null | Out-Null
+    $o = Api 'POST' "/v1/orders/$($order.orderNo)/confirm-complete" $sellerToken $null
+    if ($o.status -ne 'COMPLETED') { throw "双方确认后状态异常：$($o.status)" }
     $o
 }
 if ($done) { Write-Host ("     订单完成于 {0}" -f $done.completedAt) }

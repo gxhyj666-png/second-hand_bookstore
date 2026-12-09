@@ -67,7 +67,16 @@ function CompleteOrder($buyerToken, $sellerToken, $listingId) {
     $done = Api 'POST' "/v1/orders/$($order.orderNo)/verify" $sellerToken @{
         code = $c.code; signPhotoUrl = 'demo/sign-e2e.jpg'
     }
-    if ($done.status -ne 'COMPLETED') { throw "订单未完成：$($done.status)" }
+    if ($done.status -ne 'WAIT_CONFIRM') { throw "核销后应为待确认完成：$($done.status)" }
+    $schools = Api 'GET' '/v1/schools?lat=22.555&lng=113.883' $null $null
+    $school = @($schools) | Where-Object { $_.id -eq 1 } | Select-Object -First 1
+    if (-not $school) { $school = @($schools)[0] }
+    Api 'POST' "/v1/orders/$($order.orderNo)/buyer-sign" $buyerToken @{
+        photoUrl = 'demo/sign-buyer.jpg'; lat = $school.latitude; lng = $school.longitude
+    } | Out-Null
+    Api 'POST' "/v1/orders/$($order.orderNo)/confirm-complete" $buyerToken $null | Out-Null
+    $done = Api 'POST' "/v1/orders/$($order.orderNo)/confirm-complete" $sellerToken $null
+    if ($done.status -ne 'COMPLETED') { throw "双方确认后未完成：$($done.status)" }
     return $done
 }
 
@@ -101,7 +110,7 @@ if (-not $pick) {
     Write-Host "     [准备] 卖家在售商品为空，现发布一件用于 E2E" -ForegroundColor DarkGray
     $pick = Api 'POST' '/v1/listings' $sellerToken @{
         textbookId = 1; courseId = 1; price = 18.00; condition = 'LIKE_NEW'
-        description = 'E2E 卖家商品'; dorm = '2-101'
+        description = 'E2E 卖家商品'; dorm = '2-101'; pickupPlace = '图书馆一楼大厅'; pickupTime = (Get-Date).AddHours(1).ToString('yyyy-MM-ddTHH:mm:ss')
         images = @('demo/cover.jpg', 'demo/back.jpg', 'demo/pubdate.jpg', 'demo/p1.jpg', 'demo/p2.jpg', 'demo/p3.jpg', 'demo/p4.jpg')
     }
     # 新发布默认未上架，E2E 要能下单，先上架
@@ -203,8 +212,8 @@ Step '商户进工作台前必须实名（未实名 40900 → 补实名）' {
 } | Out-Null
 Step '商户批量上架 2 本书' {
     $r = Api 'POST' '/v1/merchant/listings/batch' $bizToken @{ listings = @(
-        @{ title = 'E2E 批量书 A'; textbookId = 1; courseId = 1; price = 9.90; originalPrice = 49.80; conditionLevel = 'GOOD'; description = '批量测试 A'; coverUrl = 'demo/a.jpg'; imageCount = 1; dorm = '1-101' },
-        @{ title = 'E2E 批量书 B'; textbookId = 2; courseId = 2; price = 15.00; originalPrice = 59.00; conditionLevel = 'LIKE_NEW'; description = '批量测试 B'; coverUrl = 'demo/b.jpg'; imageCount = 1; dorm = '1-102' }
+        @{ title = 'E2E 批量书 A'; textbookId = 1; courseId = 1; price = 9.90; originalPrice = 49.80; conditionLevel = 'GOOD'; description = '批量测试 A'; coverUrl = 'demo/a.jpg'; imageCount = 1; dorm = '1-101'; pickupPlace = '图书馆一楼大厅'; pickupTime = (Get-Date).AddHours(1).ToString('yyyy-MM-ddTHH:mm:ss') },
+        @{ title = 'E2E 批量书 B'; textbookId = 2; courseId = 2; price = 15.00; originalPrice = 59.00; conditionLevel = 'LIKE_NEW'; description = '批量测试 B'; coverUrl = 'demo/b.jpg'; imageCount = 1; dorm = '1-102'; pickupPlace = '图书馆一楼大厅'; pickupTime = (Get-Date).AddHours(1).ToString('yyyy-MM-ddTHH:mm:ss') }
     ) }
     Write-Host ("     上架 {0} 本" -f $r.count)
     if ($r.count -ne 2) { throw "上架数量异常：$($r.count)" }
