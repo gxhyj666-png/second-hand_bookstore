@@ -266,7 +266,7 @@ const showCondition = ref(false)
 const showChannel = ref(false)
 const pendingPayload = ref(null)
 const pendingFee = ref('0.00')
-/** 微信扫码是否可用（后端探测：凭证齐全且 SDK 能初始化）；不可用时只给沙箱支付 */
+/** 微信扫码是否可用（后端探测：凭证齐全且 SDK 能初始化）；不可用时暂不能发布求购 */
 const wechatAvailable = ref(false)
 const wechatHint = ref('')
 const showVideo = ref(false)
@@ -776,7 +776,7 @@ async function loadPayMethods() {
     wechatHint.value = res?.wechatHint || ''
   } catch (e) {
     wechatAvailable.value = false
-    wechatHint.value = '微信支付暂不可用，请先用沙箱支付'
+    wechatHint.value = '微信支付暂不可用，暂时不能发布求购'
   }
 }
 
