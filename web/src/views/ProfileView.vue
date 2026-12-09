@@ -244,7 +244,7 @@ function onPickerConfirm({ selectedValues }) {
       form.schoolId = school.id
       form.college = ''
       form.major = ''
-      schoolStore.select(school)
+      schoolStore.select(school, true)
       loadMeta()
     }
   } else if (pickerType.value === 'college') {

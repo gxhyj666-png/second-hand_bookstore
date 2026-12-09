@@ -1,6 +1,7 @@
 import { defineStore } from 'pinia'
 import { authApi } from '@/api'
 import { TOKEN_KEY, USER_KEY } from '@/api/request'
+import { useSchoolStore } from '@/store/school'
 
 const ROLES_KEY = 'tl_roles'
 
@@ -72,6 +73,7 @@ export const useUserStore = defineStore('user', {
       this.roles = Array.isArray(data.roles) && data.roles.length ? data.roles : data.user?.role ? [data.user.role] : []
       if (this.user) localStorage.setItem(USER_KEY, JSON.stringify(this.user))
       localStorage.setItem(ROLES_KEY, JSON.stringify(this.roles))
+      useSchoolStore().adoptUserSchool(this.user)
     },
     setUser(user) {
       this.user = user || null
@@ -88,6 +90,7 @@ export const useUserStore = defineStore('user', {
       const me = await authApi.me()
       this.user = me
       localStorage.setItem(USER_KEY, JSON.stringify(me))
+      useSchoolStore().adoptUserSchool(me)
       try {
         const roles = await authApi.roles()
         this.roles = Array.isArray(roles) && roles.length ? roles : me?.role ? [me.role] : []
@@ -101,12 +104,14 @@ export const useUserStore = defineStore('user', {
       const user = await authApi.updateProfile(payload)
       this.user = user
       localStorage.setItem(USER_KEY, JSON.stringify(user))
+      useSchoolStore().adoptUserSchool(user)
       return user
     },
     async verifyStudent(payload) {
       const user = await authApi.verifyStudent(payload)
       this.user = user
       localStorage.setItem(USER_KEY, JSON.stringify(user))
+      useSchoolStore().adoptUserSchool(user)
       return user
     },
     async refreshUnread() {

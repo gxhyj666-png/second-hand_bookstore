@@ -176,7 +176,7 @@ function openSchools() {
 
 function chooseSchool(s) {
   if (s.id !== school.id) {
-    school.select(s)
+    school.select(s, true)
     showToast(`已切换到 ${s.name}`)
     loadRecommend()
   }

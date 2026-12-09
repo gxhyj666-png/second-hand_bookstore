@@ -28,10 +28,12 @@
 import { computed, onMounted, onUnmounted, watch } from 'vue'
 import { useRoute, useRouter } from 'vue-router'
 import { useUserStore } from '@/store/user'
+import { useSchoolStore } from '@/store/school'
 
 const route = useRoute()
 const router = useRouter()
 const store = useUserStore()
+const school = useSchoolStore()
 
 const TABS = ['/home', '/search', '/publish', '/orders', '/mine']
 const showTabbar = computed(() => TABS.includes(route.path))
@@ -76,6 +78,9 @@ watch(
 )
 
 onMounted(() => {
+  // 浏览学校跟着账号走：先按缓存资料对齐，再拉一次最新资料（换设备/改资料都能同步）
+  school.adoptUserSchool(store.user)
+  if (store.isLogin) store.fetchMe().catch(() => {})
   startPolling()
   document.addEventListener('visibilitychange', onVisibilityChange)
 })
