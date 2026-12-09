@@ -5,7 +5,7 @@
     <section class="hero card">
       <div class="hero-main">
         <div class="hero-title">想要的书，让同学送上门</div>
-        <div class="hero-sub">发布求购 · 自动匹配在售书 · 线下验货，2 元 / 本，支付后发布</div>
+        <div class="hero-sub">发布求购 · 自动匹配在售书 · 线下验货，2 元 / 本，微信扫码支付成功后发布</div>
       </div>
       <van-button size="small" type="primary" round @click="openPublish()">发布求购</van-button>
     </section>
@@ -154,14 +154,10 @@
         <p class="channel-amount">发布费用 <b>¥{{ pendingFee }}</b><span>（2 元 / 本）</span></p>
         <button class="channel-item" type="button" :disabled="submitting || !wechatAvailable" @click="payWithChannel('WECHAT')">
           <span class="ch-name">微信支付</span>
-          <span class="ch-desc">{{ wechatAvailable ? '微信扫码付款，支付成功后才发布求购' : '暂未开通：商户验签材料未就绪，请先用沙箱支付' }}</span>
-        </button>
-        <button class="channel-item" type="button" :disabled="submitting" @click="payWithChannel('MOCK')">
-          <span class="ch-name">沙箱支付（演示）</span>
-          <span class="ch-desc">无商户号时使用，立即到账并校验支付结果</span>
+          <span class="ch-desc">{{ wechatAvailable ? '微信扫码付款，支付到账后才发布求购' : '暂未开通：商户验签材料未就绪，暂时不能发布求购' }}</span>
         </button>
         <p v-if="!wechatAvailable && wechatHint" class="channel-tip">{{ wechatHint }}</p>
-        <p class="channel-tip">支付未到账时求购不会发布，也不会出现在广场。</p>
+        <p class="channel-tip">只支持微信扫码支付；支付未到账（含中途退出）时求购不会发布，也不会出现在广场。</p>
         <van-button plain block round :disabled="submitting" @click="cancelChannel">取消</van-button>
       </div>
     </van-popup>
@@ -523,13 +519,17 @@ function cancelChannel() {
 }
 
 /**
- * 选定渠道后才真正下单并支付：
- * - 微信：后端返回二维码，扫码 + 轮询到 OPEN 才算发布成功；
- * - 沙箱：立即到账，仍再查一次支付状态，确认 PAID/OPEN 才提示成功；
- * - 任何一步失败都提示「支付失败，求购未发布」，表单保持可重试。
+ * 只走真实微信支付：
+ * 后端返回二维码 → 扫码付款 → 轮询到 OPEN 才算发布成功；
+ * 中途退出、支付失败、二维码过期都保持「未发布」，表单可原地重试。
  */
 async function payWithChannel(channel) {
   if (submitting.value || !pendingPayload.value) return
+  if (channel !== 'WECHAT') return
+  if (!wechatAvailable.value) {
+    showToast('微信支付未开通，暂时不能发布求购')
+    return
+  }
   showChannel.value = false
   submitting.value = true
   try {
@@ -644,9 +644,13 @@ async function checkPayNow() {
 /** 二维码过期后重新下单（旧的预支付单会被关闭） */
 async function retryPay() {
   if (!payInfo.demandId) return
+  if (!wechatAvailable.value) {
+    showToast('微信支付未开通，暂时无法重新获取二维码')
+    return
+  }
   payInfo.loading = true
   try {
-    const res = await wantApi.pay(payInfo.demandId)
+    const res = await wantApi.pay(payInfo.demandId, 'WECHAT')
     if (res?.needPay) {
       payInfo.payNo = res.payNo || ''
       payInfo.qrImage = res.qrImage || ''
@@ -670,8 +674,12 @@ function closePay() {
 
 /** 「我的求购」里待支付的草稿：继续支付 */
 async function continuePay(item) {
+  if (!wechatAvailable.value) {
+    showToast('微信支付未开通，暂时无法完成支付')
+    return
+  }
   try {
-    const res = await wantApi.pay(item.id)
+    const res = await wantApi.pay(item.id, 'WECHAT')
     if (res?.needPay) {
       await openPay({ ...res, demand: { ...item, fee: item.fee } })
     } else {
