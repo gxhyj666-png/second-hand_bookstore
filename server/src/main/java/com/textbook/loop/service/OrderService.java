@@ -440,15 +440,22 @@ public class OrderService {
         if (order.getCollectStartedAt() == null) {
             order.setCollectStartedAt(LocalDateTime.now());
         }
+        String target;
         if (!ch.isEmpty()) {
-            order.setCollectChannel(ch);
-        } else if (order.getCollectChannel() == null || order.getCollectChannel().isEmpty()) {
+            target = ch;
+        } else {
+            // 未指定渠道时按卖家已绑定账户取默认值：双账户默认微信，只有一个账户就用那个
             SysUser seller = userMapper.selectById(order.getSellerId());
-            order.setCollectChannel(seller != null && seller.getPayWechatAccount() != null
-                    && !seller.getPayWechatAccount().isEmpty() ? "WECHAT"
-                    : seller != null && seller.getPayAlipayAccount() != null
-                    && !seller.getPayAlipayAccount().isEmpty() ? "ALIPAY" : "");
+            boolean hasWechat = seller != null && seller.getPayWechatAccount() != null
+                    && !seller.getPayWechatAccount().isBlank();
+            boolean hasAlipay = seller != null && seller.getPayAlipayAccount() != null
+                    && !seller.getPayAlipayAccount().isBlank();
+            target = hasWechat ? "WECHAT" : hasAlipay ? "ALIPAY" : "WECHAT";
         }
+        if (order.getCollectBuyerAt() != null && !target.equals(order.getCollectChannel())) {
+            throw BizException.conflict("买家已确认付款，不能更换收款渠道");
+        }
+        order.setCollectChannel(target);
         ordersMapper.updateById(order);
         noticeService.push(order.getBuyerId(), "ORDER", "卖家已发起货款收款",
                 "订单 " + orderNo + " 已发起收款（¥" + order.getAmount() + "），请按卖家收款码付款，付完点「我已付款」。",

@@ -162,7 +162,7 @@
               :loading="collecting"
               @click="startCollect(sellerPreferredChannel)"
             >
-              拉起支付（{{ sellerPreferredChannel === 'ALIPAY' ? '支付宝' : '微信' }}收款码）
+              拉起支付（{{ collectStartLabel }}收款码）
             </van-button>
             <p v-else class="muted tip-line">等待卖家发起收款，发起后这里会出现卖家的收款码。</p>
           </template>
@@ -170,15 +170,19 @@
             <div class="collect-channel">
               <span class="tag" :class="channelTone">{{ channelLabel }}</span>
               <span class="mono pay-account">{{ currentPayAccount || '卖家未填写账号' }}</span>
+            </div>
+            <div v-if="isSeller && bothChannels && !order.collectBuyerAt" class="channel-switch">
               <van-button
-                v-if="hasOtherChannel"
+                v-for="opt in sellerPayAccounts"
+                :key="opt.type"
                 size="mini"
-                plain
-                type="primary"
-                :disabled="order.collectBuyerAt && order.collectSellerAt"
-                @click="switchChannel"
+                round
+                :plain="opt.type !== collectChannel"
+                :type="opt.type === collectChannel ? 'primary' : 'default'"
+                :disabled="collecting"
+                @click="startCollect(opt.type)"
               >
-                改用{{ otherChannelLabel }}
+                {{ opt.label }}
               </van-button>
             </div>
             <div v-if="currentPayQr" class="collect-qr" @click="previewQr(currentPayQr)">
@@ -710,8 +714,16 @@ const sellerPreferredText = computed(() => {
 })
 /** 打开微信/支付宝 App 的 deep link 只在手机端给（桌面端点了也没反应） */
 const onMobileDevice = isMobile()
-const sellerPreferredChannel = computed(
-  () => order.value?.sellerPayPreferred || sellerPayAccounts.value[0]?.type || 'WECHAT'
+const sellerPreferredChannel = computed(() => {
+  const preferred = order.value?.sellerPayPreferred
+  const types = sellerPayAccounts.value.map((a) => a.type)
+  if (preferred && types.includes(preferred)) return preferred
+  return types[0] || 'WECHAT'
+})
+/** 双账户默认微信；只有一个账户就默认那个账户 */
+const bothChannels = computed(() => sellerPayAccounts.value.length > 1)
+const collectStartLabel = computed(() =>
+  bothChannels.value ? '微信/支付宝' : sellerPreferredChannel.value === 'ALIPAY' ? '支付宝' : '微信'
 )
 const collectDone = computed(() =>
   Boolean(order.value?.collectBuyerAt && order.value?.collectSellerAt)
@@ -724,10 +736,6 @@ const currentPayAccount = computed(
 const currentPayQr = computed(
   () => sellerPayAccounts.value.find((a) => a.type === collectChannel.value)?.qr || ''
 )
-const hasOtherChannel = computed(() =>
-  sellerPayAccounts.value.some((a) => a.type !== collectChannel.value)
-)
-const otherChannelLabel = computed(() => (collectChannel.value === 'ALIPAY' ? '微信' : '支付宝'))
 const cover = computed(() => usableCover(listing.value?.coverUrl))
 const condition = computed(() => listing.value?.conditionLevel || listing.value?.condition || '')
 const showCode = computed(() => isBuyer.value && ['WAIT_VERIFY', 'FROZEN'].includes(order.value?.status))
@@ -1055,7 +1063,7 @@ async function load() {
   clearTimer()
   try {
     order.value = await orderApi.detail(orderNo)
-    collectChannel.value = order.value.collectChannel || order.value.sellerPayPreferred || 'WECHAT'
+    collectChannel.value = order.value.collectChannel || sellerPreferredChannel.value
     await loadRefunds()
     restoreRefundId()
     await Promise.all([loadExtras(), loadMeets()])
@@ -1392,16 +1400,6 @@ async function startCollect(channel) {
   } finally {
     collecting.value = false
   }
-}
-
-/** 买卖双方都可切换查看渠道；卖家切换即重新发起收款（双方未确认前有效）。 */
-function switchChannel() {
-  const other = collectChannel.value === 'ALIPAY' ? 'WECHAT' : 'ALIPAY'
-  if (isSeller.value) {
-    startCollect(other)
-    return
-  }
-  collectChannel.value = other
 }
 
 async function confirmPaid() {
@@ -1995,6 +1993,14 @@ onBeforeUnmount(() => {
   font-size: 13px;
   color: var(--muted, #666);
   overflow-wrap: anywhere;
+}
+.channel-switch {
+  display: flex;
+  gap: 8px;
+  margin: 0 0 10px;
+}
+.channel-switch .van-button {
+  flex: 1;
 }
 .collect-qr {
   display: flex;
