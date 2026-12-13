@@ -176,6 +176,16 @@ $meet = Step '卖家发起约见 → 买家确认' {
     $c
 }
 
+$collect = Step '卖家发起收款 → 双方确认货款' {
+    if (-not $order) { throw '无订单' }
+    Api 'POST' "/v1/orders/$($order.orderNo)/collect" $sellerToken @{ channel = 'WECHAT' } | Out-Null
+    Api 'POST' "/v1/orders/$($order.orderNo)/collect/confirm" $buyerToken $null | Out-Null
+    Api 'POST' "/v1/orders/$($order.orderNo)/collect/confirm" $sellerToken $null | Out-Null
+    $d = Api 'GET' "/v1/orders/$($order.orderNo)" $buyerToken $null
+    if (-not $d.collectBuyerAt -or -not $d.collectSellerAt) { throw '货款确认时间缺失' }
+    $d
+}
+
 $done = Step '卖家核销 + 签到照片' {
     if (-not $order -or -not $codeInfo) { throw '缺少订单或核销码' }
     $o = Api 'POST' "/v1/orders/$($order.orderNo)/verify" $sellerToken @{

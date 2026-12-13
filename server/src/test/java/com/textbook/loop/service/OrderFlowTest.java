@@ -84,6 +84,13 @@ class OrderFlowTest {
         return orderService.confirmMeetChange(BUYER, orderNo);
     }
 
+    /** 待核销阶段的货款收款：卖家发起 + 买家「已付款」+ 卖家「已收款」，核销前置闸门。 */
+    private void collectPaid(String orderNo) {
+        orderService.collect(SELLER, orderNo, "WECHAT");
+        orderService.confirmCollect(BUYER, orderNo);
+        orderService.confirmCollect(SELLER, orderNo);
+    }
+
     private int bizCode(Runnable action) {
         BizException ex = assertThrows(BizException.class, action::run);
         return ex.getCode();
@@ -151,11 +158,36 @@ class OrderFlowTest {
     }
 
     @Test
+    @DisplayName("货款未确认时不能核销：买家、卖家都确认后才放行")
+    void verifyRequiresCollectConfirmed() {
+        BizListing listing = freshListing();
+        BizOrders created = orderService.create(BUYER, listing.getId(), null, "ut-collect-gate");
+        confirmAndAccept(created.getOrderNo());
+        String code = String.valueOf(orderService.verifyCode(created.getOrderNo(), BUYER).get("code"));
+
+        BizException ex = assertThrows(BizException.class,
+                () -> orderService.verify(SELLER, created.getOrderNo(), code, "ut-sign.jpg"));
+        assertEquals(40900, ex.getCode());
+        assertTrue(ex.getMessage().contains("货款"), ex.getMessage());
+
+        // 只有买家确认「我已付款」：仍不能核销
+        orderService.collect(SELLER, created.getOrderNo(), "ALIPAY");
+        orderService.confirmCollect(BUYER, created.getOrderNo());
+        assertEquals(40900, bizCode(() -> orderService.verify(SELLER, created.getOrderNo(), code, "ut-sign.jpg")));
+
+        // 卖家也确认「我已收到款」：放行
+        orderService.confirmCollect(SELLER, created.getOrderNo());
+        BizOrders verified = orderService.verify(SELLER, created.getOrderNo(), code, "ut-sign.jpg");
+        assertEquals("WAIT_CONFIRM", verified.getStatus());
+    }
+
+    @Test
     @DisplayName("核销码过期：把有效期改到过去，核销必须被拒")
     void expiredVerifyCodeIsRejected() {
         BizListing listing = freshListing();
         BizOrders created = orderService.create(BUYER, listing.getId(), null, "ut-code-expire");
         confirmAndAccept(created.getOrderNo());
+        collectPaid(created.getOrderNo());
 
         Map<String, Object> codeView = orderService.verifyCode(created.getOrderNo(), BUYER);
         String code = String.valueOf(codeView.get("code"));
@@ -178,6 +210,7 @@ class OrderFlowTest {
         BizListing listing = freshListing();
         BizOrders created = orderService.create(BUYER, listing.getId(), null, "ut-code-wrong");
         confirmAndAccept(created.getOrderNo());
+        collectPaid(created.getOrderNo());
         String right = String.valueOf(orderService.verifyCode(created.getOrderNo(), BUYER).get("code"));
         String wrong = right.equals("000000") ? "111111" : "000000";
 
@@ -192,6 +225,7 @@ class OrderFlowTest {
         BizListing listing = freshListing();
         BizOrders created = orderService.create(BUYER, listing.getId(), null, "ut-refund-once");
         confirmAndAccept(created.getOrderNo());
+        collectPaid(created.getOrderNo());
         String code = String.valueOf(orderService.verifyCode(created.getOrderNo(), BUYER).get("code"));
         BizOrders done = orderService.verify(SELLER, created.getOrderNo(), code, "ut-sign.jpg");
         assertEquals("WAIT_CONFIRM", done.getStatus());
@@ -216,6 +250,7 @@ class OrderFlowTest {
         assertEquals("WAIT_VERIFY", accepted.getStatus());
         assertEquals("PAID", accepted.getFeeStatus());
         assertEquals(new BigDecimal("2.00"), accepted.getCommission());
+        collectPaid(created.getOrderNo());
 
         String code = String.valueOf(orderService.verifyCode(created.getOrderNo(), BUYER).get("code"));
         BizOrders done = orderService.verify(SELLER, created.getOrderNo(), code, "ut-sign.jpg");
@@ -236,6 +271,7 @@ class OrderFlowTest {
         BizListing listing = freshListing();
         BizOrders created = orderService.create(BUYER, listing.getId(), null, "ut-fee-refund");
         confirmAndAccept(created.getOrderNo());
+        collectPaid(created.getOrderNo());
         String code = String.valueOf(orderService.verifyCode(created.getOrderNo(), BUYER).get("code"));
         BizOrders done = orderService.verify(SELLER, created.getOrderNo(), code, "ut-sign.jpg");
         done = completeBoth(created.getOrderNo());
@@ -260,6 +296,7 @@ class OrderFlowTest {
         BizListing listing = freshListing();
         BizOrders created = orderService.create(BUYER, listing.getId(), null, "ut-autocomplete");
         confirmAndAccept(created.getOrderNo());
+        collectPaid(created.getOrderNo());
         String code = String.valueOf(orderService.verifyCode(created.getOrderNo(), BUYER).get("code"));
         BizOrders verified = orderService.verify(SELLER, created.getOrderNo(), code, "ut-sign.jpg");
         assertEquals("WAIT_CONFIRM", verified.getStatus());
@@ -280,6 +317,7 @@ class OrderFlowTest {
         BizListing listing = freshListing();
         BizOrders created = orderService.create(BUYER, listing.getId(), null, "ut-auto-24h");
         confirmAndAccept(created.getOrderNo());
+        collectPaid(created.getOrderNo());
         String code = String.valueOf(orderService.verifyCode(created.getOrderNo(), BUYER).get("code"));
         orderService.verify(SELLER, created.getOrderNo(), code, "ut-sign.jpg");
         ordersMapper.update(null, new com.baomidou.mybatisplus.core.conditions.update.LambdaUpdateWrapper<BizOrders>()

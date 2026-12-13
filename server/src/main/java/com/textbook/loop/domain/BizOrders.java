@@ -97,6 +97,18 @@ public class BizOrders implements Serializable {
     /** 核销后无人确认时的自动完成时间（默认 24 小时） */
     private LocalDateTime autoCompleteAt;
 
+    /** 卖家发起货款收款的时间（待核销阶段） */
+    private LocalDateTime collectStartedAt;
+
+    /** 卖家发起收款时选择的渠道：WECHAT/ALIPAY（空表示未选择） */
+    private String collectChannel;
+
+    /** 买家确认已付款的时间 */
+    private LocalDateTime collectBuyerAt;
+
+    /** 卖家确认已收款的时间 */
+    private LocalDateTime collectSellerAt;
+
     /** 商户订单所属商户 ID，0 为个人 */
     private Long merchantId;
 
@@ -146,4 +158,12 @@ public class BizOrders implements Serializable {
     /** 卖家偏好收款渠道：WECHAT/ALIPAY（都有时微信优先，空表示未绑定） */
     @TableField(exist = false)
     private String sellerPayPreferred;
+
+    /** 卖家微信收款码图片 */
+    @TableField(exist = false)
+    private String sellerPayWechatQr;
+
+    /** 卖家支付宝收款码图片 */
+    @TableField(exist = false)
+    private String sellerPayAlipayQr;
 }

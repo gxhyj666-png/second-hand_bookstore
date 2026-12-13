@@ -420,6 +420,78 @@ public class OrderService {
         return map;
     }
 
+    /**
+     * 卖家在待核销阶段发起货款收款：金额 = 订单成交价（平台不代收，只展示卖家收款账号/收款码），
+     * 渠道优先用卖家绑定偏好，也允许这次临时改一种。
+     */
+    @Transactional
+    public BizOrders collect(Long userId, String orderNo, String channel) {
+        BizOrders order = byNo(orderNo);
+        if (!order.getSellerId().equals(userId)) {
+            throw BizException.forbidden("只有卖家可以发起收款");
+        }
+        if (!"WAIT_VERIFY".equals(order.getStatus())) {
+            throw BizException.conflict("订单当前状态不可发起收款：" + order.getStatus());
+        }
+        String ch = channel == null ? "" : channel.trim().toUpperCase();
+        if (!ch.isEmpty() && !"WECHAT".equals(ch) && !"ALIPAY".equals(ch)) {
+            throw BizException.badRequest("收款渠道只能是微信或支付宝");
+        }
+        if (order.getCollectStartedAt() == null) {
+            order.setCollectStartedAt(LocalDateTime.now());
+        }
+        if (!ch.isEmpty()) {
+            order.setCollectChannel(ch);
+        } else if (order.getCollectChannel() == null || order.getCollectChannel().isEmpty()) {
+            SysUser seller = userMapper.selectById(order.getSellerId());
+            order.setCollectChannel(seller != null && seller.getPayWechatAccount() != null
+                    && !seller.getPayWechatAccount().isEmpty() ? "WECHAT"
+                    : seller != null && seller.getPayAlipayAccount() != null
+                    && !seller.getPayAlipayAccount().isEmpty() ? "ALIPAY" : "");
+        }
+        ordersMapper.updateById(order);
+        noticeService.push(order.getBuyerId(), "ORDER", "卖家已发起货款收款",
+                "订单 " + orderNo + " 已发起收款（¥" + order.getAmount() + "），请按卖家收款码付款，付完点「我已付款」。",
+                "ORDER", order.getId());
+        return order;
+    }
+
+    /** 双方各自确认货款结清：买家点「我已付款」、卖家点「我已收到款」，都确认后才允许核销。 */
+    @Transactional
+    public BizOrders confirmCollect(Long userId, String orderNo) {
+        BizOrders order = byNo(orderNo);
+        boolean buyer = order.getBuyerId().equals(userId);
+        boolean seller = order.getSellerId().equals(userId);
+        if (!buyer && !seller) {
+            throw BizException.forbidden("无权操作该订单");
+        }
+        if (!"WAIT_VERIFY".equals(order.getStatus())) {
+            throw BizException.conflict("订单当前状态不可确认收款：" + order.getStatus());
+        }
+        if (order.getCollectStartedAt() == null) {
+            throw BizException.conflict("卖家尚未发起收款");
+        }
+        LocalDateTime now = LocalDateTime.now();
+        if (buyer && order.getCollectBuyerAt() == null) {
+            order.setCollectBuyerAt(now);
+        } else if (seller && order.getCollectSellerAt() == null) {
+            order.setCollectSellerAt(now);
+        }
+        ordersMapper.updateById(order);
+        if (order.getCollectBuyerAt() != null && order.getCollectSellerAt() != null) {
+            noticeService.push(order.getSellerId(), "ORDER", "货款已确认",
+                    "订单 " + orderNo + " 买卖双方已确认货款结清，可以核销了。", "ORDER", order.getId());
+            noticeService.push(order.getBuyerId(), "ORDER", "货款已确认",
+                    "订单 " + orderNo + " 货款已双方确认，等待卖家核销。", "ORDER", order.getId());
+        } else {
+            noticeService.push(buyer ? order.getSellerId() : order.getBuyerId(), "ORDER",
+                    buyer ? "买家已确认付款" : "卖家已确认收款",
+                    "订单 " + orderNo + " 的" + (buyer ? "买家已确认付款" : "卖家已确认收款") + "，请你也确认。",
+                    "ORDER", order.getId());
+        }
+        return order;
+    }
+
     /** 卖家线下核销：核对 6 位码与有效期并记录签到照片。核销只代表「书已当面交付」，订单进入待双方确认。 */
     @Transactional
     public BizOrders verify(Long operatorId, String orderNo, String code, String signPhotoUrl) {
@@ -434,6 +506,9 @@ public class OrderService {
         }
         if (!"WAIT_VERIFY".equals(order.getStatus())) {
             throw BizException.conflict("订单当前状态不可核销：" + order.getStatus());
+        }
+        if (order.getCollectBuyerAt() == null || order.getCollectSellerAt() == null) {
+            throw BizException.conflict("买卖双方确认货款已结清后才能核销");
         }
         if (order.getVerifyCode() == null || order.getVerifyCode().isBlank()) {
             throw BizException.conflict("买家尚未生成核销码");
@@ -1044,6 +1119,8 @@ public class OrderService {
             order.setSellerPayWechat(wechat);
             order.setSellerPayAlipay(alipay);
             order.setSellerPayPreferred(!wechat.isEmpty() ? "WECHAT" : (!alipay.isEmpty() ? "ALIPAY" : ""));
+            order.setSellerPayWechatQr(seller.getPayWechatQr() == null ? "" : seller.getPayWechatQr());
+            order.setSellerPayAlipayQr(seller.getPayAlipayQr() == null ? "" : seller.getPayAlipayQr());
         }
         return order;
     }

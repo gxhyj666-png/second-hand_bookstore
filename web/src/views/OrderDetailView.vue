@@ -112,11 +112,13 @@
           <div class="sign-wrap">
             <DemoUploader v-model="verifyForm.signPhotoUrl" label="签到照片" file-key="sign" />
           </div>
+          <p v-if="!collectDone" class="muted tip-line">买家与卖家都确认货款结清后，才能核销订单。</p>
           <van-button
             block
             round
             type="primary"
             class="submit-btn"
+            :disabled="!collectDone"
             :loading="verifying"
             loading-text="核销中"
             @click="submitVerify"
@@ -135,6 +137,97 @@
             重新生成核销码
           </van-button>
           <p class="muted tip-line">买家核销码失效或未出示时，由你重新生成，旧码立即作废。</p>
+        </section>
+
+        <!-- 货款收款：卖家待核销阶段发起，展示收款码；买卖双方各自确认后核销 -->
+        <section v-if="order.status === 'WAIT_VERIFY'" class="card collect-card">
+          <div class="between">
+            <h2 class="card-title">货款收款</h2>
+            <span class="tag" :class="collectDone ? 'ok' : order.collectStartedAt ? 'warn' : 'info'">
+              {{ collectDone ? '双方已确认' : order.collectStartedAt ? '待双方确认' : '未发起' }}
+            </span>
+          </div>
+          <p class="muted tip-line">
+            货款线下当面结清，平台不代收、也不绑定支付金额（个人收款码无法带金额）。卖家发起后，买家扫码或转账付款，双方各自点确认后才可以核销。
+          </p>
+          <p class="collect-amount">应付货款 <strong>{{ money(order.amount) }}</strong></p>
+
+          <template v-if="!order.collectStartedAt">
+            <van-button
+              v-if="isSeller"
+              block
+              round
+              type="primary"
+              class="submit-btn"
+              :loading="collecting"
+              @click="startCollect(sellerPreferredChannel)"
+            >
+              发起收款（{{ sellerPreferredChannel === 'ALIPAY' ? '支付宝' : '微信' }}）
+            </van-button>
+            <p v-else class="muted tip-line">等待卖家发起收款，发起后这里会出现卖家的收款码。</p>
+          </template>
+          <template v-else>
+            <div class="collect-channel">
+              <span class="tag" :class="channelTone">{{ channelLabel }}</span>
+              <span class="mono pay-account">{{ currentPayAccount || '卖家未填写账号' }}</span>
+              <van-button
+                v-if="hasOtherChannel"
+                size="mini"
+                plain
+                type="primary"
+                :disabled="order.collectBuyerAt && order.collectSellerAt"
+                @click="switchChannel"
+              >
+                改用{{ otherChannelLabel }}
+              </van-button>
+            </div>
+            <div v-if="currentPayQr" class="collect-qr" @click="previewQr(currentPayQr)">
+              <img :src="mediaUrl(currentPayQr)" alt="卖家收款码" />
+              <p class="muted">长按识别或扫码付款，金额 {{ money(order.amount) }}</p>
+            </div>
+            <p v-else class="muted tip-line">
+              卖家没有上传{{ channelLabel }}收款码，请按上面的账号当面转账 {{ money(order.amount) }}。
+            </p>
+            <div class="collect-actions">
+              <van-button
+                v-if="onMobileDevice"
+                block
+                round
+                plain
+                type="primary"
+                class="submit-btn"
+                @click="openPayApp"
+              >
+                打开{{ channelLabel }}
+              </van-button>
+              <van-button
+                v-if="isBuyer && !order.collectBuyerAt"
+                block
+                round
+                type="primary"
+                class="submit-btn"
+                :loading="collecting"
+                @click="confirmPaid"
+              >
+                我已付款
+              </van-button>
+              <van-button
+                v-if="isSeller && !order.collectSellerAt"
+                block
+                round
+                type="primary"
+                class="submit-btn"
+                :loading="collecting"
+                @click="confirmPaid"
+              >
+                我已收到款
+              </van-button>
+            </div>
+            <p class="muted confirm-state">
+              买家：{{ order.collectBuyerAt ? '已确认付款' : '未确认' }} · 卖家：{{ order.collectSellerAt ? '已确认收款' : '未确认' }}
+            </p>
+            <p v-if="!collectDone" class="muted tip-line">双方都确认货款结清后，卖家才能核销订单。</p>
+          </template>
         </section>
 
         <!-- 确认完成 -->
@@ -516,7 +609,7 @@
 <script setup>
 import { computed, onBeforeUnmount, onMounted, reactive, ref } from 'vue'
 import { useRoute, useRouter } from 'vue-router'
-import { showConfirmDialog, showToast } from 'vant'
+import { showConfirmDialog, showImagePreview, showToast } from 'vant'
 import { conversationApi, listingApi, orderApi, payApi, pickupApi } from '@/api'
 import { clientTag, isMobile, isWechatBrowser, jumpToPay, takePendingPay } from '@/utils/client'
 import { useUserStore } from '@/store/user'
@@ -524,6 +617,7 @@ import {
   MEET_TYPE,
   conditionText,
   meetStatusText,
+  mediaUrl,
   money,
   orderStatusText,
   remainText,
@@ -556,6 +650,8 @@ const confirmingMeet = ref(false)
 const changingMeet = ref(false)
 const cancelling = ref(false)
 const verifying = ref(false)
+const collecting = ref(false)
+const collectChannel = ref('')
 const signing = ref(false)
 const finishingOrder = ref(false)
 const regenerating = ref(false)
@@ -595,8 +691,8 @@ const sellerPayAccounts = computed(() => {
   const o = order.value
   if (!o) return []
   const list = []
-  if (o.sellerPayWechat) list.push({ type: 'WECHAT', label: '微信', account: o.sellerPayWechat })
-  if (o.sellerPayAlipay) list.push({ type: 'ALIPAY', label: '支付宝', account: o.sellerPayAlipay })
+  if (o.sellerPayWechat) list.push({ type: 'WECHAT', label: '微信', account: o.sellerPayWechat, qr: o.sellerPayWechatQr || '' })
+  if (o.sellerPayAlipay) list.push({ type: 'ALIPAY', label: '支付宝', account: o.sellerPayAlipay, qr: o.sellerPayAlipayQr || '' })
   return list
 })
 const sellerPreferredText = computed(() => {
@@ -605,6 +701,26 @@ const sellerPreferredText = computed(() => {
   if (p === 'ALIPAY') return '支付宝'
   return ''
 })
+/** 打开微信/支付宝 App 的 deep link 只在手机端给（桌面端点了也没反应） */
+const onMobileDevice = isMobile()
+const sellerPreferredChannel = computed(
+  () => order.value?.sellerPayPreferred || sellerPayAccounts.value[0]?.type || 'WECHAT'
+)
+const collectDone = computed(() =>
+  Boolean(order.value?.collectBuyerAt && order.value?.collectSellerAt)
+)
+const channelLabel = computed(() => (collectChannel.value === 'ALIPAY' ? '支付宝' : '微信'))
+const channelTone = computed(() => (collectChannel.value === 'ALIPAY' ? 'info' : 'ok'))
+const currentPayAccount = computed(
+  () => sellerPayAccounts.value.find((a) => a.type === collectChannel.value)?.account || ''
+)
+const currentPayQr = computed(
+  () => sellerPayAccounts.value.find((a) => a.type === collectChannel.value)?.qr || ''
+)
+const hasOtherChannel = computed(() =>
+  sellerPayAccounts.value.some((a) => a.type !== collectChannel.value)
+)
+const otherChannelLabel = computed(() => (collectChannel.value === 'ALIPAY' ? '微信' : '支付宝'))
 const cover = computed(() => usableCover(listing.value?.coverUrl))
 const condition = computed(() => listing.value?.conditionLevel || listing.value?.condition || '')
 const showCode = computed(() => isBuyer.value && ['WAIT_VERIFY', 'FROZEN'].includes(order.value?.status))
@@ -932,6 +1048,7 @@ async function load() {
   clearTimer()
   try {
     order.value = await orderApi.detail(orderNo)
+    collectChannel.value = order.value.collectChannel || order.value.sellerPayPreferred || 'WECHAT'
     await loadRefunds()
     restoreRefundId()
     await Promise.all([loadExtras(), loadMeets()])
@@ -1256,8 +1373,65 @@ async function regenerateCode() {
   }
 }
 
+async function startCollect(channel) {
+  if (collecting.value) return
+  collecting.value = true
+  try {
+    await orderApi.collect(orderNo, channel || sellerPreferredChannel.value)
+    showToast('已发起收款，等待双方确认货款')
+    await load()
+  } catch {
+    // 请求层已提示
+  } finally {
+    collecting.value = false
+  }
+}
+
+/** 买卖双方都可切换查看渠道；卖家切换即重新发起收款（双方未确认前有效）。 */
+function switchChannel() {
+  const other = collectChannel.value === 'ALIPAY' ? 'WECHAT' : 'ALIPAY'
+  if (isSeller.value) {
+    startCollect(other)
+    return
+  }
+  collectChannel.value = other
+}
+
+async function confirmPaid() {
+  if (collecting.value) return
+  collecting.value = true
+  try {
+    await orderApi.confirmCollect(orderNo)
+    showToast(isSeller.value ? '已确认收到货款' : '已确认付款')
+    await load()
+  } catch {
+    // 请求层已提示
+  } finally {
+    collecting.value = false
+  }
+}
+
+function previewQr(url) {
+  showImagePreview({ images: [mediaUrl(url)], closeable: true })
+}
+
+/** 无支付资质阶段只做「打开 App」：微信/支付宝扫码页，金额仍需用户自己输入。 */
+function openPayApp() {
+  const scheme =
+    collectChannel.value === 'ALIPAY'
+      ? 'alipays://platformapi/startapp?appId=20000056'
+      : 'weixin://scanqrcode'
+  try {
+    window.location.href = scheme
+  } catch {
+    // 部分浏览器会拦截外部 scheme，下面提示让用户直接扫码
+  }
+  showToast('已尝试打开 App；若未跳转，请直接扫上方收款码')
+}
+
 async function submitVerify() {
   if (verifying.value) return
+  if (!collectDone.value) return showToast('买卖双方确认货款结清后才能核销')
   if (!/^\d{4,6}$/.test(verifyForm.code.trim())) return showToast('请输入买家出示的核销码')
   if (!verifyForm.signPhotoUrl) return showToast('请上传签到照片')
   verifying.value = true
@@ -1773,6 +1947,49 @@ onBeforeUnmount(() => {
   background: var(--brand, #2f6b4f);
   color: #fff;
   font-size: 11px;
+}
+.collect-amount {
+  margin: 4px 0 10px;
+  font-size: 14px;
+}
+.collect-amount strong {
+  font-size: 22px;
+  color: var(--price, #e4393c);
+}
+.collect-channel {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  margin-bottom: 10px;
+}
+.pay-account {
+  flex: 1;
+  min-width: 0;
+  font-size: 13px;
+  color: var(--muted, #666);
+  overflow-wrap: anywhere;
+}
+.collect-qr {
+  display: flex;
+  flex-direction: column;
+  align-items: center;
+  gap: 6px;
+  padding: 10px;
+  border: 1px dashed var(--line, #ddd);
+  border-radius: 12px;
+  cursor: pointer;
+}
+.collect-qr img {
+  width: min(240px, 70vw);
+  height: auto;
+  border-radius: 8px;
+}
+.collect-qr p {
+  margin: 0;
+  font-size: 12px;
+}
+.collect-actions {
+  margin-top: 4px;
 }
 .sign-wrap {
   max-width: 160px;

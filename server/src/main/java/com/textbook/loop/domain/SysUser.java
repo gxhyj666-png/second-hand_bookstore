@@ -100,6 +100,12 @@ public class SysUser implements Serializable {
     /** 绑定的支付宝收款账号（线下收款信息，平台不代收货款） */
     private String payAlipayAccount;
 
+    /** 微信收款码图片地址（卖家上传，买家扫码/长按识别付款） */
+    private String payWechatQr;
+
+    /** 支付宝收款码图片地址 */
+    private String payAlipayQr;
+
     /** UNVERIFIED/PENDING/VERIFIED/REJECTED */
     private String verifyState;
 

@@ -43,7 +43,7 @@ public class AuthController {
     public record PasswordReq(String oldPassword, String newPassword) {
     }
 
-    public record PayAccountsReq(String wechat, String alipay) {
+    public record PayAccountsReq(String wechat, String alipay, String wechatQr, String alipayQr) {
     }
 
     @PostMapping("/register")
@@ -102,6 +102,7 @@ public class AuthController {
     @PutMapping("/pay-accounts")
     public ApiResponse<java.util.Map<String, String>> savePayAccounts(@RequestBody PayAccountsReq req) {
         return ApiResponse.ok(authService.updatePayAccounts(UserContext.requireUserId(),
-                req == null ? null : req.wechat(), req == null ? null : req.alipay()));
+                req == null ? null : req.wechat(), req == null ? null : req.alipay(),
+                req == null ? null : req.wechatQr(), req == null ? null : req.alipayQr()));
     }
 }

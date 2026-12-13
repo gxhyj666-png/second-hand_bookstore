@@ -42,6 +42,7 @@ public class DataInitializer implements CommandLineRunner {
         Long count = jdbc.queryForObject("select count(*) from sys_user", Long.class);
         if (count != null && count > 0) {
             migrateUserPayAccounts();
+            migrateOrderCollect();
             migrateListingBookMeta();
             migratePickupPointOwner();
             migrateRoleModel();
@@ -798,24 +799,54 @@ public class DataInitializer implements CommandLineRunner {
     }
 
     /**
-     * 卖家「绑定交易账户」：sys_user 新增两个线下收款账号列（平台不代收货款，仅作付款渠道说明与默认偏好）。
+     * 卖家「绑定交易账户」：sys_user 的线下收款账号与收款码列（平台不代收货款，仅作付款渠道说明与默认偏好）。
      * 老 H2/MySQL 库启动时按列存在性幂等补列；新库由 schema.sql 直接建好。
      */
     private void migrateUserPayAccounts() {
         try {
-            Integer cnt = jdbc.queryForObject(
-                    "select count(*) from information_schema.columns "
-                            + "where lower(table_name)='sys_user' and lower(column_name)='pay_wechat_account'",
-                    Integer.class);
-            if (cnt != null && cnt > 0) {
-                return;
-            }
-            jdbc.execute("alter table sys_user add column pay_wechat_account varchar(64) not null default ''");
-            jdbc.execute("alter table sys_user add column pay_alipay_account varchar(64) not null default ''");
-            log.info("用户表补列：sys_user.pay_wechat_account / pay_alipay_account");
+            addColumnIfMissing("sys_user", "pay_wechat_account",
+                    "alter table sys_user add column pay_wechat_account varchar(64) not null default ''");
+            addColumnIfMissing("sys_user", "pay_alipay_account",
+                    "alter table sys_user add column pay_alipay_account varchar(64) not null default ''");
+            addColumnIfMissing("sys_user", "pay_wechat_qr",
+                    "alter table sys_user add column pay_wechat_qr varchar(255) not null default ''");
+            addColumnIfMissing("sys_user", "pay_alipay_qr",
+                    "alter table sys_user add column pay_alipay_qr varchar(255) not null default ''");
         } catch (RuntimeException e) {
             log.warn("绑定交易账户字段迁移跳过：{}", e.getMessage());
         }
+    }
+
+    /**
+     * 待核销阶段的货款收款确认：biz_orders 新增「发起收款 / 双方确认付款」四列。
+     * 平台不代收货款，只记录双方是否已确认结清，核销前必须双方都确认。
+     */
+    private void migrateOrderCollect() {
+        try {
+            addColumnIfMissing("biz_orders", "collect_started_at",
+                    "alter table biz_orders add column collect_started_at datetime null");
+            addColumnIfMissing("biz_orders", "collect_channel",
+                    "alter table biz_orders add column collect_channel varchar(16) not null default ''");
+            addColumnIfMissing("biz_orders", "collect_buyer_at",
+                    "alter table biz_orders add column collect_buyer_at datetime null");
+            addColumnIfMissing("biz_orders", "collect_seller_at",
+                    "alter table biz_orders add column collect_seller_at datetime null");
+        } catch (RuntimeException e) {
+            log.warn("订单收款确认字段迁移跳过：{}", e.getMessage());
+        }
+    }
+
+    /** 通用补列：按 information_schema 判断列是否存在，不存在才执行 DDL（H2 / MySQL 通用）。 */
+    private void addColumnIfMissing(String table, String column, String ddl) {
+        Integer cnt = jdbc.queryForObject(
+                "select count(*) from information_schema.columns "
+                        + "where lower(table_name)='" + table + "' and lower(column_name)='" + column + "'",
+                Integer.class);
+        if (cnt != null && cnt > 0) {
+            return;
+        }
+        jdbc.execute(ddl);
+        log.info("补列：{}.{}", table, column);
     }
 
     /**

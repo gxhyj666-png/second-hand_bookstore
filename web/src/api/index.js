@@ -92,6 +92,9 @@ export const orderApi = {
   verifyCode: (orderNo) => request.get(`/v1/orders/${orderNo}/verify-code`),
   regenerateVerifyCode: (orderNo) => request.post(`/v1/orders/${orderNo}/verify-code/regenerate`),
   verify: (orderNo, data) => request.post(`/v1/orders/${orderNo}/verify`, data), // 卖家 { code, signPhotoUrl }
+  collect: (orderNo, channel) =>
+    request.post(`/v1/orders/${orderNo}/collect`, channel ? { channel } : undefined), // 卖家发起货款收款
+  confirmCollect: (orderNo) => request.post(`/v1/orders/${orderNo}/collect/confirm`), // 买家/卖家各自确认货款结清
   buyerSign: (orderNo, data) => request.post(`/v1/orders/${orderNo}/buyer-sign`, data), // 买家 { photoUrl, lat, lng }
   confirmComplete: (orderNo) => request.post(`/v1/orders/${orderNo}/confirm-complete`), // 双方各自确认完成
   meets: (orderNo) => request.get(`/v1/orders/${orderNo}/meets`),

@@ -299,23 +299,33 @@ public class AuthService {
      */
     public java.util.Map<String, String> payAccounts(Long userId) {
         SysUser user = me(userId);
-        return payAccountsView(user.getPayWechatAccount(), user.getPayAlipayAccount());
+        return payAccountsView(user.getPayWechatAccount(), user.getPayAlipayAccount(),
+                user.getPayWechatQr(), user.getPayAlipayQr());
     }
 
-    public java.util.Map<String, String> updatePayAccounts(Long userId, String wechat, String alipay) {
+    public java.util.Map<String, String> updatePayAccounts(Long userId, String wechat, String alipay,
+                                                           String wechatQr, String alipayQr) {
         SysUser user = me(userId);
         String w = normalizeAccount(wechat, "微信");
         String a = normalizeAccount(alipay, "支付宝");
+        String wq = normalizeQr(wechatQr, "微信收款码");
+        String aq = normalizeQr(alipayQr, "支付宝收款码");
         user.setPayWechatAccount(w);
         user.setPayAlipayAccount(a);
+        user.setPayWechatQr(wq);
+        user.setPayAlipayQr(aq);
         userMapper.updateById(user);
-        return payAccountsView(w, a);
+        return payAccountsView(w, a, wq, aq);
     }
 
-    private static java.util.Map<String, String> payAccountsView(String wechat, String alipay) {
+    private static java.util.Map<String, String> payAccountsView(String wechat, String alipay,
+                                                                 String wechatQr, String alipayQr) {
         String w = wechat == null ? "" : wechat.trim();
         String a = alipay == null ? "" : alipay.trim();
-        return java.util.Map.of("wechat", w, "alipay", a, "preferred", preferredChannel(w, a));
+        String wq = wechatQr == null ? "" : wechatQr.trim();
+        String aq = alipayQr == null ? "" : alipayQr.trim();
+        return java.util.Map.of("wechat", w, "alipay", a, "wechatQr", wq, "alipayQr", aq,
+                "preferred", preferredChannel(w, a));
     }
 
     /** 都有绑定则微信优先（作者口径）；都没有返回空串，前端提示「去绑定」。 */
@@ -339,6 +349,18 @@ public class AuthService {
         }
         if (value.contains(" ") || value.contains("\n") || value.contains("\t")) {
             throw BizException.badRequest(label + "收款账号不能包含空格");
+        }
+        return value;
+    }
+
+    /** 收款码图片地址：上传接口返回的站内路径或 http(s) 地址，最长 255。 */
+    private static String normalizeQr(String raw, String label) {
+        if (raw == null) {
+            return "";
+        }
+        String value = raw.trim();
+        if (value.length() > 255) {
+            throw BizException.badRequest(label + "图片地址过长");
         }
         return value;
     }

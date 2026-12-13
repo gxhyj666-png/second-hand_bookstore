@@ -144,6 +144,12 @@ async function schoolGeo() {
   return { lat: Number(hit.latitude ?? 25.27), lng: Number(hit.longitude ?? 110.29) };
 }
 
+async function settleCollect(orderNo, buyerToken, sellerToken, channel = 'WECHAT') {
+  await api('POST', `/v1/orders/${orderNo}/collect`, { token: sellerToken, body: { channel } });
+  await api('POST', `/v1/orders/${orderNo}/collect/confirm`, { token: buyerToken });
+  await api('POST', `/v1/orders/${orderNo}/collect/confirm`, { token: sellerToken });
+}
+
 async function completeOrder(buyerToken, sellerToken, listingId) {
   const order = await api('POST', '/v1/orders', {
     token: buyerToken,
@@ -157,6 +163,7 @@ async function completeOrder(buyerToken, sellerToken, listingId) {
   });
   await api('POST', `/v1/orders/meets/${meet.id}/confirm`, { token: buyerToken, body: { agreed: true, note: 'ok' } });
   const code = await api('GET', `/v1/orders/${order.orderNo}/verify-code`, { token: buyerToken });
+  await settleCollect(order.orderNo, buyerToken, sellerToken);
   let done = await api('POST', `/v1/orders/${order.orderNo}/verify`, {
     token: sellerToken,
     body: { code: code.code, signPhotoUrl: 'demo/sign-flow.jpg' },
@@ -743,6 +750,21 @@ await step('约见：发起 / 查询 / 确认', async () => {
   if (!rows.some((x) => x.id === m.id)) throw new Error('约见列表缺少刚发起的记录');
   await api('POST', `/v1/orders/meets/${m.id}/confirm`, { token: buyerToken, body: { agreed: true, note: '确认' } });
   return `meetId=${m.id}`;
+});
+
+await expectFail(
+  '未确认货款不能核销（应 40900）',
+  () => api('POST', `/v1/orders/${order.orderNo}/verify`, { token: sellerToken, body: { code: '000000', signPhotoUrl: 'demo/x.jpg' } }),
+  /40900/
+);
+
+await step('卖家发起收款 → 双方确认货款', async () => {
+  await settleCollect(order.orderNo, buyerToken, sellerToken, 'ALIPAY');
+  const d = await api('GET', `/v1/orders/${order.orderNo}`, { token: buyerToken });
+  if (!d.collectStartedAt) throw new Error('缺少 collectStartedAt');
+  if (d.collectChannel !== 'ALIPAY') throw new Error(`收款渠道应为 ALIPAY：${d.collectChannel}`);
+  if (!d.collectBuyerAt || !d.collectSellerAt) throw new Error('双方确认时间缺失');
+  return `channel=${d.collectChannel} buyer=${d.collectBuyerAt} seller=${d.collectSellerAt}`;
 });
 
 await expectFail(
@@ -1759,6 +1781,7 @@ await step('分销只结算直接下线：成交核销并双方确认后一级 1
   });
   await api('POST', `/v1/orders/meets/${meet.id}/confirm`, { token: buyerToken, body: { agreed: true, note: 'ok' } });
   const code = await api('GET', `/v1/orders/${order.orderNo}/verify-code`, { token: buyerToken });
+  await settleCollect(order.orderNo, buyerToken, p2Seller3Token);
   const verified = await api('POST', `/v1/orders/${order.orderNo}/verify`, {
     token: p2Seller3Token,
     body: { code: code.code, signPhotoUrl: 'demo/sign-flow.jpg' },

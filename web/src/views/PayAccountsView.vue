@@ -13,6 +13,10 @@
           <van-icon name="info-o" />
           微信和支付宝都绑定时，系统默认提醒买家优先用微信；买家付款时也可以自行改用另一种。
         </p>
+        <p class="tip">
+          <van-icon name="qr" />
+          建议上传收款码截图：买家在「待核销」订单里点卖家发起的收款，就能直接看到你的收款码，金额以订单成交价为准。
+        </p>
       </section>
 
       <van-cell-group inset class="accounts">
@@ -31,6 +35,17 @@
           </template>
         </van-cell>
         <van-field v-model="form.wechat" placeholder="例如 wxid_xxx 或 13800000000" maxlength="64" clearable />
+        <div class="qr-block">
+          <div v-if="form.wechatQr" class="qr-thumb" @click="previewQr(form.wechatQr)">
+            <img :src="mediaUrl(form.wechatQr)" alt="微信收款码" />
+            <span class="qr-del" @click.stop="form.wechatQr = ''">删除</span>
+          </div>
+          <label v-else class="qr-add">
+            <van-icon name="photograph" />
+            <span>{{ qrLoading === 'wechat' ? '上传中…' : '上传微信收款码' }}</span>
+            <input type="file" accept="image/*" class="sr-file" @change="onQrPicked($event, 'wechat')" />
+          </label>
+        </div>
 
         <van-cell center class="alipay-cell">
           <template #icon>
@@ -47,6 +62,17 @@
           </template>
         </van-cell>
         <van-field v-model="form.alipay" placeholder="例如 13800000000@163.com" maxlength="64" clearable />
+        <div class="qr-block">
+          <div v-if="form.alipayQr" class="qr-thumb" @click="previewQr(form.alipayQr)">
+            <img :src="mediaUrl(form.alipayQr)" alt="支付宝收款码" />
+            <span class="qr-del" @click.stop="form.alipayQr = ''">删除</span>
+          </div>
+          <label v-else class="qr-add">
+            <van-icon name="photograph" />
+            <span>{{ qrLoading === 'alipay' ? '上传中…' : '上传支付宝收款码' }}</span>
+            <input type="file" accept="image/*" class="sr-file" @change="onQrPicked($event, 'alipay')" />
+          </label>
+        </div>
       </van-cell-group>
 
       <section class="actions">
@@ -64,15 +90,17 @@
 <script setup>
 import { computed, onMounted, reactive, ref } from 'vue'
 import { useRouter } from 'vue-router'
-import { showConfirmDialog, showToast } from 'vant'
-import { authApi } from '@/api'
+import { showConfirmDialog, showImagePreview, showToast } from 'vant'
+import { authApi, fileApi } from '@/api'
+import { mediaUrl } from '@/utils/format'
 
 const router = useRouter()
 
-const form = reactive({ wechat: '', alipay: '' })
+const form = reactive({ wechat: '', alipay: '', wechatQr: '', alipayQr: '' })
 const loading = ref(false)
 const saving = ref(false)
 const saved = ref(false)
+const qrLoading = ref('')
 
 /** 与后端同口径：都有绑定则微信优先（作者要求）。 */
 const preferred = computed(() => {
@@ -84,7 +112,35 @@ const preferred = computed(() => {
 function fill(data) {
   form.wechat = data?.wechat || ''
   form.alipay = data?.alipay || ''
+  form.wechatQr = data?.wechatQr || ''
+  form.alipayQr = data?.alipayQr || ''
   saved.value = !!(form.wechat || form.alipay)
+}
+
+/** 收款码：上传到文件接口后只存地址，订单详情由买家直接展示。 */
+async function onQrPicked(e, type) {
+  const file = e.target.files?.[0]
+  e.target.value = ''
+  if (!file) return
+  if (file.size > 10 * 1024 * 1024) {
+    showToast('收款码图片不能超过 10MB')
+    return
+  }
+  qrLoading.value = type
+  try {
+    const url = await fileApi.upload(file, 'image')
+    if (type === 'wechat') form.wechatQr = url
+    else form.alipayQr = url
+    showToast('收款码已上传，记得点「保存绑定」')
+  } catch {
+    // 请求层已统一提示
+  } finally {
+    qrLoading.value = ''
+  }
+}
+
+function previewQr(url) {
+  showImagePreview({ images: [mediaUrl(url)], closeable: true })
 }
 
 async function load() {
@@ -108,7 +164,9 @@ async function save() {
   try {
     const data = await authApi.savePayAccounts({
       wechat: form.wechat.trim(),
-      alipay: form.alipay.trim()
+      alipay: form.alipay.trim(),
+      wechatQr: form.wechatQr || '',
+      alipayQr: form.alipayQr || ''
     })
     fill(data)
     showToast(preferred.value === 'WECHAT' ? '已保存，默认优先微信' : '已保存')
@@ -129,7 +187,7 @@ async function clearAll() {
     return
   }
   try {
-    fill(await authApi.savePayAccounts({ wechat: '', alipay: '' }))
+    fill(await authApi.savePayAccounts({ wechat: '', alipay: '', wechatQr: '', alipayQr: '' }))
     showToast('已清空绑定')
   } catch {
     // 请求层已统一提示
@@ -216,6 +274,66 @@ onMounted(load)
   border-radius: 999px;
   background: var(--tl-primary-soft, #eef5f0);
   font-weight: 600;
+}
+
+.qr-block {
+  padding: 0 16px 12px;
+}
+
+.qr-add {
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  gap: 6px;
+  height: 84px;
+  border: 1px dashed var(--tl-line, #d9d9d9);
+  border-radius: 10px;
+  color: var(--tl-muted, #888);
+  font-size: 13px;
+  cursor: pointer;
+}
+
+.qr-add .van-icon {
+  font-size: 20px;
+}
+
+.qr-thumb {
+  position: relative;
+  display: inline-block;
+  width: 84px;
+  height: 84px;
+  border-radius: 10px;
+  overflow: hidden;
+  cursor: pointer;
+}
+
+.qr-thumb img {
+  width: 100%;
+  height: 100%;
+  object-fit: cover;
+}
+
+.qr-del {
+  position: absolute;
+  right: 0;
+  bottom: 0;
+  left: 0;
+  padding: 2px 0;
+  background: rgba(0, 0, 0, 0.55);
+  color: #fff;
+  font-size: 12px;
+  text-align: center;
+}
+
+.sr-file {
+  position: absolute;
+  width: 1px;
+  height: 1px;
+  padding: 0;
+  margin: -1px;
+  overflow: hidden;
+  clip: rect(0, 0, 0, 0);
+  opacity: 0;
 }
 
 .actions {

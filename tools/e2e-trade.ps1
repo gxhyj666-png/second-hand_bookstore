@@ -59,6 +59,9 @@ function CompleteOrder($buyerToken, $sellerToken, $listingId) {
     }
     Api 'POST' "/v1/orders/$($order.orderNo)/confirm" $sellerToken @{ channel = 'MOCK' } | Out-Null
     Api 'POST' "/v1/orders/$($order.orderNo)/meet/confirm" $buyerToken $null | Out-Null
+    Api 'POST' "/v1/orders/$($order.orderNo)/collect" $sellerToken @{ channel = 'WECHAT' } | Out-Null
+    Api 'POST' "/v1/orders/$($order.orderNo)/collect/confirm" $buyerToken $null | Out-Null
+    Api 'POST' "/v1/orders/$($order.orderNo)/collect/confirm" $sellerToken $null | Out-Null
     $c = Api 'GET' "/v1/orders/$($order.orderNo)/verify-code" $buyerToken $null
     $m = Api 'POST' "/v1/orders/$($order.orderNo)/meets" $sellerToken @{
         type = 'TRADE'; place = '图书馆西门'; time = (Get-Date).AddMinutes(20).ToString('yyyy-MM-ddTHH:mm:ss')

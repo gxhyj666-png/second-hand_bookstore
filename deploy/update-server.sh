@@ -178,6 +178,45 @@ SET @sql_book_gist := IF(@has_book_gist = 0,
   'SELECT 1');
 PREPARE stmt_book_gist FROM @sql_book_gist; EXECUTE stmt_book_gist; DEALLOCATE PREPARE stmt_book_gist;
 SQL
+  # 货款收款确认：卖家在待核销阶段发起收款、买卖双方各自确认已结清（平台不代收货款）。
+  docker exec -i tl-mysql mysql --default-character-set=utf8mb4 -uroot -proot textbook_loop >/dev/null 2>&1 <<'SQL' || fail E_DB_MIGRATE "货款收款字段迁移失败"
+SET @has_pay_wechat_qr := (SELECT COUNT(*) FROM information_schema.COLUMNS
+  WHERE TABLE_SCHEMA = DATABASE() AND TABLE_NAME = 'sys_user' AND COLUMN_NAME = 'pay_wechat_qr');
+SET @sql_pay_wechat_qr := IF(@has_pay_wechat_qr = 0,
+  'ALTER TABLE sys_user ADD COLUMN pay_wechat_qr VARCHAR(255) NOT NULL DEFAULT '''' COMMENT ''微信收款码图片（卖家上传，买家可扫码/长按识别付款）''',
+  'SELECT 1');
+PREPARE stmt_pay_wechat_qr FROM @sql_pay_wechat_qr; EXECUTE stmt_pay_wechat_qr; DEALLOCATE PREPARE stmt_pay_wechat_qr;
+SET @has_pay_alipay_qr := (SELECT COUNT(*) FROM information_schema.COLUMNS
+  WHERE TABLE_SCHEMA = DATABASE() AND TABLE_NAME = 'sys_user' AND COLUMN_NAME = 'pay_alipay_qr');
+SET @sql_pay_alipay_qr := IF(@has_pay_alipay_qr = 0,
+  'ALTER TABLE sys_user ADD COLUMN pay_alipay_qr VARCHAR(255) NOT NULL DEFAULT '''' COMMENT ''支付宝收款码图片（卖家上传）''',
+  'SELECT 1');
+PREPARE stmt_pay_alipay_qr FROM @sql_pay_alipay_qr; EXECUTE stmt_pay_alipay_qr; DEALLOCATE PREPARE stmt_pay_alipay_qr;
+SET @has_collect_started := (SELECT COUNT(*) FROM information_schema.COLUMNS
+  WHERE TABLE_SCHEMA = DATABASE() AND TABLE_NAME = 'biz_orders' AND COLUMN_NAME = 'collect_started_at');
+SET @sql_collect_started := IF(@has_collect_started = 0,
+  'ALTER TABLE biz_orders ADD COLUMN collect_started_at DATETIME NULL COMMENT ''卖家发起货款收款时间（WAIT_VERIFY）''',
+  'SELECT 1');
+PREPARE stmt_collect_started FROM @sql_collect_started; EXECUTE stmt_collect_started; DEALLOCATE PREPARE stmt_collect_started;
+SET @has_collect_channel := (SELECT COUNT(*) FROM information_schema.COLUMNS
+  WHERE TABLE_SCHEMA = DATABASE() AND TABLE_NAME = 'biz_orders' AND COLUMN_NAME = 'collect_channel');
+SET @sql_collect_channel := IF(@has_collect_channel = 0,
+  'ALTER TABLE biz_orders ADD COLUMN collect_channel VARCHAR(16) NOT NULL DEFAULT '''' COMMENT ''卖家发起收款时选择的渠道 WECHAT/ALIPAY''',
+  'SELECT 1');
+PREPARE stmt_collect_channel FROM @sql_collect_channel; EXECUTE stmt_collect_channel; DEALLOCATE PREPARE stmt_collect_channel;
+SET @has_collect_buyer := (SELECT COUNT(*) FROM information_schema.COLUMNS
+  WHERE TABLE_SCHEMA = DATABASE() AND TABLE_NAME = 'biz_orders' AND COLUMN_NAME = 'collect_buyer_at');
+SET @sql_collect_buyer := IF(@has_collect_buyer = 0,
+  'ALTER TABLE biz_orders ADD COLUMN collect_buyer_at DATETIME NULL COMMENT ''买家确认已付款时间''',
+  'SELECT 1');
+PREPARE stmt_collect_buyer FROM @sql_collect_buyer; EXECUTE stmt_collect_buyer; DEALLOCATE PREPARE stmt_collect_buyer;
+SET @has_collect_seller := (SELECT COUNT(*) FROM information_schema.COLUMNS
+  WHERE TABLE_SCHEMA = DATABASE() AND TABLE_NAME = 'biz_orders' AND COLUMN_NAME = 'collect_seller_at');
+SET @sql_collect_seller := IF(@has_collect_seller = 0,
+  'ALTER TABLE biz_orders ADD COLUMN collect_seller_at DATETIME NULL COMMENT ''卖家确认已收款时间''',
+  'SELECT 1');
+PREPARE stmt_collect_seller FROM @sql_collect_seller; EXECUTE stmt_collect_seller; DEALLOCATE PREPARE stmt_collect_seller;
+SQL
   # 卖家「我的取书点」：biz_pickup_point 增加 owner_id（0=学校/平台自提点，>0=卖家个人取书点）。
   docker exec -i tl-mysql mysql --default-character-set=utf8mb4 -uroot -proot textbook_loop >/dev/null 2>&1 <<'SQL' || fail E_DB_MIGRATE "取书点归属字段迁移失败"
 SET @has_owner := (SELECT COUNT(*) FROM information_schema.COLUMNS

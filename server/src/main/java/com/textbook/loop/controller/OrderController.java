@@ -39,6 +39,9 @@ public class OrderController {
     public record VerifyReq(String code, String signPhotoUrl) {
     }
 
+    public record CollectReq(String channel) {
+    }
+
     public record BuyerSignReq(String photoUrl, java.math.BigDecimal lat, java.math.BigDecimal lng) {
     }
 
@@ -192,6 +195,20 @@ public class OrderController {
     public ApiResponse<BizOrders> verify(@PathVariable String orderNo, @RequestBody VerifyReq req) {
         return ApiResponse.ok(orderService.verify(UserContext.requireUserId(), orderNo,
                 req.code(), req.signPhotoUrl()));
+    }
+
+    /** 卖家发起货款收款（待核销阶段）：展示收款账号/收款码，平台不代收。 */
+    @PostMapping("/{orderNo}/collect")
+    public ApiResponse<BizOrders> collect(@PathVariable String orderNo,
+                                          @RequestBody(required = false) CollectReq req) {
+        return ApiResponse.ok(orderService.collect(UserContext.requireUserId(), orderNo,
+                req == null ? null : req.channel()));
+    }
+
+    /** 买卖双方各自确认货款已结清（买家：我已付款；卖家：我已收到款）。 */
+    @PostMapping("/{orderNo}/collect/confirm")
+    public ApiResponse<BizOrders> confirmCollect(@PathVariable String orderNo) {
+        return ApiResponse.ok(orderService.confirmCollect(UserContext.requireUserId(), orderNo));
     }
 
     // ---------------- 约见 ----------------
