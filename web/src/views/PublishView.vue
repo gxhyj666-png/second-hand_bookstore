@@ -187,12 +187,12 @@
           show-word-limit
           placeholder="例如：只写了前三章笔记，无缺页，书角轻微磨损"
         />
-        <van-field
-          v-model="form.pickupPlace"
-          label="取书地点"
+        <van-cell
+          title="取书地点"
           required
-          maxlength="128"
-          placeholder="例如：图书馆一楼大厅 / 梅园 2 栋楼下"
+          :value="form.pickupPlace || '请选择'"
+          is-link
+          @click="openPickupPicker"
         />
         <van-field label="取书时间" required>
           <template #input>
@@ -200,22 +200,27 @@
           </template>
         </van-field>
         <p class="muted small pickup-tip">
-          买家常按这两项安排见面，请填能真正到场的地点与时间；时间需晚于当前时刻（最多可约 60 天内）。
+          <template v-if="!myPoints.length">
+            取书地点从「我的取书点」里选：先去 <a class="link" @click.prevent="router.push('/pickup')">自提点</a> 添加一个自己的地址。
+          </template>
+          <template v-else>
+            买家常按这两项安排见面，请选能真正到场的地点与时间；时间需晚于当前时刻（最多可约 60 天内）。
+          </template>
         </p>
       </van-cell-group>
 
-      <!-- 7 张照片位 -->
+      <!-- 教材照片：至少 1 张，7 张只是建议 -->
       <section class="card photo-card">
         <div class="between">
           <strong>教材照片</strong>
-          <span class="muted small" :class="{ warn: photoCount < REQUIRED_PHOTOS }">{{ photoCount }} / {{ REQUIRED_PHOTOS }}</span>
+          <span class="muted small" :class="{ warn: !photoCount }">{{ photoCount }} 张 · 至少 1 张</span>
         </div>
         <p class="muted photo-tip">
           <template v-if="form.isSet">
-            7 张照片全部必传：建议第 1 张拍{{ form.volumeCount }} 册书脊并排的整套合影，其余拍全套封面、封底、版权页与内页，尽量体现是成套出售。
+            建议上传 7 张（非必传）：第 1 张拍{{ form.volumeCount }} 册书脊并排的整套合影，其余拍封面、封底、版权页与内页，尽量体现是成套出售；至少上传 1 张。
           </template>
           <template v-else>
-            7 张照片全部必传：封面、封底、版权页 + 4 张内页（内页可拍书名页、目录、笔记较多处、磨损处）。照片上传到平台存储，发布后直接展示。
+            建议上传 7 张（非必传）：封面、封底、版权页 + 4 张内页（书名页、目录、笔记较多处、磨损处）。照片越全越容易成交，至少上传 1 张即可发布。
           </template>
         </p>
         <div class="photo-grid">
@@ -225,7 +230,7 @@
               :label="slot.label"
               :file-key="slot.type.toLowerCase()"
             />
-            <p class="slot-type" :class="{ req: slot.required }">{{ slot.type }}{{ slot.required ? ' · 必传' : '' }}</p>
+            <p class="slot-type">{{ slot.type }}{{ slot.required ? ' · 建议' : '' }}</p>
           </div>
         </div>
       </section>
@@ -345,6 +350,15 @@
         @cancel="conditionPopup = false"
       />
     </van-popup>
+
+    <van-popup v-model:show="pickupPopup" position="bottom" round>
+      <van-picker
+        title="选择取书地点"
+        :columns="pickupColumns"
+        @confirm="onPickupConfirm"
+        @cancel="pickupPopup = false"
+      />
+    </van-popup>
   </div>
 </template>
 
@@ -352,7 +366,7 @@
 import { computed, onMounted, reactive, ref } from 'vue'
 import { useRoute, useRouter } from 'vue-router'
 import { showToast } from 'vant'
-import { catalogApi, isbnApi, listingApi } from '@/api'
+import { catalogApi, isbnApi, listingApi, pickupApi } from '@/api'
 import { CONDITION_OPTIONS, conditionText, money } from '@/utils/format'
 import { useUserStore } from '@/store/user'
 import DemoUploader from '@/components/DemoUploader.vue'
@@ -437,6 +451,43 @@ const minPickupTime = computed(() => {
   return `${d.getFullYear()}-${pad(d.getMonth() + 1)}-${pad(d.getDate())}T${pad(d.getHours())}:${pad(d.getMinutes())}`
 })
 
+/** 「我的取书点」：发布时从这里选，不再手填地址。 */
+const myPoints = ref([])
+const pickupPopup = ref(false)
+const pickupColumns = computed(() => {
+  const opts = myPoints.value.map((p) => ({ text: `${p.name} · ${p.address}`, value: p.address }))
+  const cur = (form.pickupPlace || '').trim()
+  // 编辑老商品时它的取书地点可能不是自己的取书点，保留「当前」选项避免被清空
+  if (cur && !opts.some((o) => o.value === cur)) {
+    opts.unshift({ text: `当前：${cur}`, value: cur })
+  }
+  return opts
+})
+
+function openPickupPicker() {
+  if (!myPoints.value.length) {
+    showToast('还没有取书点，先去「自提点」添加一个')
+    router.push('/pickup')
+    return
+  }
+  pickupPopup.value = true
+}
+
+function onPickupConfirm({ selectedOptions }) {
+  form.pickupPlace = selectedOptions?.[0]?.value || ''
+  pickupPopup.value = false
+}
+
+async function loadMyPoints() {
+  if (!store.isLogin) return
+  try {
+    const res = await pickupApi.myPoints()
+    myPoints.value = Array.isArray(res) ? res : []
+  } catch {
+    myPoints.value = []
+  }
+}
+
 const PHOTO_SLOTS = [
   { type: 'COVER', label: '封面', required: true },
   { type: 'BACK', label: '封底', required: true },
@@ -446,7 +497,8 @@ const PHOTO_SLOTS = [
   { type: 'CONTENT3', label: '内页 3', required: true },
   { type: 'CONTENT4', label: '内页 4', required: true }
 ]
-const REQUIRED_PHOTOS = PHOTO_SLOTS.length
+/** 发布底线：至少 1 张；7 张只是建议（slot.required 仅用于「建议」文案） */
+const REQUIRED_PHOTOS = 1
 const photos = reactive({
   COVER: '',
   BACK: '',
@@ -754,9 +806,9 @@ async function submit() {
     return showToast('成套书请填写册数（2-50 册）')
   }
   if (photoCount.value < REQUIRED_PHOTOS) {
-    return showToast(`请上传全部 ${REQUIRED_PHOTOS} 张照片（还差 ${REQUIRED_PHOTOS - photoCount.value} 张）`)
+    return showToast('请至少上传 1 张教材照片（建议 7 张：封面、封底、版权页 + 内页）')
   }
-  if (!form.pickupPlace.trim()) return showToast('请填写取书地点')
+  if (!form.pickupPlace.trim()) return showToast('请选择取书地点（先在「自提点」里添加自己的取书点）')
   if (!form.pickupTime) return showToast('请选择取书时间')
   if (new Date(form.pickupTime).getTime() < Date.now() - 5 * 60 * 1000) {
     return showToast('取书时间不能早于当前时间')
@@ -841,6 +893,7 @@ async function submit() {
 }
 
 onMounted(() => {
+  loadMyPoints()
   if (editingId.value) loadForEdit()
   else searchBooks()
 })
@@ -994,6 +1047,10 @@ onMounted(() => {
   margin: 0;
   padding: 10px 16px 12px;
   line-height: 1.5;
+}
+.link {
+  color: var(--brand);
+  text-decoration: underline;
 }
 .set-tip {
   margin: 0;

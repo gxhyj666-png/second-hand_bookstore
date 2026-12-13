@@ -35,6 +35,13 @@ const stripeComment = (s) => s.replace(/COMMENT\s+'(?:[^'\\]|\\.|'')*'/gi, '');
 
 let currentTable = '';
 const indexStatements = [];
+/**
+ * 旧 H2 库可能还没有这些索引列（列由 DataInitializer 迁移补），
+ * schema-h2.sql 在迁移之前执行，先 ADD COLUMN IF NOT EXISTS 再建索引才不会启动失败。
+ */
+const INDEX_PRELUDES = {
+  biz_pickup_point_idx_owner: 'ALTER TABLE biz_pickup_point ADD COLUMN IF NOT EXISTS owner_id BIGINT NOT NULL DEFAULT 0;',
+};
 const result = lines.map((raw) => {
   let line = raw;
   const t = line.trim();
@@ -46,7 +53,11 @@ const result = lines.map((raw) => {
   if (/^KEY\s+/i.test(t) || /^INDEX\s+/i.test(t)) {
     const key = t.match(/^(?:KEY|INDEX)\s+(\w+)\s*(\(.*?\))\s*,?$/i);
     if (key) {
-      indexStatements.push(`CREATE INDEX IF NOT EXISTS ${currentTable}_${key[1]} ON ${currentTable} ${key[2]};`);
+      const indexName = `${currentTable}_${key[1]}`;
+      if (INDEX_PRELUDES[indexName]) {
+        indexStatements.push(INDEX_PRELUDES[indexName]);
+      }
+      indexStatements.push(`CREATE INDEX IF NOT EXISTS ${indexName} ON ${currentTable} ${key[2]};`);
     }
     return null;
   }

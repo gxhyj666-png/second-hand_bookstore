@@ -22,8 +22,11 @@ public class ListingService {
 
     public static final List<String> CONDITIONS = List.of("NEW", "LIKE_NEW", "GOOD", "FAIR", "POOR");
 
-    /** 发布强制要求：封面、封底、版权页 + 4 张内页，共 7 张（视频可选）。 */
-    public static final int REQUIRED_IMAGES = 7;
+    /** 发布底线：至少 1 张教材照片；7 张（封面、封底、版权页 + 4 张内页）只是建议，视频可选。 */
+    public static final int REQUIRED_IMAGES = 1;
+
+    /** 建议上传的照片张数（前端提示与文案用，不再作为硬性校验）。 */
+    public static final int SUGGESTED_IMAGES = 7;
 
     /** 刚发布但还没上架。新商品默认停在这里，由卖家人工确认后上架，避免写错价格/照片直接对外。 */
     public static final String STATUS_OFFLINE = "OFFLINE";
@@ -119,7 +122,7 @@ public class ListingService {
         if (condition == null || condition.isBlank() || !CONDITIONS.contains(condition)) {
             throw BizException.badRequest("品相取值不合法：" + condition);
         }
-        // 照片是硬性要求：7 张（封面/封底/版权页/内页 1-4），少一张都不许发布；视频仍可选
+        // 照片底线是 1 张：7 张（封面/封底/版权页/内页 1-4）只作建议，不强制；视频仍可选
         List<String> photoUrls = cleanImages(images);
         BizListing l = new BizListing();
         l.setSellerId(sellerId);
@@ -529,8 +532,9 @@ public class ListingService {
                 .filter(url -> url != null && !url.isBlank())
                 .toList();
         if (urls.size() < REQUIRED_IMAGES) {
-            throw BizException.badRequest("请上传 " + REQUIRED_IMAGES
-                    + " 张教材照片（封面、封底、版权页和 4 张内页），当前 " + urls.size() + " 张");
+            throw BizException.badRequest("请至少上传 " + REQUIRED_IMAGES
+                    + " 张教材照片（建议 " + SUGGESTED_IMAGES
+                    + " 张：封面、封底、版权页 + 4 张内页），当前 " + urls.size() + " 张");
         }
         return urls;
     }

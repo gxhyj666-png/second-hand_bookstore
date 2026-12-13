@@ -88,7 +88,7 @@
           <div class="tag-row">
             <span class="cond-tag">{{ conditionText(condition) }}</span>
             <span v-if="isSetListing" class="set-tag">套装 · 共 {{ volumeCount }} 册（整套出售）</span>
-            <span class="meta"><van-icon name="location-o" /> {{ listing?.dorm || '校内自提点' }}</span>
+            <span class="meta"><van-icon name="location-o" /> {{ listing?.pickupPlace || '校内自提点' }}</span>
             <span class="meta"><van-icon name="clock-o" /> {{ relTime(listing?.publishedAt) }}发布</span>
           </div>
         </section>
@@ -108,8 +108,12 @@
         <!-- 交易信息 -->
         <section class="card info-card">
           <div class="info-line">
-            <span class="label">自提点</span>
-            <span class="value">{{ listing?.dorm || '校内自提点' }}</span>
+            <span class="label">取书地点</span>
+            <span class="value">{{ listing?.pickupPlace || '校内自提点' }}</span>
+          </div>
+          <div class="info-line">
+            <span class="label">取书时间</span>
+            <span class="value">{{ pickupTimeText }}</span>
           </div>
           <div class="info-line">
             <span class="label">交易方式</span>
@@ -501,6 +505,17 @@ const boostBusy = ref(false)
 const boostUntil = ref('')
 
 const listing = computed(() => detail.value?.listing || null)
+
+/** 取书时间：后端下发本地时间字符串（yyyy-MM-dd HH:mm[:ss]），统一显示成「M月d日 HH:mm」。 */
+const pickupTimeText = computed(() => {
+  const raw = listing.value?.pickupTime
+  if (!raw) return '待卖家确认'
+  const normalized = String(raw).replace(' ', 'T')
+  const d = new Date(normalized)
+  if (Number.isNaN(d.getTime())) return String(raw).slice(0, 16).replace('T', ' ')
+  const pad = (n) => String(n).padStart(2, '0')
+  return `${d.getMonth() + 1}月${d.getDate()}日 ${pad(d.getHours())}:${pad(d.getMinutes())}`
+})
 const textbook = computed(() => detail.value?.textbook || null)
 const course = computed(() => detail.value?.course || null)
 const seller = computed(() => detail.value?.seller || null)

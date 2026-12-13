@@ -43,6 +43,7 @@ public class DataInitializer implements CommandLineRunner {
         if (count != null && count > 0) {
             migrateUserPayAccounts();
             migrateListingBookMeta();
+            migratePickupPointOwner();
             migrateRoleModel();
             migrateSchoolCatalog();
             migrateMultiSchoolDemo();
@@ -839,6 +840,31 @@ public class DataInitializer implements CommandLineRunner {
             log.info("商品表补列：biz_listing 书籍补充信息（副标题/版次/出版日期/ISBN-10/分类/内容简介）");
         } catch (RuntimeException e) {
             log.warn("书籍补充信息字段迁移跳过：{}", e.getMessage());
+        }
+    }
+
+    /**
+     * 卖家「我的取书点」：biz_pickup_point 新增 owner_id（0=学校/平台自提点，>0=卖家个人取书点）。
+     * 老 H2/MySQL 库按列存在性幂等补列并补索引；新库由 schema.sql 直接建好。
+     */
+    private void migratePickupPointOwner() {
+        try {
+            Integer cnt = jdbc.queryForObject(
+                    "select count(*) from information_schema.columns "
+                            + "where lower(table_name)='biz_pickup_point' and lower(column_name)='owner_id'",
+                    Integer.class);
+            if (cnt != null && cnt > 0) {
+                return;
+            }
+            jdbc.execute("alter table biz_pickup_point add column owner_id bigint not null default 0");
+            try {
+                jdbc.execute("create index if not exists biz_pickup_point_owner on biz_pickup_point(owner_id, status)");
+            } catch (RuntimeException ignored) {
+                // 索引已存在或无权限时忽略，列才是查询正确性的关键
+            }
+            log.info("自提点表补列：biz_pickup_point.owner_id");
+        } catch (RuntimeException e) {
+            log.warn("取书点归属字段迁移跳过：{}", e.getMessage());
         }
     }
 

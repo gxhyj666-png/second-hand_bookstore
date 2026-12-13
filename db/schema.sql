@@ -349,12 +349,14 @@ CREATE TABLE biz_pickup_point (
     close_time VARCHAR(16)  NOT NULL DEFAULT '21:00' COMMENT '营业结束',
     capacity   INT          NOT NULL DEFAULT 200 COMMENT '货位容量',
     manager_id BIGINT       NOT NULL DEFAULT 0 COMMENT '店员用户 ID',
+    owner_id   BIGINT       NOT NULL DEFAULT 0 COMMENT '添加者用户 ID；0=学校/平台自提点',
     status     VARCHAR(16)  NOT NULL DEFAULT 'ENABLED',
     created_at DATETIME     NOT NULL DEFAULT CURRENT_TIMESTAMP,
     updated_at DATETIME     NOT NULL DEFAULT CURRENT_TIMESTAMP ON UPDATE CURRENT_TIMESTAMP,
     deleted    TINYINT      NOT NULL DEFAULT 0,
     PRIMARY KEY (id),
-    KEY idx_school (school_id, status)
+    KEY idx_school (school_id, status),
+    KEY idx_owner (owner_id, status)
 ) ENGINE=InnoDB DEFAULT CHARSET=utf8mb4 COMMENT='自提点';
 
 -- -----------------------------------------------------------------------------

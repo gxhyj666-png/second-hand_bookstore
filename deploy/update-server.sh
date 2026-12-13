@@ -178,6 +178,21 @@ SET @sql_book_gist := IF(@has_book_gist = 0,
   'SELECT 1');
 PREPARE stmt_book_gist FROM @sql_book_gist; EXECUTE stmt_book_gist; DEALLOCATE PREPARE stmt_book_gist;
 SQL
+  # 卖家「我的取书点」：biz_pickup_point 增加 owner_id（0=学校/平台自提点，>0=卖家个人取书点）。
+  docker exec -i tl-mysql mysql --default-character-set=utf8mb4 -uroot -proot textbook_loop >/dev/null 2>&1 <<'SQL' || fail E_DB_MIGRATE "取书点归属字段迁移失败"
+SET @has_owner := (SELECT COUNT(*) FROM information_schema.COLUMNS
+  WHERE TABLE_SCHEMA = DATABASE() AND TABLE_NAME = 'biz_pickup_point' AND COLUMN_NAME = 'owner_id');
+SET @sql_owner := IF(@has_owner = 0,
+  'ALTER TABLE biz_pickup_point ADD COLUMN owner_id BIGINT NOT NULL DEFAULT 0 COMMENT ''添加者用户ID；0=学校/平台自提点''',
+  'SELECT 1');
+PREPARE stmt_owner FROM @sql_owner; EXECUTE stmt_owner; DEALLOCATE PREPARE stmt_owner;
+SET @has_owner_idx := (SELECT COUNT(*) FROM information_schema.STATISTICS
+  WHERE TABLE_SCHEMA = DATABASE() AND TABLE_NAME = 'biz_pickup_point' AND INDEX_NAME = 'idx_owner');
+SET @sql_owner_idx := IF(@has_owner_idx = 0,
+  'CREATE INDEX idx_owner ON biz_pickup_point(owner_id, status)',
+  'SELECT 1');
+PREPARE stmt_owner_idx FROM @sql_owner_idx; EXECUTE stmt_owner_idx; DEALLOCATE PREPARE stmt_owner_idx;
+SQL
   # 商业化 v1.2：订单增加服务费与确认流程字段，新增支付流水表。
   docker exec -i tl-mysql mysql --default-character-set=utf8mb4 -uroot -proot textbook_loop >/dev/null 2>&1 <<'SQL' || fail E_DB_MIGRATE "支付与订单流程迁移失败"
 SET @has_fee_status := (SELECT COUNT(*) FROM information_schema.COLUMNS

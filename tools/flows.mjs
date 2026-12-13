@@ -397,12 +397,12 @@ await expectFail(
 );
 
 await expectFail(
-  '照片不足 7 张应 40000（照片是硬性要求）',
+  '照片 0 张应 40000（底线 1 张，7 张只是建议）',
   () => api('POST', '/v1/listings', {
     token: newToken,
-    body: { textbookId: 1, courseId: 1, price: 12, condition: 'GOOD', description: 'only 6 photos', dorm: '1-101', pickupPlace: '图书馆一楼大厅', pickupTime: localIso(60), images: SEVEN_PHOTOS.slice(0, 6) },
+    body: { textbookId: 1, courseId: 1, price: 12, condition: 'GOOD', description: 'no photos', dorm: '1-101', pickupPlace: '图书馆一楼大厅', pickupTime: localIso(60), images: [] },
   }),
-  /40000[\s\S]*7 张教材照片[\s\S]*6 张/
+  /40000[\s\S]*至少上传 1 张[\s\S]*0 张/
 );
 
 await step('发布商品（合法）→ 默认未上架', async () => {
@@ -593,12 +593,12 @@ await step('编辑：单册改成上下册套装，再改回单册', async () =>
 });
 
 await expectFail(
-  '编辑时照片不足 7 张应 40000',
+  '编辑时照片 0 张应 40000（底线 1 张）',
   () => api('PUT', `/v1/listings/${listing.id}`, {
     token: newToken,
-    body: { textbookId: textbook.id, courseId: course.id, price: 16, condition: 'GOOD', description: '少图', dorm: '3-203', pickupPlace: '图书馆一楼大厅', pickupTime: localIso(60), images: SEVEN_PHOTOS.slice(0, 6) },
+    body: { textbookId: textbook.id, courseId: course.id, price: 16, condition: 'GOOD', description: '少图', dorm: '3-203', pickupPlace: '图书馆一楼大厅', pickupTime: localIso(60), images: [] },
   }),
-  /40000[\s\S]*7 张教材照片[\s\S]*6 张/
+  /40000[\s\S]*至少上传 1 张[\s\S]*0 张/
 );
 
 await expectFail(

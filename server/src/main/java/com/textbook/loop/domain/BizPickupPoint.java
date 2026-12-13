@@ -48,6 +48,9 @@ public class BizPickupPoint implements Serializable {
     /** 店员用户 ID */
     private Long managerId;
 
+    /** 添加者用户 ID；0=学校/平台自提点，>0=卖家自己的取书点 */
+    private Long ownerId;
+
     private String status;
 
     @TableField(fill = FieldFill.INSERT)

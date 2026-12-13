@@ -321,6 +321,7 @@ CREATE TABLE IF NOT EXISTS biz_pickup_point (
     close_time VARCHAR(16)  NOT NULL DEFAULT '21:00',
     capacity   INT          NOT NULL DEFAULT 200,
     manager_id BIGINT       NOT NULL DEFAULT 0,
+    owner_id   BIGINT       NOT NULL DEFAULT 0,
     status     VARCHAR(16)  NOT NULL DEFAULT 'ENABLED',
     created_at DATETIME     NOT NULL DEFAULT CURRENT_TIMESTAMP,
     updated_at DATETIME     NOT NULL DEFAULT CURRENT_TIMESTAMP,
@@ -1102,6 +1103,8 @@ CREATE INDEX IF NOT EXISTS biz_orders_idx_listing ON biz_orders (listing_id);
 CREATE INDEX IF NOT EXISTS biz_orders_idx_status_expire ON biz_orders (status, expire_at);
 CREATE INDEX IF NOT EXISTS biz_orders_idx_merchant_status ON biz_orders (merchant_id, status);
 CREATE INDEX IF NOT EXISTS biz_pickup_point_idx_school ON biz_pickup_point (school_id, status);
+ALTER TABLE biz_pickup_point ADD COLUMN IF NOT EXISTS owner_id BIGINT NOT NULL DEFAULT 0;
+CREATE INDEX IF NOT EXISTS biz_pickup_point_idx_owner ON biz_pickup_point (owner_id, status);
 CREATE INDEX IF NOT EXISTS biz_pickup_verify_idx_point_time ON biz_pickup_verify (point_id, verified_at);
 CREATE INDEX IF NOT EXISTS biz_settlement_idx_seller_status ON biz_settlement (seller_id, status);
 CREATE INDEX IF NOT EXISTS biz_payment_idx_order_scene ON biz_payment (order_no, scene);

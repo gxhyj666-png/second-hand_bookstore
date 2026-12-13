@@ -184,7 +184,11 @@ export const groupBuyApi = {
 export const pickupApi = {
   list: (params) => request.get('/v1/pickup-points', { params }),
   get: (id) => request.get(`/v1/pickup-points/${id}`),
-  mine: () => request.get('/v1/pickup-points/mine')
+  mine: () => request.get('/v1/pickup-points/mine'),
+  /** 卖家自己的取书点（发布书籍时的「取书地点」下拉选项） */
+  myPoints: () => request.get('/v1/my-pickup-points'),
+  addMyPoint: (data) => request.post('/v1/my-pickup-points', data),
+  removeMyPoint: (id) => request.delete(`/v1/my-pickup-points/${id}`)
 }
 
 /** 通知 */

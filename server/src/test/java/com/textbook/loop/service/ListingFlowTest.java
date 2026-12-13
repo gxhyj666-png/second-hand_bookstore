@@ -42,7 +42,7 @@ class ListingFlowTest {
     @Autowired
     private BizListingMapper listingMapper;
 
-    /** 发布强制 7 张照片：封面、封底、版权页 + 内页 1-4。 */
+    /** 照片底线 1 张；7 张只是建议（封面、封底、版权页 + 内页 1-4）。 */
     private static final List<String> SEVEN_PHOTOS = List.of(
             "demo/cover.jpg", "demo/back.jpg", "demo/pubdate.jpg",
             "demo/p1.jpg", "demo/p2.jpg", "demo/p3.jpg", "demo/p4.jpg");
@@ -107,7 +107,7 @@ class ListingFlowTest {
     }
 
     @Test
-    @DisplayName("编辑：交易中的商品不可编辑，照片不足 7 张也拒绝")
+    @DisplayName("编辑：交易中的商品不可编辑，照片少于 1 张也拒绝")
     void editGuardsStatusAndPhotoCount() {
         BizListing listing = publishLive("22.00");
         listingMapper.update(null, new com.baomidou.mybatisplus.core.conditions.update.LambdaUpdateWrapper<BizListing>()
@@ -122,32 +122,31 @@ class ListingFlowTest {
                 .eq(BizListing::getId, listing.getId())
                 .set(BizListing::getStatus, "OFFLINE"));
 
-        BizException fewPhotos = assertThrows(BizException.class, () -> listingService.update(SELLER, listing.getId(),
-                TEXTBOOK, COURSE, new BigDecimal("9.90"), "GOOD", "少照片", "梅园",
-                SEVEN_PHOTOS.subList(0, 6), ""));
-        assertEquals(40000, fewPhotos.getCode());
-        assertTrue(fewPhotos.getMessage().contains("7 张"), fewPhotos.getMessage());
+        BizException noPhoto = assertThrows(BizException.class, () -> listingService.update(SELLER, listing.getId(),
+                TEXTBOOK, COURSE, new BigDecimal("9.90"), "GOOD", "没照片", "梅园",
+                List.of(), ""));
+        assertEquals(40000, noPhoto.getCode());
+        assertTrue(noPhoto.getMessage().contains("至少上传 1 张"), noPhoto.getMessage());
     }
 
     @Test
-    @DisplayName("发布校验：照片必须 7 张，少一张都不行")
-    void publishRequiresSevenPhotos() {
+    @DisplayName("发布校验：照片底线 1 张，0 张拒绝，1 张即可")
+    void publishRequiresAtLeastOnePhoto() {
         BizException none = assertThrows(BizException.class, () -> listingService.publish(
                 SELLER, TEXTBOOK, COURSE, new BigDecimal("20.00"), "LIKE_NEW", "无照片", "梅园 3 栋 402", List.of()));
         assertEquals(40000, none.getCode());
-        assertTrue(none.getMessage().contains("7 张"), none.getMessage());
+        assertTrue(none.getMessage().contains("至少上传 1 张"), none.getMessage());
         assertTrue(none.getMessage().contains("0 张"), none.getMessage());
 
-        List<String> six = SEVEN_PHOTOS.subList(0, 6);
-        BizException lacking = assertThrows(BizException.class, () -> listingService.publish(
-                SELLER, TEXTBOOK, COURSE, new BigDecimal("20.00"), "LIKE_NEW", "六张照片", "梅园 3 栋 402", six));
-        assertEquals(40000, lacking.getCode());
-        assertTrue(lacking.getMessage().contains("6 张"), lacking.getMessage());
+        BizListing one = listingService.publish(SELLER, TEXTBOOK, COURSE, new BigDecimal("20.00"), "LIKE_NEW",
+                "一张照片", "梅园 3 栋 402", List.of("demo/cover.jpg"));
+        assertEquals(1, one.getImageCount());
+        assertEquals("demo/cover.jpg", one.getCoverUrl());
 
-        BizListing ok = listingService.publish(SELLER, TEXTBOOK, COURSE, new BigDecimal("20.00"), "LIKE_NEW",
-                "七张照片", "梅园 3 栋 402", SEVEN_PHOTOS);
-        assertEquals(7, ok.getImageCount());
-        assertEquals("demo/cover.jpg", ok.getCoverUrl());
+        // 6 张也是合法发布（旧版强制 7 张，v1.9 改为建议）
+        BizListing six = listingService.publish(SELLER, TEXTBOOK, COURSE, new BigDecimal("20.00"), "LIKE_NEW",
+                "六张照片", "梅园 3 栋 402", SEVEN_PHOTOS.subList(0, 6));
+        assertEquals(6, six.getImageCount());
     }
 
     @Test

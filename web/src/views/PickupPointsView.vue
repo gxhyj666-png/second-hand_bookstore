@@ -16,6 +16,26 @@
         我的默认自提点：{{ defaultPoint.name }}
       </div>
 
+      <div class="card my-points">
+        <div class="between">
+          <strong>我的取书点</strong>
+          <span class="muted small">发布书籍时从这里选「取书地点」</span>
+        </div>
+        <p v-if="!myPoints.length" class="muted small empty-line">还没有自己的取书点，添加一个就能在发布时直接选。</p>
+        <div v-for="p in myPoints" :key="p.id" class="my-point">
+          <div class="between">
+            <strong>{{ p.name }}</strong>
+            <van-button size="mini" plain type="danger" @click="removeMyPoint(p)">删除</van-button>
+          </div>
+          <p class="muted small"><van-icon name="location-o" /> {{ p.address }}</p>
+        </div>
+        <div class="add-row">
+          <van-field v-model="newPoint.name" placeholder="名称（选填）" maxlength="64" class="add-name" />
+          <van-field v-model="newPoint.address" placeholder="取书地址（必填，如：梅园 3 栋 402）" maxlength="128" class="add-addr" />
+          <van-button size="small" round type="primary" :loading="adding" @click="addPoint">添加</van-button>
+        </div>
+      </div>
+
       <div v-if="loading" class="loading-wrap">
         <van-loading size="24">正在加载自提点</van-loading>
       </div>
@@ -68,7 +88,7 @@
 <script setup>
 import { computed, onMounted, ref } from 'vue'
 import { useRouter } from 'vue-router'
-import { showToast } from 'vant'
+import { showConfirmDialog, showToast } from 'vant'
 import { pickupApi } from '@/api'
 import EmptyState from '@/components/EmptyState.vue'
 
@@ -77,9 +97,12 @@ const router = useRouter()
 const POINT_KEY = 'tl_default_point'
 
 const points = ref([])
+const myPoints = ref([])
 const loading = ref(true)
 const error = ref('')
 const defaultPoint = ref(null)
+const newPoint = ref({ name: '', address: '' })
+const adding = ref(false)
 
 const isDefault = (p) => Boolean(defaultPoint.value) && Number(defaultPoint.value.id) === Number(p.id)
 
@@ -121,9 +144,53 @@ function setDefault(p) {
   showToast('已设为默认自提点')
 }
 
+async function loadMyPoints() {
+  try {
+    const res = await pickupApi.myPoints()
+    myPoints.value = Array.isArray(res) ? res : []
+  } catch {
+    myPoints.value = []
+  }
+}
+
+async function addPoint() {
+  const address = (newPoint.value.address || '').trim()
+  if (!address) {
+    showToast('请填写取书地址')
+    return
+  }
+  adding.value = true
+  try {
+    const saved = await pickupApi.addMyPoint({ name: (newPoint.value.name || '').trim(), address })
+    myPoints.value = [saved, ...myPoints.value]
+    newPoint.value = { name: '', address: '' }
+    showToast('已添加，发布书籍时可直接选择')
+  } catch (e) {
+    showToast(e?.response?.data?.message || '添加失败，请稍后重试')
+  } finally {
+    adding.value = false
+  }
+}
+
+async function removeMyPoint(p) {
+  try {
+    await showConfirmDialog({ title: '删除取书点', message: `确定删除「${p.name}」吗？` })
+  } catch {
+    return
+  }
+  try {
+    await pickupApi.removeMyPoint(p.id)
+    myPoints.value = myPoints.value.filter((x) => Number(x.id) !== Number(p.id))
+    showToast('已删除')
+  } catch (e) {
+    showToast(e?.response?.data?.message || '删除失败')
+  }
+}
+
 onMounted(() => {
   readDefault()
   load()
+  loadMyPoints()
 })
 </script>
 
@@ -198,5 +265,48 @@ onMounted(() => {
   margin: 14px 4px 0;
   font-size: 11px;
   line-height: 1.6;
+}
+.my-points {
+  margin-top: 14px;
+  display: flex;
+  flex-direction: column;
+  gap: 8px;
+}
+.small {
+  font-size: 11px;
+}
+.empty-line {
+  margin: 2px 0;
+}
+.my-point {
+  background: var(--bg);
+  border-radius: 8px;
+  padding: 8px 10px;
+}
+.my-point p {
+  margin: 4px 0 0;
+  display: flex;
+  gap: 4px;
+  align-items: flex-start;
+}
+.add-row {
+  display: flex;
+  flex-direction: column;
+  gap: 6px;
+  align-items: stretch;
+  border-top: 1px dashed var(--line);
+  padding-top: 8px;
+}
+.add-row :deep(.van-button) {
+  align-self: flex-end;
+}
+.add-row :deep(.add-name),
+.add-row :deep(.add-addr) {
+  padding: 6px 8px;
+  background: var(--bg);
+  border-radius: 8px;
+}
+.add-row :deep(.van-field__control) {
+  font-size: 12px;
 }
 </style>
