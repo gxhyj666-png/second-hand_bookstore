@@ -189,7 +189,9 @@
               <img :src="mediaUrl(currentPayQr)" alt="卖家收款码" />
               <p class="muted">
                 <template v-if="isBuyer">
-                  长按识别付款，或点下方「去支付」打开{{ channelLabel }}扫一扫，扫卖家手机上的这张收款码；金额 {{ money(order.amount) }}
+                  长按收款码可识别付款；也可点「去支付」打开{{ channelLabel }}扫一扫，扫卖家手机上的这张收款码。金额 {{ money(order.amount) }}（需自己输入）。
+                  <br />
+                  <span class="muted-sm">跳不到 App 时：把本页在微信/支付宝里打开即可长按识别，或长按保存图片后用 App「扫一扫 → 相册」识别。</span>
                 </template>
                 <template v-else>
                   这是你在平台保存的{{ channelLabel }}收款码，买家扫码后请核对金额 {{ money(order.amount) }}
@@ -1454,38 +1456,61 @@ function previewQr(url) {
   showImagePreview({ images: [mediaUrl(url)], closeable: true })
 }
 
-/** 无支付资质阶段只做「打开 App」：微信/支付宝扫码页，金额仍需用户自己输入。 */
+/**
+ * 无支付资质阶段只做「打开 App 扫一扫」：不涉及任何支付接口，跳转失败与资质无关。
+ * 各浏览器对自定义 scheme 限制不同，这里按顺序多试几个，全部失败再给出替代方案。
+ */
 function openPayApp() {
   if (isWechatBrowser()) {
-    // 微信内置浏览器禁止跳转外部 App，只能引导到系统浏览器
-    showToast('微信内无法直接跳转，请点右上角「在浏览器打开」后再试，或直接扫上方收款码')
+    // 微信内置浏览器禁止跳转外部 App，只能引导用户在浏览器打开或直接长按识别
+    showToast('微信内无法直接跳转，请长按上方收款码「识别图中二维码」，或点右上角在浏览器打开')
     return
   }
   const isAlipay = collectChannel.value === 'ALIPAY'
-  const scheme = isAlipay
-    ? 'alipays://platformapi/startapp?appId=20000056'
-    : 'weixin://scanqrcode'
-  // Android 用 intent:// 明确指定包名，跳转成功率明显高于裸 scheme；iOS 只能走自定义 scheme
-  const intent = isAlipay
-    ? 'intent://platformapi/startapp?appId=20000056#Intent;scheme=alipays;package=com.eg.android.AlipayGphone;end'
-    : 'intent://scanqrcode#Intent;scheme=weixin;package=com.tencent.mm;end'
   const isAndroid = /Android/i.test(navigator.userAgent || '')
+  // Android 优先 intent://（可带包名，成功率最高），再退自定义 scheme；
+  // iOS 只能自定义 scheme，微信扫码页在部分版本是 scanqrcode、部分版本是 dl/scan，两个都试。
+  const urls = isAlipay
+    ? (isAndroid
+      ? [
+        'intent://platformapi/startapp?appId=20000056#Intent;scheme=alipays;package=com.eg.android.AlipayGphone;end',
+        'alipays://platformapi/startapp?appId=20000056',
+        'alipay://platformapi/startapp?appId=20000056'
+      ]
+      : ['alipays://platformapi/startapp?appId=20000056', 'alipay://platformapi/startapp?appId=20000056'])
+    : (isAndroid
+      ? [
+        'intent://scanqrcode#Intent;scheme=weixin;package=com.tencent.mm;end',
+        'weixin://scanqrcode',
+        'weixin://dl/scan'
+      ]
+      : ['weixin://scanqrcode', 'weixin://dl/scan'])
   let jumped = false
   const markJumped = () => {
     jumped = true
   }
   document.addEventListener('visibilitychange', markJumped)
-  try {
-    window.location.href = isAndroid ? intent : scheme
-  } catch {
-    // 部分浏览器会拦截外部 scheme，下面兜底提示
+  window.addEventListener('blur', markJumped)
+  let i = 0
+  const tryNext = () => {
+    if (jumped || document.hidden) return
+    if (i >= urls.length) return
+    const url = urls[i++]
+    try {
+      window.location.href = url
+    } catch {
+      // 部分浏览器会拦截外部 scheme，继续试下一个
+    }
+    window.setTimeout(tryNext, 700)
   }
+  tryNext()
   window.setTimeout(() => {
     document.removeEventListener('visibilitychange', markJumped)
+    window.removeEventListener('blur', markJumped)
     if (!jumped && !document.hidden) {
-      showToast(`未能跳转，请手动打开${channelLabel.value}扫上方收款码`)
+      showToast('未能自动打开，请长按收款码「识别图中二维码」，或保存图片后用 App 扫一扫 → 相册')
     }
-  }, 1600)
+  }, 2400)
 }
 
 async function submitVerify() {
@@ -2054,6 +2079,11 @@ onBeforeUnmount(() => {
 .collect-qr p {
   margin: 0;
   font-size: 12px;
+}
+.collect-qr .muted-sm {
+  color: var(--ink-2);
+  font-size: 11px;
+  line-height: 1.5;
 }
 .collect-actions {
   margin-top: 4px;
