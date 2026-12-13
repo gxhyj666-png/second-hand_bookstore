@@ -97,6 +97,12 @@ if (-not $resultLine) {
 
 if ("$resultLine" -like 'RESULT=true*') {
     Write-Output 'true'
+    # 部署成功后自动跑线上只读抽查（tools/verify-online.mjs：只读，不写业务数据）
+    $verifyScript = Join-Path $repo 'tools\verify-online.mjs'
+    if (Test-Path $verifyScript) {
+        & node $verifyScript 2>&1 | ForEach-Object { Write-Output "$_" }
+        if ($LASTEXITCODE -ne 0) { Fail 'E_VERIFY 部署成功但线上抽查失败（见上方 FAIL 行）' }
+    }
     exit 0
 }
 

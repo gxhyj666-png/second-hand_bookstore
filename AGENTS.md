@@ -65,7 +65,7 @@ cd admin; pnpm install; pnpm build
 
 # 一键同步到云服务器（作者 2026-12-13 定下的固定约定：每次功能/修复改动完成并本地验证通过后自动执行）
 powershell -NoProfile -ExecutionPolicy Bypass -File tools\update-server.ps1
-# 需 ECS 实例已启动（输出只有 true/false）；改过 DDL 时远端会先跑 deploy/update-server.sh 的幂等迁移
+# 需 ECS 实例已启动（输出只有 true/false）；部署成功后自动跑 tools/verify-online.mjs 的线上只读抽查（9 项），失败则整体返回 false；改过 DDL 时远端会先跑 deploy/update-server.sh 的幂等迁移
 
 # 打 Android APK（Capacitor 壳；`web/android/` 已入库，产物 gitignored）
 cd web; $env:VITE_API_BASE='https://114-55-1-139.sslip.io/api'; pnpm build
