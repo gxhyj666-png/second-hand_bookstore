@@ -162,7 +162,7 @@
               :loading="collecting"
               @click="startCollect(sellerPreferredChannel)"
             >
-              发起收款（{{ sellerPreferredChannel === 'ALIPAY' ? '支付宝' : '微信' }}）
+              拉起支付（{{ sellerPreferredChannel === 'ALIPAY' ? '支付宝' : '微信' }}收款码）
             </van-button>
             <p v-else class="muted tip-line">等待卖家发起收款，发起后这里会出现卖家的收款码。</p>
           </template>
@@ -183,14 +183,21 @@
             </div>
             <div v-if="currentPayQr" class="collect-qr" @click="previewQr(currentPayQr)">
               <img :src="mediaUrl(currentPayQr)" alt="卖家收款码" />
-              <p class="muted">长按识别或扫码付款，金额 {{ money(order.amount) }}</p>
+              <p class="muted">
+                <template v-if="isBuyer">
+                  长按识别付款，或点下方「去支付」打开{{ channelLabel }}扫一扫，扫卖家手机上的这张收款码；金额 {{ money(order.amount) }}
+                </template>
+                <template v-else>
+                  这是你在平台保存的{{ channelLabel }}收款码，买家扫码后请核对金额 {{ money(order.amount) }}
+                </template>
+              </p>
             </div>
             <p v-else class="muted tip-line">
               卖家没有上传{{ channelLabel }}收款码，请按上面的账号当面转账 {{ money(order.amount) }}。
             </p>
             <div class="collect-actions">
               <van-button
-                v-if="onMobileDevice"
+                v-if="onMobileDevice && isBuyer && !collectDone"
                 block
                 round
                 plain
@@ -198,7 +205,7 @@
                 class="submit-btn"
                 @click="openPayApp"
               >
-                打开{{ channelLabel }}
+                去支付（打开{{ channelLabel }}扫一扫）
               </van-button>
               <van-button
                 v-if="isBuyer && !order.collectBuyerAt"
