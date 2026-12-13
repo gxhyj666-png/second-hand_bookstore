@@ -214,6 +214,17 @@
                 去支付（打开{{ channelLabel }}扫一扫）
               </van-button>
               <van-button
+                v-if="onMobileDevice && isBuyer && currentPayQr && !collectDone"
+                block
+                round
+                plain
+                type="primary"
+                class="submit-btn"
+                @click="saveQr"
+              >
+                保存收款码到相册
+              </van-button>
+              <van-button
                 v-if="isBuyer && !order.collectBuyerAt"
                 block
                 round
@@ -240,6 +251,30 @@
               买家：{{ order.collectBuyerAt ? '已确认付款' : '未确认' }} · 卖家：{{ order.collectSellerAt ? '已确认收款' : '未确认' }}
             </p>
             <p v-if="!collectDone" class="muted tip-line">双方都确认货款结清后，卖家才能核销订单。</p>
+
+            <van-popup v-model:show="payGuide" position="bottom" round>
+              <div class="pay-guide">
+                <h3 class="pay-guide-title">没能直接打开{{ channelLabel }}</h3>
+                <p class="muted pay-guide-sub">
+                  浏览器对跳转 App 的限制各不相同，用下面两步同样能付款：
+                </p>
+                <ol class="pay-guide-steps">
+                  <li>点下面「保存收款码」，把二维码存进手机相册；</li>
+                  <li>打开{{ channelLabel }}，点右上角「+」→「扫一扫」；</li>
+                  <li>在扫一扫页点右上角「相册」，选刚保存的收款码；</li>
+                  <li>核对金额 <strong>{{ money(order.amount) }}</strong> 后付款，回来点「我已付款」。</li>
+                </ol>
+                <p class="muted pay-guide-sub">
+                  如果就在{{ channelLabel }}里打开了本页，直接长按上面的收款码选「识别图中二维码」更快。
+                </p>
+                <div class="pay-guide-actions">
+                  <van-button v-if="currentPayQr" block round plain type="primary" @click="saveQr">
+                    保存收款码
+                  </van-button>
+                  <van-button block round type="primary" @click="payGuide = false">我知道了</van-button>
+                </div>
+              </div>
+            </van-popup>
           </template>
         </section>
 
@@ -664,6 +699,7 @@ const changingMeet = ref(false)
 const cancelling = ref(false)
 const verifying = ref(false)
 const collecting = ref(false)
+const payGuide = ref(false)
 const collectChannel = ref('')
 const signing = ref(false)
 const finishingOrder = ref(false)
@@ -1456,6 +1492,30 @@ function previewQr(url) {
   showImagePreview({ images: [mediaUrl(url)], closeable: true })
 }
 
+/** 保存收款码到相册：跳转 App 失败时用「扫一扫 → 相册」选这张图 */
+async function saveQr() {
+  const raw = currentPayQr.value
+  if (!raw) return showToast('还没有可保存的收款码')
+  const url = mediaUrl(raw)
+  try {
+    const res = await fetch(url, { mode: 'cors' })
+    const blob = await res.blob()
+    const objectUrl = URL.createObjectURL(blob)
+    const a = document.createElement('a')
+    a.href = objectUrl
+    a.download = `${channelLabel.value}收款码.png`
+    document.body.appendChild(a)
+    a.click()
+    a.remove()
+    window.setTimeout(() => URL.revokeObjectURL(objectUrl), 10000)
+    payGuide.value = false
+    showToast('收款码已保存到相册')
+  } catch {
+    // 跨域取 blob 失败时退回大图预览，用户可长按保存
+    showImagePreview({ images: [url], closeable: true })
+  }
+}
+
 /**
  * 无支付资质阶段只做「打开 App 扫一扫」：不涉及任何支付接口，跳转失败与资质无关。
  * 各浏览器对自定义 scheme 限制不同，这里按顺序多试几个，全部失败再给出替代方案。
@@ -1463,7 +1523,7 @@ function previewQr(url) {
 function openPayApp() {
   if (isWechatBrowser()) {
     // 微信内置浏览器禁止跳转外部 App，只能引导用户在浏览器打开或直接长按识别
-    showToast('微信内无法直接跳转，请长按上方收款码「识别图中二维码」，或点右上角在浏览器打开')
+    payGuide.value = true
     return
   }
   const isAlipay = collectChannel.value === 'ALIPAY'
@@ -1508,7 +1568,7 @@ function openPayApp() {
     document.removeEventListener('visibilitychange', markJumped)
     window.removeEventListener('blur', markJumped)
     if (!jumped && !document.hidden) {
-      showToast('未能自动打开，请长按收款码「识别图中二维码」，或保存图片后用 App 扫一扫 → 相册')
+      payGuide.value = true
     }
   }, 2400)
 }
@@ -2086,6 +2146,33 @@ onBeforeUnmount(() => {
   line-height: 1.5;
 }
 .collect-actions {
+  margin-top: 4px;
+}
+.pay-guide {
+  padding: 24px 20px calc(20px + env(safe-area-inset-bottom));
+}
+.pay-guide-title {
+  margin: 0 0 6px;
+  font-size: 17px;
+  font-weight: 600;
+  color: var(--ink-1);
+}
+.pay-guide-sub {
+  margin: 0 0 10px;
+  font-size: 13px;
+  line-height: 1.7;
+}
+.pay-guide-steps {
+  margin: 0 0 12px;
+  padding-left: 20px;
+  font-size: 13px;
+  line-height: 1.9;
+  color: var(--ink-1);
+}
+.pay-guide-actions {
+  display: flex;
+  flex-direction: column;
+  gap: 8px;
   margin-top: 4px;
 }
 .sign-wrap {
