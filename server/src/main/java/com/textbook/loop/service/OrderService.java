@@ -153,7 +153,13 @@ public class OrderService {
             order.setMeetPlace(point.getAddress());
         } else {
             order.setPointId(0L);
-            order.setMeetPlace("");
+            // 买家不再选面交地点：见面地点与时间以卖家发布商品时填写的取书地点/时间为准
+            String place = listing.getPickupPlace();
+            order.setMeetPlace(place == null ? "" : place.trim());
+            LocalDateTime pickupTime = listing.getPickupTime();
+            if (pickupTime != null && pickupTime.isAfter(LocalDateTime.now())) {
+                order.setMeetTime(pickupTime);
+            }
         }
         order.setAmount(listing.getPrice());
         // 平台服务费由卖家在「确认订单」时支付：下单时按阶梯价算好并落库，卖家确认时照此金额收款

@@ -1114,9 +1114,43 @@ async function openChat() {
   try {
     // 按订单打开会话：买家点了找卖家，卖家点了找买家；不要用 listingId，卖家自己点会撞「不能与自己聊天」
     const c = await conversationApi.createByOrder(order.value.orderNo)
-    if (c?.id) router.push({ path: `/chat/${c.id}`, query: { listingId: order.value.listingId } })
+    if (c?.id) {
+      await promptOrderCard(c.id)
+      router.push({ path: `/chat/${c.id}`, query: { listingId: order.value.listingId } })
+    }
   } catch {
     // 请求层已经提示
+  }
+}
+
+/** 向对方发起聊天前：这条会话里没发过本订单的信息卡，就问一下要不要先发过去。 */
+async function promptOrderCard(conversationId) {
+  const o = order.value
+  if (!o?.id) return
+  try {
+    const res = await conversationApi.cardSent(conversationId, 'ORDER_CARD', Number(o.id))
+    if (res?.sent) return
+  } catch {
+    return
+  }
+  try {
+    await showConfirmDialog({
+      title: '把订单信息发给对方？',
+      message: `订单号：${o.orderNo}\n教材：${listing.value?.title || '教材'}\n金额：¥${money(o.amount)}\n状态：${orderStatusText(o.status, o.closeType)}\n\n先发过去，对方才知道你说的是哪一单。`,
+      confirmButtonText: '发送订单信息',
+      cancelButtonText: '直接聊天'
+    })
+  } catch {
+    return
+  }
+  try {
+    await conversationApi.send(conversationId, {
+      type: 'ORDER_CARD',
+      content: `【订单】${o.orderNo}\n教材：${listing.value?.title || '教材'}\n金额：¥${money(o.amount)}\n状态：${orderStatusText(o.status, o.closeType)}`,
+      extra: String(o.id)
+    })
+  } catch {
+    // 发送失败不挡进入对话
   }
 }
 

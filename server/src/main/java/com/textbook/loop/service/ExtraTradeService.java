@@ -254,6 +254,30 @@ public class ExtraTradeService {
         return conv;
     }
 
+    /** 允许通过接口发送的消息类型：文本 + 约见/退款/签到 + 商品/订单信息卡。 */
+    private static final Set<String> MESSAGE_TYPES = Set.of("TEXT", "LISTING_CARD", "ORDER_CARD",
+            "MEET_CARD", "REFUND_CARD", "SIGN_CARD");
+
+    /**
+     * 会话里是否已经发过某条商品/订单信息卡：没发过时前端才会弹「把信息发给卖家」。
+     * 商品卡 refId 用 listingId，订单卡用 orderId，与发送时的 extra 一致。
+     */
+    public boolean cardSent(Long userId, Long conversationId, String type, Long refId) {
+        requireParticipant(userId, conversationId);
+        String t = type == null ? "" : type.trim().toUpperCase();
+        if (!"LISTING_CARD".equals(t) && !"ORDER_CARD".equals(t)) {
+            throw BizException.badRequest("只能查询商品或订单信息卡");
+        }
+        if (refId == null || refId <= 0) {
+            throw BizException.badRequest("缺少关联信息");
+        }
+        Long count = messageMapper.selectCount(new LambdaQueryWrapper<BizMessage>()
+                .eq(BizMessage::getConversationId, conversationId)
+                .eq(BizMessage::getMsgType, t)
+                .eq(BizMessage::getRefId, refId));
+        return count != null && count > 0;
+    }
+
     public List<BizMessage> messages(Long userId, Long conversationId, Long afterId) {
         BizConversation conv = requireParticipant(userId, conversationId);
         List<BizMessage> list = messageMapper.selectList(new LambdaQueryWrapper<BizMessage>()
@@ -276,7 +300,10 @@ public class ExtraTradeService {
         if (content == null || content.isBlank()) {
             throw BizException.badRequest("消息内容不能为空");
         }
-        String t = (type == null || type.isBlank()) ? "TEXT" : type.toUpperCase();
+        String t = (type == null || type.isBlank()) ? "TEXT" : type.trim().toUpperCase();
+        if (!MESSAGE_TYPES.contains(t)) {
+            throw BizException.badRequest("不支持的消息类型：" + type);
+        }
         BizMessage msg = new BizMessage();
         msg.setConversationId(conversationId);
         msg.setSenderId(userId);

@@ -115,6 +115,8 @@ export const conversationApi = {
   list: (params) => request.get('/v1/conversations', { params }),
   unreadCount: () => request.get('/v1/conversations/unread-count'),
   messages: (id, afterId = 0) => request.get(`/v1/conversations/${id}/messages`, { params: { afterId } }),
+  // 发起对话前查一下这条商品/订单信息是否已经发过
+  cardSent: (id, type, refId) => request.get(`/v1/conversations/${id}/card-sent`, { params: { type, refId } }),
   send: (id, data) => request.post(`/v1/conversations/${id}/messages`, data) // { type, content, extra }
 }
 

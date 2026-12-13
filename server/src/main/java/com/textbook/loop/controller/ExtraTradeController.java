@@ -73,6 +73,15 @@ public class ExtraTradeController {
         return ApiResponse.ok(Map.of("count", extraTradeService.unreadCount(UserContext.requireUserId())));
     }
 
+    /** 发起对话前查一下这条商品/订单信息卡是不是已经发过。 */
+    @GetMapping("/conversations/{id}/card-sent")
+    public ApiResponse<Map<String, Object>> cardSent(@PathVariable Long id,
+                                                     @RequestParam(required = false) String type,
+                                                     @RequestParam(required = false) Long refId) {
+        boolean sent = extraTradeService.cardSent(UserContext.requireUserId(), id, type, refId);
+        return ApiResponse.ok(Map.of("sent", sent));
+    }
+
     @GetMapping("/conversations/{id}/messages")
     public ApiResponse<List<BizMessage>> messages(@PathVariable Long id,
                                                   @RequestParam(required = false) Long afterId) {

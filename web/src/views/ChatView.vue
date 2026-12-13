@@ -21,7 +21,7 @@
               <strong>{{ cardTitle(m) }}</strong>
             </div>
             <p class="card-text">{{ m.content || '点击查看详情' }}</p>
-            <p v-if="m.refId" class="card-ref">关联单号 #{{ m.refId }}</p>
+            <p v-if="m.refId && isRefCard(m)" class="card-ref">关联单号 #{{ m.refId }}</p>
           </template>
           <p v-else class="text">{{ m.content }}</p>
         </div>
@@ -91,15 +91,32 @@ function isMine(m) {
 }
 
 function isCard(m) {
+  return ['MEET_CARD', 'REFUND_CARD', 'SIGN_CARD', 'LISTING_CARD', 'ORDER_CARD'].includes(m.msgType)
+}
+
+/** 只有约见/退款/签到卡片显示「关联单号」，商品/订单信息卡已经在正文里写清楚了。 */
+function isRefCard(m) {
   return ['MEET_CARD', 'REFUND_CARD', 'SIGN_CARD'].includes(m.msgType)
 }
 
 function cardTitle(m) {
-  return { MEET_CARD: '约见卡片', REFUND_CARD: '退款卡片', SIGN_CARD: '签到卡片' }[m.msgType] || '卡片消息'
+  return {
+    MEET_CARD: '约见卡片',
+    REFUND_CARD: '退款卡片',
+    SIGN_CARD: '签到卡片',
+    LISTING_CARD: '商品信息',
+    ORDER_CARD: '订单信息'
+  }[m.msgType] || '卡片消息'
 }
 
 function cardIcon(m) {
-  return { MEET_CARD: 'calendar-o', REFUND_CARD: 'refund-o', SIGN_CARD: 'passed' }[m.msgType] || 'card'
+  return {
+    MEET_CARD: 'calendar-o',
+    REFUND_CARD: 'refund-o',
+    SIGN_CARD: 'passed',
+    LISTING_CARD: 'bookmark-o',
+    ORDER_CARD: 'orders-o'
+  }[m.msgType] || 'card'
 }
 
 async function scrollToBottom() {

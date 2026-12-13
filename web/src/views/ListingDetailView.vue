@@ -364,36 +364,30 @@
         </div>
       </van-popup>
 
-      <!-- 下单：选自提点 -->
-      <van-popup v-model:show="pointPopup" round position="bottom" :style="{ maxHeight: '80%' }">
+      <!-- 下单：确认订单（取书地点/时间以卖家发布时填写的为准） -->
+      <van-popup v-model:show="pointPopup" round position="bottom">
         <div class="sheet">
-          <p class="sheet-title">选择面交 / 自提点</p>
-          <p class="muted popup-hint">下单后请到该自提点与卖家当面验书，并出示核销码。</p>
+          <p class="sheet-title">确认订单</p>
+          <p class="muted popup-hint">线下当面交易，平台不代收货款；到约定地点验书后出示核销码。</p>
 
-          <div v-if="pointLoading" class="popup-loading">
-            <van-loading size="22">正在加载自提点</van-loading>
+          <div class="buy-card">
+            <div class="buy-between">
+              <strong class="buy-title">{{ listing?.title || '教材' }}</strong>
+              <span class="buy-price">¥{{ money(listing?.price) }}</span>
+            </div>
+            <div class="buy-row">
+              <span class="buy-label">取书地点</span>
+              <strong class="buy-value">{{ listing?.pickupPlace || '下单后与卖家约定' }}</strong>
+            </div>
+            <div class="buy-row">
+              <span class="buy-label">取书时间</span>
+              <strong class="buy-value">{{ pickupTimeText }}</strong>
+            </div>
+            <div class="buy-row">
+              <span class="buy-label">卖家</span>
+              <strong class="buy-value">{{ listing?.sellerNickname || seller?.nickname || '卖家' }}</strong>
+            </div>
           </div>
-          <EmptyState v-else-if="!points.length" text="暂时没有可用的自提点" icon="📍">
-            <van-button size="small" round type="primary" @click="loadPoints">重新加载</van-button>
-          </EmptyState>
-          <van-radio-group v-else v-model="selectedPointId" class="point-list">
-            <label v-for="p in points" :key="p.id" class="point-item" :class="{ active: selectedPointId === p.id }">
-              <div class="point-main">
-                <div class="between">
-                  <strong>{{ p.name }}</strong>
-                  <span v-if="p.distance !== null && p.distance !== undefined" class="tag muted">
-                    {{ distanceText(p.distance) }}
-                  </span>
-                </div>
-                <p class="muted">{{ p.address }}</p>
-                <p class="muted hours">
-                  <van-icon name="clock-o" /> {{ p.openTime || '--' }} - {{ p.closeTime || '--' }}
-                  <span v-if="p.capacity"> · 容量 {{ p.capacity }} 册</span>
-                </p>
-              </div>
-              <van-radio :name="p.id" />
-            </label>
-          </van-radio-group>
 
           <div class="popup-foot">
             <van-button
@@ -402,7 +396,6 @@
               type="primary"
               :loading="creating"
               :loading-text="'下单中'"
-              :disabled="!selectedPointId || pointLoading"
               @click="createOrder"
             >
               确认下单
@@ -449,7 +442,7 @@
 import { computed, onMounted, ref } from 'vue'
 import { useRoute, useRouter } from 'vue-router'
 import { showConfirmDialog, showImagePreview, showToast } from 'vant'
-import { boostApi, catalogApi, conversationApi, listingApi, orderApi, pickupApi, socialApi } from '@/api'
+import { boostApi, catalogApi, conversationApi, listingApi, orderApi, socialApi } from '@/api'
 import { useUserStore } from '@/store/user'
 import {
   conditionText,
@@ -490,9 +483,6 @@ const similar = ref([])
 const onSaleCount = ref(0)
 
 const pointPopup = ref(false)
-const points = ref([])
-const pointLoading = ref(false)
-const selectedPointId = ref(null)
 const creating = ref(false)
 
 const favBusy = ref(false)
@@ -643,12 +633,6 @@ function onImgError(url) {
   if (galleryIndex.value >= gallery.value.length) galleryIndex.value = 0
 }
 
-function distanceText(meters) {
-  const m = Number(meters)
-  if (!Number.isFinite(m)) return ''
-  return m < 1000 ? `${Math.round(m)} m` : `${(m / 1000).toFixed(1)} km`
-}
-
 function goLogin() {
   router.push({ path: '/login', query: { redirect: route.fullPath } })
 }
@@ -732,19 +716,6 @@ async function loadSellerStats(sellerId) {
   }
 }
 
-async function loadPoints() {
-  pointLoading.value = true
-  try {
-    const res = await pickupApi.list()
-    points.value = Array.isArray(res) ? res : res?.records || []
-    if (!selectedPointId.value && points.value.length) selectedPointId.value = points.value[0].id
-  } catch {
-    points.value = []
-  } finally {
-    pointLoading.value = false
-  }
-}
-
 async function toggleFavorite() {
   if (!store.isLogin) return goLogin()
   if (favBusy.value) return
@@ -769,6 +740,7 @@ async function openChat() {
   try {
     const c = await conversationApi.create(Number(id))
     if (c?.id) {
+      await promptListingCard(c.id)
       router.push({
         path: `/chat/${c.id}`,
         query: {
@@ -785,26 +757,54 @@ async function openChat() {
   }
 }
 
+/** 发起对话前：这条会话里没发过本商品的信息卡，就问一下要不要先发过去。 */
+async function promptListingCard(conversationId) {
+  const l = listing.value
+  if (!l) return
+  try {
+    const res = await conversationApi.cardSent(conversationId, 'LISTING_CARD', Number(id))
+    if (res?.sent) return
+  } catch {
+    return
+  }
+  try {
+    await showConfirmDialog({
+      title: '把商品信息发给卖家？',
+      message: `《${l.title || '这本教材'}》¥${money(l.price)}\n取书地点：${l.pickupPlace || '下单后与卖家约定'}\n取书时间：${pickupTimeText.value}\n\n先发过去，卖家才知道你要聊哪本书。`,
+      confirmButtonText: '发送商品信息',
+      cancelButtonText: '直接聊天'
+    })
+  } catch {
+    return
+  }
+  try {
+    await conversationApi.send(conversationId, {
+      type: 'LISTING_CARD',
+      content: `【商品】${l.title || '教材'}\n价格：¥${money(l.price)}\n取书地点：${l.pickupPlace || '下单后与卖家约定'}\n取书时间：${pickupTimeText.value}`,
+      extra: String(id)
+    })
+  } catch {
+    // 发送失败不挡进入对话
+  }
+}
+
 async function openBuy() {
   if (!store.isLogin) return goLogin()
   if (isOwner.value) return showToast('不能购买自己发布的教材')
   if (listing.value?.status !== 'ON_SALE') return showToast('该教材已下架或已被下单')
   pointPopup.value = true
-  if (!points.value.length) await loadPoints()
 }
 
 async function createOrder() {
   if (creating.value) return
-  if (!selectedPointId.value) return showToast('请选择自提点')
   creating.value = true
   try {
     const order = await orderApi.create({
       listingId: Number(id),
-      pointId: selectedPointId.value,
       requestId: newRequestId()
     })
     pointPopup.value = false
-    showToast('下单成功，请尽快支付')
+    showToast('下单成功，请尽快确认订单')
     if (order?.orderNo) router.push(`/order/${order.orderNo}`)
     else router.push('/orders')
   } catch {
@@ -1605,36 +1605,49 @@ onMounted(load)
   margin: 0;
   font-size: 13px;
 }
-.point-list {
-  display: grid;
-  gap: 10px;
-}
-.point-item {
-  display: flex;
-  align-items: center;
-  gap: 10px;
-  padding: 12px;
+.buy-card {
+  padding: 14px;
   border: 1px solid var(--line);
   border-radius: var(--radius);
-  background: #fff;
-  transition: border-color 0.18s ease, background 0.18s ease;
+  background: var(--bg);
 }
-.point-item.active {
-  border-color: var(--brand);
-  background: var(--brand-weak);
+.buy-between {
+  display: flex;
+  align-items: flex-start;
+  justify-content: space-between;
+  gap: 10px;
 }
-.point-main {
+.buy-title {
   flex: 1;
   min-width: 0;
+  font-size: 14px;
+  line-height: 1.45;
+  color: var(--ink);
 }
-.point-main p {
-  margin: 4px 0 0;
-  font-size: 12px;
+.buy-price {
+  font-size: 18px;
+  font-weight: 700;
+  color: var(--brand);
+  white-space: nowrap;
 }
-.point-main .hours {
+.buy-row {
   display: flex;
-  align-items: center;
-  gap: 3px;
+  gap: 10px;
+  margin-top: 10px;
+  font-size: 12px;
+  line-height: 1.5;
+}
+.buy-label {
+  width: 56px;
+  flex: 0 0 56px;
+  color: var(--muted);
+}
+.buy-value {
+  flex: 1;
+  min-width: 0;
+  color: var(--ink);
+  font-weight: 500;
+  word-break: break-all;
 }
 .popup-foot {
   margin-top: 16px;
