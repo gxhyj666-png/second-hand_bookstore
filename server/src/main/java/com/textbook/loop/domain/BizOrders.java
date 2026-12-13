@@ -132,4 +132,18 @@ public class BizOrders implements Serializable {
 
     @TableLogic
     private Integer deleted;
+
+    // ---- 以下为返回给前端的展示字段（不入库）：卖家绑定的线下收款账号 ----
+
+    /** 卖家绑定的微信收款账号 */
+    @TableField(exist = false)
+    private String sellerPayWechat;
+
+    /** 卖家绑定的支付宝收款账号 */
+    @TableField(exist = false)
+    private String sellerPayAlipay;
+
+    /** 卖家偏好收款渠道：WECHAT/ALIPAY（都有时微信优先，空表示未绑定） */
+    @TableField(exist = false)
+    private String sellerPayPreferred;
 }

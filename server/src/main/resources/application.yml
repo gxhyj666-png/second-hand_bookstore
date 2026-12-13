@@ -60,6 +60,12 @@ app:
   # native 扫码（默认）/ h5 / jsapi（预留）
   wechat-pay-mode: ${APP_WECHAT_PAY_MODE:native}
   alipay-app-id: ${APP_ALIPAY_APP_ID:}
+  # 支付宝手机网站支付（WAP）：应用私钥/支付宝公钥 pem、异步通知、同步跳回、网关
+  alipay-private-key-path: ${APP_ALIPAY_PRIVATE_KEY_PATH:}
+  alipay-public-key-path: ${APP_ALIPAY_PUBLIC_KEY_PATH:}
+  alipay-notify-url: ${APP_ALIPAY_NOTIFY_URL:}
+  alipay-return-url: ${APP_ALIPAY_RETURN_URL:}
+  alipay-gateway: ${APP_ALIPAY_GATEWAY:https://openapi.alipay.com/gateway.do}
   # 运营推广提成比例：下线订单核销完成后按成交额计提
   promoter-rate: ${APP_PROMOTER_RATE:0.01}
   # 运营拉新奖励：凭推广链接完成登录/注册的人头奖励（元/人，只计一次）

@@ -422,9 +422,19 @@ public class MerchantService {
         return map;
     }
 
-    /** 商户订单分页：只统计本店铺商品产生的订单。 */
-    public PageResult<Map<String, Object>> orders(Long userId, String status, long page, long size) {
+    /** 底部「订单」角标（商户端）：本店铺未完结的订单数。 */
+    public Map<String, Object> actionCount(Long userId) {
         SysMerchant m = requireApproved(userId);
+        Long n = ordersMapper.selectCount(new LambdaQueryWrapper<BizOrders>()
+                .eq(BizOrders::getMerchantId, m.getId())
+                .in(BizOrders::getStatus, OrderService.ACTIVE_STATUS));
+        Map<String, Object> map = new HashMap<>();
+        map.put("total", n == null ? 0L : n);
+        return map;
+    }
+
+    /** 商户订单分页：只统计本店铺商品产生的订单。 */
+    public PageResult<Map<String, Object>> orders(Long userId, String status, long page, long size) {        SysMerchant m = requireApproved(userId);
         LambdaQueryWrapper<BizOrders> q = new LambdaQueryWrapper<BizOrders>()
                 .eq(BizOrders::getMerchantId, m.getId());
         if (status != null && !status.isBlank() && !"ALL".equalsIgnoreCase(status)) {

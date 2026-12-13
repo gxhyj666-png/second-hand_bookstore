@@ -1,6 +1,7 @@
 package com.textbook.loop.service;
 
 import com.baomidou.mybatisplus.core.conditions.query.LambdaQueryWrapper;
+import com.baomidou.mybatisplus.core.conditions.query.QueryWrapper;
 import com.baomidou.mybatisplus.extension.plugins.pagination.Page;
 import com.textbook.loop.common.BizException;
 import com.textbook.loop.common.PageResult;
@@ -216,6 +217,19 @@ public class ExtraTradeService {
             rows.add(row);
         }
         return new PageResult<>(rows, p.getTotal(), page, size);
+    }
+
+    /** 私信未读合计：我作为买家收到的 + 我作为卖家收到的，供底部「消息」角标使用。 */
+    public long unreadCount(Long userId) {
+        return sumUnread("buyer_unread", "buyer_id", userId) + sumUnread("seller_unread", "seller_id", userId);
+    }
+
+    private long sumUnread(String column, String userColumn, Long userId) {
+        List<Object> rows = conversationMapper.selectObjs(new QueryWrapper<BizConversation>()
+                .select("COALESCE(SUM(" + column + "), 0)")
+                .eq(userColumn, userId));
+        Object v = rows.isEmpty() ? null : rows.get(0);
+        return v instanceof Number n ? n.longValue() : 0L;
     }
 
     private Long extractRef(String extra) {

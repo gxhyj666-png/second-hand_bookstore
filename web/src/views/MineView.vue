@@ -111,7 +111,7 @@ const defaultPointName = ref('')
 const QUICK = [
   { text: '我的发布', path: '/my/listings', icon: 'notes-o' },
   { text: '我的收藏', path: '/favorites', icon: 'star-o' },
-  { text: '私信', path: '/messages', icon: 'chat-o' },
+  { text: '私信', path: '/messages?tab=chat', icon: 'chat-o' },
   { text: '消息通知', path: '/notices', icon: 'volume-o', badge: true }
 ]
 
@@ -121,7 +121,7 @@ const MENU = computed(() => {
     { text: store.isMerchant ? '实名认证' : '实名 / 学生认证', path: '/verify-center', icon: 'idcard' },
     { text: '我的发布', path: '/my/listings', icon: 'notes-o' },
     { text: '我的评价', path: '/my/reviews', icon: 'comment-o' },
-    { text: '私信会话', path: '/messages', icon: 'chat-o' }
+    { text: '私信会话', path: '/messages?tab=chat', icon: 'chat-o' }
   ]
   if (hasRole('OPERATOR')) {
     list.push({ text: '运营中心', path: '/operator', icon: 'friends-o' })
@@ -137,6 +137,7 @@ const MENU = computed(() => {
   }
   list.push(
     { text: '我的钱包', path: '/wallet', icon: 'gold-coin-o' },
+    { text: '绑定交易账户', path: '/pay-accounts', icon: 'balance-o' },
     { text: '分销中心', path: '/distribution', icon: 'share-o' },
     { text: '校园收书', path: '/recycle', icon: 'shop-collect-o' },
     { text: '推广手记', path: '/notes', icon: 'newspaper-o' },

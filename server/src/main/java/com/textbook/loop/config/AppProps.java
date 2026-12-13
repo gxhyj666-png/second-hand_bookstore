@@ -47,6 +47,21 @@ public class AppProps {
 
     private String alipayAppId = "";
 
+    /** 支付宝应用私钥 pem 路径（RSA2 签名用） */
+    private String alipayPrivateKeyPath = "";
+
+    /** 支付宝公钥 pem 路径（验签回调/同步结果用） */
+    private String alipayPublicKeyPath = "";
+
+    /** 支付宝异步通知地址，必须公网可达，如 https://域名/api/v1/pay/alipay/notify */
+    private String alipayNotifyUrl = "";
+
+    /** 支付宝同步跳回地址（用户付完款回到页面），可空 */
+    private String alipayReturnUrl = "";
+
+    /** 支付宝网关，默认生产网关 */
+    private String alipayGateway = "https://openapi.alipay.com/gateway.do";
+
     private double commissionRate = 0.05;
     /** 运营推广提成比例（下线订单核销后按成交额计提） */
     private double promoterRate = 0.01;
@@ -348,6 +363,26 @@ public class AppProps {
     public String getAlipayAppId() { return alipayAppId; }
 
     public void setAlipayAppId(String alipayAppId) { this.alipayAppId = alipayAppId; }
+
+    public String getAlipayPrivateKeyPath() { return alipayPrivateKeyPath; }
+
+    public void setAlipayPrivateKeyPath(String alipayPrivateKeyPath) { this.alipayPrivateKeyPath = alipayPrivateKeyPath; }
+
+    public String getAlipayPublicKeyPath() { return alipayPublicKeyPath; }
+
+    public void setAlipayPublicKeyPath(String alipayPublicKeyPath) { this.alipayPublicKeyPath = alipayPublicKeyPath; }
+
+    public String getAlipayNotifyUrl() { return alipayNotifyUrl; }
+
+    public void setAlipayNotifyUrl(String alipayNotifyUrl) { this.alipayNotifyUrl = alipayNotifyUrl; }
+
+    public String getAlipayReturnUrl() { return alipayReturnUrl; }
+
+    public void setAlipayReturnUrl(String alipayReturnUrl) { this.alipayReturnUrl = alipayReturnUrl; }
+
+    public String getAlipayGateway() { return alipayGateway; }
+
+    public void setAlipayGateway(String alipayGateway) { this.alipayGateway = alipayGateway; }
 
     public double getPromoterRate() {
         return promoterRate;

@@ -94,6 +94,12 @@ public class SysUser implements Serializable {
     /** 分销邀请码（人人可生成，唯一，NULL 不占唯一位） */
     private String referralCode;
 
+    /** 绑定的微信收款账号（线下收款信息，平台不代收货款） */
+    private String payWechatAccount;
+
+    /** 绑定的支付宝收款账号（线下收款信息，平台不代收货款） */
+    private String payAlipayAccount;
+
     /** UNVERIFIED/PENDING/VERIFIED/REJECTED */
     private String verifyState;
 

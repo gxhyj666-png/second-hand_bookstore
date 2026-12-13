@@ -303,6 +303,29 @@
           </div>
         </section>
 
+        <!-- 卖家绑定的线下收款账户：只提示建议渠道，不锁定，买家可自由选择 -->
+        <section v-if="isBuyer && sellerPayAccounts.length" class="card seller-pay-card">
+          <h2 class="card-title">卖家收款方式</h2>
+          <p class="muted seller-pay-tip">
+            货款线下支付给卖家本人，平台不代收。建议优先用{{ sellerPreferredText || '任一方式' }}，两种都可以，付款时自行选择即可。
+          </p>
+          <div
+            v-for="acc in sellerPayAccounts"
+            :key="acc.type"
+            class="seller-pay-row"
+            :class="{ first: order.sellerPayPreferred === acc.type }"
+          >
+            <span class="pay-icon" :class="acc.type === 'WECHAT' ? 'wechat' : 'alipay'">
+              <van-icon :name="acc.type === 'WECHAT' ? 'wechat' : 'alipay'" size="18" />
+            </span>
+            <div class="pay-main">
+              <strong>{{ acc.label }}</strong>
+              <p class="mono">{{ acc.account }}</p>
+            </div>
+            <span v-if="order.sellerPayPreferred === acc.type" class="pay-tag">建议优先</span>
+          </div>
+        </section>
+
         <section v-if="timeline.length" class="card">
           <h2 class="card-title">订单进度</h2>
           <ol class="timeline">
@@ -452,7 +475,7 @@
       </div>
     </van-popup>
 
-    <!-- 平台服务费：微信扫码支付 -->
+    <!-- 平台服务费：PC 展示微信二维码；移动网页 / App 跳转收银台 -->
     <van-popup v-model:show="payQrVisible" position="bottom" round :close-on-click-overlay="false">
       <div class="popup pay-popup">
         <div class="between popup-head">
@@ -460,15 +483,33 @@
           <van-icon name="cross" size="18" @click="closePayQr" />
         </div>
         <p class="pay-amount">¥{{ payQr.amount }}</p>
-        <div class="qr-wrap">
-          <img v-if="payQr.qrImage" :src="`data:image/png;base64,${payQr.qrImage}`" alt="微信支付二维码" />
-          <van-loading v-else size="24" />
-        </div>
-        <p class="muted tip-line center">请用微信「扫一扫」完成支付；支付成功后本页会自动刷新</p>
-        <van-button block round type="primary" class="submit-btn" @click="checkPayNow">我已完成支付</van-button>
+        <template v-if="payQr.redirectUrl">
+          <p class="muted tip-line center">
+            已为你打开{{ payQr.payMode === 'alipay_wap' ? '支付宝' : '微信' }}收银台，若没有自动跳转请点下方按钮
+          </p>
+          <van-button block round type="primary" class="submit-btn" @click="openPayUrl">打开支付页面</van-button>
+          <van-button block round plain class="submit-btn" @click="checkPayNow">我已完成支付</van-button>
+        </template>
+        <template v-else>
+          <div class="qr-wrap">
+            <img v-if="payQr.qrImage" :src="`data:image/png;base64,${payQr.qrImage}`" alt="微信支付二维码" />
+            <van-loading v-else size="24" />
+          </div>
+          <p class="muted tip-line center">请用微信「扫一扫」完成支付；支付成功后本页会自动刷新</p>
+          <van-button block round type="primary" class="submit-btn" @click="checkPayNow">我已完成支付</van-button>
+        </template>
         <p class="muted tip-line center">支付单号 {{ payQr.payNo }}</p>
       </div>
     </van-popup>
+
+    <!-- 移动端支付渠道选择：微信 / 支付宝跳转收银台 -->
+    <van-action-sheet
+      v-model:show="payChannelSheet"
+      :actions="payChannelActions"
+      cancel-text="取消"
+      description="选择支付方式，确认后将跳转到收银台完成支付"
+      @select="onPickPayChannel"
+    />
   </div>
 </template>
 
@@ -476,7 +517,8 @@
 import { computed, onBeforeUnmount, onMounted, reactive, ref } from 'vue'
 import { useRoute, useRouter } from 'vue-router'
 import { showConfirmDialog, showToast } from 'vant'
-import { conversationApi, listingApi, orderApi, pickupApi } from '@/api'
+import { conversationApi, listingApi, orderApi, payApi, pickupApi } from '@/api'
+import { clientTag, isMobile, isWechatBrowser, jumpToPay, takePendingPay } from '@/utils/client'
 import { useUserStore } from '@/store/user'
 import {
   MEET_TYPE,
@@ -548,6 +590,21 @@ const isBuyer = computed(
 const isSeller = computed(
   () => Boolean(order.value) && Number(order.value.sellerId) === Number(store.userId)
 )
+/** 卖家绑定的线下收款账户（仅买家可见）：两种都填时默认建议微信，买家仍可自行选择 */
+const sellerPayAccounts = computed(() => {
+  const o = order.value
+  if (!o) return []
+  const list = []
+  if (o.sellerPayWechat) list.push({ type: 'WECHAT', label: '微信', account: o.sellerPayWechat })
+  if (o.sellerPayAlipay) list.push({ type: 'ALIPAY', label: '支付宝', account: o.sellerPayAlipay })
+  return list
+})
+const sellerPreferredText = computed(() => {
+  const p = order.value?.sellerPayPreferred
+  if (p === 'WECHAT') return '微信'
+  if (p === 'ALIPAY') return '支付宝'
+  return ''
+})
 const cover = computed(() => usableCover(listing.value?.coverUrl))
 const condition = computed(() => listing.value?.conditionLevel || listing.value?.condition || '')
 const showCode = computed(() => isBuyer.value && ['WAIT_VERIFY', 'FROZEN'].includes(order.value?.status))
@@ -942,13 +999,47 @@ async function confirmOrder() {
   } catch {
     return
   }
+  // PC 网页只出微信二维码；移动网页 / App 允许选微信或支付宝跳转收银台
+  if (isMobile()) {
+    await loadPayMethods()
+    const options = payChannelActions.value
+    if (options.length > 1) {
+      payChannelSheet.value = true
+      return
+    }
+    if (options.length === 1) return doConfirmOrder(options[0].value)
+  }
+  doConfirmOrder('')
+}
+
+async function loadPayMethods() {
+  try {
+    const m = await payApi.methods()
+    payMethods.wechat = !!m?.wechat
+    payMethods.alipay = !!m?.alipay
+    payMethods.alipayWap = !!m?.alipayWap
+    payMethods.mock = !!m?.mock
+  } catch {
+    payMethods.wechat = false
+    payMethods.alipay = false
+    payMethods.alipayWap = false
+  }
+}
+
+function onPickPayChannel(action) {
+  payChannelSheet.value = false
+  doConfirmOrder(action?.value || '')
+}
+
+async function doConfirmOrder(channel) {
+  if (confirming.value) return
   confirming.value = true
   try {
-    const res = await orderApi.confirm(orderNo)
+    const res = await orderApi.confirm(orderNo, channel || undefined, clientTag())
     if (res?.feeStatus === 'PAYING') {
       await load()
       await openPayQr()
-      showToast('请扫码支付平台服务费')
+      showToast(isMobile() ? '正在跳转支付，完成后回到本页即可' : '请扫码支付平台服务费')
     } else {
       showToast('已确认，等待与买家确认交易地点和时间')
       await load()
@@ -960,22 +1051,59 @@ async function confirmOrder() {
   }
 }
 
-// --------------------------------------------------------------- 服务费扫码支付
+// --------------------------------------------------------------- 服务费支付（扫码 / 跳转）
 
 const payQrVisible = ref(false)
-const payQr = reactive({ qrImage: '', amount: '0.00', payNo: '' })
+const payQr = reactive({ qrImage: '', amount: '0.00', payNo: '', payMode: '', redirectUrl: '' })
+const payChannelSheet = ref(false)
+const payMethods = reactive({ wechat: false, alipay: false, alipayWap: false, mock: false })
+const payChannelActions = computed(() => {
+  const list = []
+  if (payMethods.wechat) list.push({ name: '微信支付', subname: '跳转到微信收银台支付', value: 'WECHAT' })
+  if (payMethods.alipay && payMethods.alipayWap) list.push({ name: '支付宝', subname: '跳转到支付宝收银台支付', value: 'ALIPAY' })
+  return list
+})
 let payTimer = null
 
 async function openPayQr() {
   try {
     const data = await orderApi.payQr(orderNo)
-    payQr.qrImage = data.qrImage
+    payQr.qrImage = data.qrImage || ''
     payQr.amount = Number(data.amount || 0).toFixed(2)
-    payQr.payNo = data.payNo
+    payQr.payNo = data.payNo || ''
+    payQr.payMode = data.payMode || 'native'
+    payQr.redirectUrl = data.redirectUrl || ''
     payQrVisible.value = true
+    if (payQr.redirectUrl && isMobile()) {
+      if (isWechatBrowser() && payQr.payMode === 'alipay_wap') {
+        showToast('微信内打不开支付宝收银台，请点右上角「在浏览器打开」')
+      } else {
+        jumpToPay(payQr.redirectUrl, { type: 'order', id: orderNo })
+      }
+    }
     startPayPolling()
   } catch {
     // 请求层已经提示（常见：预支付单已过期，重新确认即可）
+  }
+}
+
+function openPayUrl() {
+  if (!payQr.redirectUrl) return
+  jumpToPay(payQr.redirectUrl, { type: 'order', id: orderNo })
+}
+
+/** 从微信 / 支付宝付完款回到本页时，补查一次最终状态 */
+async function resumePendingPay() {
+  const pending = takePendingPay()
+  if (!pending || pending.type !== 'order' || pending.id !== orderNo) return
+  try {
+    const s = await orderApi.payStatus(orderNo)
+    if (s.feeStatus === 'PAID') {
+      showToast('服务费支付成功，订单已确认')
+      await load()
+    }
+  } catch {
+    // 查询失败时用户可手动点「我已完成支付」
   }
 }
 
@@ -1410,6 +1538,7 @@ async function reportNoShow() {
 
 onMounted(() => {
   load()
+  resumePendingPay()
   clock = setInterval(() => {
     nowTs.value = Date.now()
   }, 30000)
@@ -1590,6 +1719,60 @@ onBeforeUnmount(() => {
 .tag.info {
   color: var(--brand);
   background: var(--brand-weak);
+}
+.seller-pay-tip {
+  margin: 0 0 10px;
+  font-size: 12px;
+  line-height: 1.6;
+}
+.seller-pay-row {
+  display: flex;
+  align-items: center;
+  gap: 10px;
+  padding: 10px 12px;
+  border: 1px solid var(--line, #ececec);
+  border-radius: 12px;
+}
+.seller-pay-row + .seller-pay-row {
+  margin-top: 8px;
+}
+.seller-pay-row.first {
+  border-color: var(--brand, #2f6b4f);
+  background: var(--brand-weak, #eef5f0);
+}
+.pay-icon {
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  width: 32px;
+  height: 32px;
+  border-radius: 9px;
+  color: #fff;
+  flex-shrink: 0;
+}
+.pay-icon.wechat {
+  background: #07c160;
+}
+.pay-icon.alipay {
+  background: #1677ff;
+}
+.pay-main {
+  flex: 1;
+  min-width: 0;
+}
+.pay-main p {
+  margin: 2px 0 0;
+  font-size: 13px;
+  color: var(--muted);
+  overflow-wrap: anywhere;
+}
+.pay-tag {
+  flex-shrink: 0;
+  padding: 2px 8px;
+  border-radius: 999px;
+  background: var(--brand, #2f6b4f);
+  color: #fff;
+  font-size: 11px;
 }
 .sign-wrap {
   max-width: 160px;

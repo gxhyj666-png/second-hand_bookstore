@@ -43,6 +43,9 @@ public class AuthController {
     public record PasswordReq(String oldPassword, String newPassword) {
     }
 
+    public record PayAccountsReq(String wechat, String alipay) {
+    }
+
     @PostMapping("/register")
     public ApiResponse<TokenView> register(@RequestBody RegisterReq req) {
         return ApiResponse.ok(authService.register(req.phone(), req.password(), req.nickname()));
@@ -85,5 +88,20 @@ public class AuthController {
     public ApiResponse<Void> setPassword(@RequestBody PasswordReq req) {
         authService.setPassword(UserContext.requireUserId(), req.oldPassword(), req.newPassword());
         return ApiResponse.ok();
+    }
+
+    /**
+     * 卖家绑定的交易收款账号（微信 / 支付宝）。只作线下收款展示与默认渠道偏好，
+     * 平台不代收货款；两个都绑时微信优先，买家支付时可自由改用另一种。
+     */
+    @GetMapping("/pay-accounts")
+    public ApiResponse<java.util.Map<String, String>> payAccounts() {
+        return ApiResponse.ok(authService.payAccounts(UserContext.requireUserId()));
+    }
+
+    @PutMapping("/pay-accounts")
+    public ApiResponse<java.util.Map<String, String>> savePayAccounts(@RequestBody PayAccountsReq req) {
+        return ApiResponse.ok(authService.updatePayAccounts(UserContext.requireUserId(),
+                req == null ? null : req.wechat(), req == null ? null : req.alipay()));
     }
 }

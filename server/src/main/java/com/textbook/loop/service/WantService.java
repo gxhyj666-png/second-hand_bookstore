@@ -89,13 +89,24 @@ public class WantService {
 
     /**
      * 发布求购：先创建待支付需求，再发起发布费支付。
-     * 返回 {@code needPay=true} 时前端需要展示二维码，付完再轮询 {@link #payStatus}。
+     * 返回 {@code needPay=true} 时前端需要展示二维码或跳转收银台，付完再轮询 {@link #payStatus}。
      */
     @Transactional
     public Map<String, Object> publish(Long userId, Long textbookId, String isbn, String title,
                                        BigDecimal priceMin, BigDecimal priceMax, Integer quantity,
                                        String conditionLevel, String note, String videoUrl,
                                        LocalDateTime expireAt, List<String> images, String channel) {
+        return publish(userId, textbookId, isbn, title, priceMin, priceMax, quantity, conditionLevel, note,
+                videoUrl, expireAt, images, channel, "PC", null);
+    }
+
+    /** 同上，{@code client}=PC 只出微信二维码，MOBILE/APP 可走微信 H5 或支付宝跳转。 */
+    @Transactional
+    public Map<String, Object> publish(Long userId, Long textbookId, String isbn, String title,
+                                       BigDecimal priceMin, BigDecimal priceMax, Integer quantity,
+                                       String conditionLevel, String note, String videoUrl,
+                                       LocalDateTime expireAt, List<String> images, String channel,
+                                       String client, String clientIp) {
         identityService.requireTradePermission(userId);
         if (title == null || title.isBlank()) {
             throw BizException.badRequest("请填写求购书名");
@@ -139,7 +150,7 @@ public class WantService {
         saveImages(d.getId(), pics);
 
         BigDecimal fee = feeOf(qty);
-        BizPayment pay = paymentService.chargeWant(userId, d.getId(), fee, channel);
+        BizPayment pay = paymentService.chargeWant(userId, d.getId(), fee, channel, client, clientIp);
         if ("PAID".equals(pay.getStatus())) {
             d.setStatus("OPEN");
             demandMapper.updateById(d);
@@ -181,15 +192,20 @@ public class WantService {
     }
 
     /** 重新发起发布费支付（二维码过期或中途退出后继续支付）。 */
-    @Transactional
     public Map<String, Object> pay(Long userId, Long demandId, String channel) {
+        return pay(userId, demandId, channel, "PC", null);
+    }
+
+    /** 同上，携带客户端类型与 IP，决定出二维码还是跳转收银台。 */
+    @Transactional
+    public Map<String, Object> pay(Long userId, Long demandId, String channel, String client, String clientIp) {
         BizWantDemand d = requireOwn(userId, demandId);
         if (!"PENDING_PAY".equals(d.getStatus())) {
             throw BizException.conflict("该求购已发布或已关闭，无需支付");
         }
         paymentService.closeWantPrepay(demandId);
         BigDecimal fee = feeOf(d.getQuantity());
-        BizPayment p = paymentService.chargeWant(userId, demandId, fee, channel);
+        BizPayment p = paymentService.chargeWant(userId, demandId, fee, channel, client, clientIp);
         if ("PAID".equals(p.getStatus())) {
             d.setStatus("OPEN");
             demandMapper.updateById(d);
@@ -575,19 +591,24 @@ public class WantService {
                 .stream().map(BizWantImage::getUrl).collect(Collectors.toList());
     }
 
-    /** 支付信息视图：二维码只在待支付时返回，前端据此决定是否弹层。 */
+    /** 支付信息视图：native 出二维码，h5 / alipay_wap 出可跳转的收银台链接。 */
     private Map<String, Object> payView(BizPayment p, BigDecimal fee, BizWantDemand d) {
         Map<String, Object> data = new LinkedHashMap<>();
         boolean paid = p != null && "PAID".equals(p.getStatus());
+        String mode = p == null ? "" : paymentService.payMode(p);
         data.put("fee", fee);
         data.put("payNo", p == null ? "" : p.getPayNo());
         data.put("payStatus", p == null ? "" : p.getStatus());
         data.put("payChannel", p == null ? "" : p.getChannel());
         data.put("demandStatus", d == null ? "" : d.getStatus());
+        data.put("payMode", mode);
+        data.put("redirectUrl", p == null ? "" : paymentService.redirectUrl(p));
         data.put("needPay", d != null && "PENDING_PAY".equals(d.getStatus()) && !paid);
         if (!paid && p != null && p.getPayUrl() != null && !p.getPayUrl().isBlank()) {
             data.put("codeUrl", p.getPayUrl());
-            data.put("qrImage", QrCodeUtil.pngBase64(p.getPayUrl(), 360));
+            if ("native".equals(mode)) {
+                data.put("qrImage", QrCodeUtil.pngBase64(p.getPayUrl(), 360));
+            }
         }
         return data;
     }

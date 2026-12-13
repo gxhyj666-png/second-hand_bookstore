@@ -9,6 +9,7 @@ import com.textbook.loop.domain.BizRefund;
 import com.textbook.loop.security.UserContext;
 import com.textbook.loop.service.OrderService;
 import com.textbook.loop.service.PaymentService;
+import jakarta.servlet.http.HttpServletRequest;
 import org.springframework.web.bind.annotation.*;
 
 import java.time.LocalDateTime;
@@ -32,7 +33,7 @@ public class OrderController {
     public record CreateReq(Long listingId, Long pointId, String requestId) {
     }
 
-    public record PayReq(String channel) {
+    public record PayReq(String channel, String client) {
     }
 
     public record VerifyReq(String code, String signPhotoUrl) {
@@ -76,6 +77,12 @@ public class OrderController {
                 afterSale, page, size));
     }
 
+    /** 底部「订单」角标：我买到的 + 我卖出的进行中订单数。 */
+    @GetMapping("/action-count")
+    public ApiResponse<Map<String, Object>> actionCount() {
+        return ApiResponse.ok(orderService.actionCount(UserContext.requireUserId()));
+    }
+
     @GetMapping("/{orderNo}")
     public ApiResponse<BizOrders> detail(@PathVariable String orderNo) {
         return ApiResponse.ok(orderService.detail(orderNo, UserContext.requireUserId()));
@@ -89,9 +96,14 @@ public class OrderController {
 
     /** 卖家确认订单并支付平台服务费（阶梯计费）：PENDING_PAY → MEET_PENDING。 */
     @PostMapping("/{orderNo}/confirm")
-    public ApiResponse<BizOrders> confirm(@PathVariable String orderNo, @RequestBody(required = false) PayReq req) {
+    public ApiResponse<BizOrders> confirm(@PathVariable String orderNo,
+                                          @RequestBody(required = false) PayReq req,
+                                          @RequestHeader(value = "X-Cloud-Client", required = false) String headerClient,
+                                          HttpServletRequest request) {
+        String client = req != null && req.client() != null && !req.client().isBlank() ? req.client() : headerClient;
         return ApiResponse.ok(orderService.confirm(UserContext.requireUserId(), orderNo,
-                req == null ? null : req.channel()));
+                req == null ? null : req.channel(), client,
+                request == null ? null : request.getRemoteAddr()));
     }
 
     /** 卖家修改交易地点与时间（只允许一次）。 */
@@ -114,7 +126,7 @@ public class OrderController {
         return ApiResponse.ok(paymentService.history(orderNo));
     }
 
-    /** 卖家支付平台服务费的微信二维码（base64 PNG，前端直接 img 显示）。 */
+    /** 卖家支付平台服务费：PC 返回二维码；移动端返回收银台跳转链接。 */
     @GetMapping("/{orderNo}/pay/qr")
     public ApiResponse<Map<String, Object>> payQr(@PathVariable String orderNo) {
         Long uid = UserContext.requireUserId();
@@ -124,13 +136,18 @@ public class OrderController {
         }
         com.textbook.loop.domain.BizPayment p = paymentService.pendingByOrder(orderNo);
         if (p == null || p.getPayUrl() == null || p.getPayUrl().isBlank()) {
-            throw BizException.conflict("当前没有待支付的微信订单，请重新点击确认订单");
+            throw BizException.conflict("当前没有待支付的订单，请重新点击确认订单");
         }
         Map<String, Object> data = new java.util.LinkedHashMap<>();
+        String mode = paymentService.payMode(p);
         data.put("payNo", p.getPayNo());
         data.put("codeUrl", p.getPayUrl());
         data.put("amount", p.getAmount());
-        data.put("qrImage", com.textbook.loop.pay.QrCodeUtil.pngBase64(p.getPayUrl(), 360));
+        data.put("payMode", mode);
+        data.put("redirectUrl", paymentService.redirectUrl(p));
+        if ("native".equals(mode)) {
+            data.put("qrImage", com.textbook.loop.pay.QrCodeUtil.pngBase64(p.getPayUrl(), 360));
+        }
         return ApiResponse.ok(data);
     }
 

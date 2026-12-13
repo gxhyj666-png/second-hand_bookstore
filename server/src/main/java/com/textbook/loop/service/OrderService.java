@@ -188,12 +188,18 @@ public class OrderService {
         return order;
     }
 
+    /** 兼容老调用：PC 端微信扫码。 */
+    public BizOrders confirm(Long sellerId, String orderNo, String channel) {
+        return confirm(sellerId, orderNo, channel, "PC", null);
+    }
+
     /**
      * 卖家确认订单并支付平台服务费：PENDING_PAY → MEET_PENDING。
      * 待确认只维持 10 分钟；卖家有未结清服务费的历史订单时先拦下。
+     * {@code client}=PC 只出微信二维码，MOBILE/APP 可走微信 H5 或支付宝跳转。
      */
     @Transactional
-    public BizOrders confirm(Long sellerId, String orderNo, String channel) {
+    public BizOrders confirm(Long sellerId, String orderNo, String channel, String client, String clientIp) {
         BizOrders order = byNo(orderNo);
         if (!order.getSellerId().equals(sellerId)) {
             throw BizException.forbidden("只有卖家可以确认订单");
@@ -217,7 +223,7 @@ public class OrderService {
         boolean memberFree = membershipService.applyFreeFee(order);
         boolean feePaid = true;
         if (!memberFree) {
-            var pay = paymentService.chargeOrderFee(order, sellerId, channel);
+            var pay = paymentService.chargeOrderFee(order, sellerId, channel, client, clientIp);
             feePaid = "PAID".equals(pay.getStatus());
         }
         if (!feePaid) {
@@ -953,6 +959,28 @@ public class OrderService {
         return list(userId, role, status, null, false, page, size);
     }
 
+    /** 进行中的订单状态：除 COMPLETED / CLOSED / REFUNDED 终态外，全部计入「订单」角标。 */
+    public static final List<String> ACTIVE_STATUS = List.of("PENDING_PAY", "MEET_PENDING", "WAIT_VERIFY",
+            "WAIT_CONFIRM", "REFUNDING", "REFUND_AGREED", "ARBITRATING");
+
+    /** 底部「订单」角标：我买到的 + 我卖出的进行中订单数（同一单只算一次）。 */
+    public Map<String, Object> actionCount(Long userId) {
+        Long buyer = ordersMapper.selectCount(new LambdaQueryWrapper<BizOrders>()
+                .eq(BizOrders::getBuyerId, userId)
+                .in(BizOrders::getStatus, ACTIVE_STATUS));
+        Long seller = ordersMapper.selectCount(new LambdaQueryWrapper<BizOrders>()
+                .eq(BizOrders::getSellerId, userId)
+                .in(BizOrders::getStatus, ACTIVE_STATUS));
+        Long total = ordersMapper.selectCount(new LambdaQueryWrapper<BizOrders>()
+                .and(w -> w.eq(BizOrders::getBuyerId, userId).or().eq(BizOrders::getSellerId, userId))
+                .in(BizOrders::getStatus, ACTIVE_STATUS));
+        Map<String, Object> map = new LinkedHashMap<>();
+        map.put("buyer", buyer == null ? 0L : buyer);
+        map.put("seller", seller == null ? 0L : seller);
+        map.put("total", total == null ? 0L : total);
+        return map;
+    }
+
     /**
      * 订单分页查询。
      *
@@ -1007,6 +1035,15 @@ public class OrderService {
         BizOrders order = byNo(orderNo);
         if (!order.getBuyerId().equals(userId) && !order.getSellerId().equals(userId) && !isAdmin(userId)) {
             throw BizException.forbidden("无权查看该订单");
+        }
+        // 卖家绑定的线下收款账号：买家据此选择付款渠道（都有时微信优先，买家可自由改用另一种）
+        SysUser seller = userMapper.selectById(order.getSellerId());
+        if (seller != null) {
+            String wechat = seller.getPayWechatAccount() == null ? "" : seller.getPayWechatAccount();
+            String alipay = seller.getPayAlipayAccount() == null ? "" : seller.getPayAlipayAccount();
+            order.setSellerPayWechat(wechat);
+            order.setSellerPayAlipay(alipay);
+            order.setSellerPayPreferred(!wechat.isEmpty() ? "WECHAT" : (!alipay.isEmpty() ? "ALIPAY" : ""));
         }
         return order;
     }

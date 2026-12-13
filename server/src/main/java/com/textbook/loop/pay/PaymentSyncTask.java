@@ -13,7 +13,7 @@ import java.time.LocalDateTime;
 import java.util.List;
 
 /**
- * 微信支付补单：回调可能因为网络/停机丢失，定时把挂着的预支付单主动查一遍。
+ * 微信/支付宝支付补单：回调可能因为网络/停机丢失，定时把挂着的预支付单主动查一遍。
  * 超过 2 小时仍未支付的，交给订单超时任务关单（关单时会关闭预支付单）。
  */
 @Component
@@ -36,7 +36,7 @@ public class PaymentSyncTask {
     @Scheduled(fixedDelay = 120_000, initialDelay = 90_000)
     public void syncPendingWechatPayments() {
         List<BizPayment> pending = paymentMapper.selectList(new LambdaQueryWrapper<BizPayment>()
-                .eq(BizPayment::getChannel, "WECHAT")
+                .in(BizPayment::getChannel, "WECHAT", "ALIPAY")
                 .eq(BizPayment::getStatus, "CREATED")
                 .le(BizPayment::getCreatedAt, LocalDateTime.now().minusMinutes(1))
                 .orderByAsc(BizPayment::getId)
@@ -56,7 +56,7 @@ public class PaymentSyncTask {
             }
         }
         if (paid > 0) {
-            log.info("微信补单完成：查询 {} 笔，确认到账 {} 笔", pending.size(), paid);
+            log.info("支付补单完成：查询 {} 笔，确认到账 {} 笔", pending.size(), paid);
         }
     }
 

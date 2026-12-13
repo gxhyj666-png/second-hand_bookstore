@@ -11,7 +11,9 @@ export const authApi = {
   me: () => request.get('/v1/auth/me'),
   updateProfile: (data) => request.put('/v1/auth/profile', data),
   setPassword: (data) => request.post('/v1/auth/password', data), // { oldPassword, newPassword }
-  verifyStudent: (data) => request.post('/v1/auth/verify-student', data) // { studentNo, realName }
+  verifyStudent: (data) => request.post('/v1/auth/verify-student', data), // { studentNo, realName }
+  payAccounts: () => request.get('/v1/auth/pay-accounts'),
+  savePayAccounts: (data) => request.put('/v1/auth/pay-accounts', data) // { wechat, alipay }
 }
 
 /** 实名 / 学生认证（人脸核身已下架） */
@@ -73,9 +75,14 @@ export const listingApi = {
 export const orderApi = {
   create: (data) => request.post('/v1/orders', data), // { listingId, pointId, requestId }
   list: (params) => request.get('/v1/orders', { params }), // { role: buyer|seller, status, page, size }
+  actionCount: () => request.get('/v1/orders/action-count'), // 底部订单角标：进行中订单数
   detail: (orderNo) => request.get(`/v1/orders/${orderNo}`),
   refunds: (orderNo) => request.get(`/v1/orders/${orderNo}/refunds`),
-  confirm: (orderNo, channel) => request.post(`/v1/orders/${orderNo}/confirm`, channel ? { channel } : {}), // 卖家确认并支付服务费，channel 为空时按后端 pay-provider
+  confirm: (orderNo, channel, client) =>
+    request.post(`/v1/orders/${orderNo}/confirm`, {
+      ...(channel ? { channel } : {}),
+      ...(client ? { client } : {})
+    }), // 卖家确认并支付服务费：PC 出微信二维码，移动端 / App 走跳转支付
   payQr: (orderNo) => request.get(`/v1/orders/${orderNo}/pay/qr`), // 微信服务费二维码（base64 PNG）
   payStatus: (orderNo) => request.get(`/v1/orders/${orderNo}/pay/status`), // 轮询服务费支付状态
   changeMeet: (orderNo, data) => request.post(`/v1/orders/${orderNo}/meet/change`, data), // 卖家 { type, place, time }
@@ -103,6 +110,7 @@ export const conversationApi = {
   create: (listingId) => request.post('/v1/conversations', { listingId }),
   createByOrder: (orderNo) => request.post('/v1/conversations/by-order', { orderNo }),
   list: (params) => request.get('/v1/conversations', { params }),
+  unreadCount: () => request.get('/v1/conversations/unread-count'),
   messages: (id, afterId = 0) => request.get(`/v1/conversations/${id}/messages`, { params: { afterId } }),
   send: (id, data) => request.post(`/v1/conversations/${id}/messages`, data) // { type, content, extra }
 }
@@ -121,6 +129,7 @@ export const merchantApi = {
   update: (id, draft) => request.put(`/v1/merchant/listings/${id}`, draft),
   price: (listingIds, value, mode) => request.post('/v1/merchant/listings/price', { listingIds, value, mode }),
   orders: (params) => request.get('/v1/merchant/orders', { params }),
+  orderActionCount: () => request.get('/v1/merchant/orders/action-count'), // 商户端订单角标
   settlements: (params) => request.get('/v1/merchant/settlements', { params })
 }
 
@@ -286,7 +295,7 @@ export const wantApi = {
   publish: (data) => request.post('/v1/wants', data),
   payQr: (id) => request.get(`/v1/wants/${id}/pay/qr`), // 待支付求购的服务费二维码
   payStatus: (id) => request.get(`/v1/wants/${id}/pay/status`), // 轮询支付结果（顺带查单）
-  pay: (id, channel) => request.post(`/v1/wants/${id}/pay`, { channel }), // 重新发起支付
+  pay: (id, channel, client) => request.post(`/v1/wants/${id}/pay`, { ...(channel ? { channel } : {}), ...(client ? { client } : {}) }), // 重新发起支付
   close: (id) => request.post(`/v1/wants/${id}/close`),
   /** 自动匹配：返回当前卖家在售且与该求购匹配的商品（ISBN 优先、书名兜底） */
   matches: (id) => request.get(`/v1/wants/${id}/matches`),

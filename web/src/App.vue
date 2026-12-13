@@ -16,9 +16,9 @@
       @change="onTabChange"
     >
       <van-tabbar-item icon="wap-home-o" name="/home">首页</van-tabbar-item>
-      <van-tabbar-item icon="search" name="/search">找书</van-tabbar-item>
+      <van-tabbar-item icon="orders-o" name="/orders" :badge="orderBadge">订单</van-tabbar-item>
       <van-tabbar-item icon="plus" name="/publish">发布</van-tabbar-item>
-      <van-tabbar-item icon="orders-o" name="/orders">订单</van-tabbar-item>
+      <van-tabbar-item icon="chat-o" name="/messages" :badge="messageBadge">消息</van-tabbar-item>
       <van-tabbar-item icon="user-o" name="/mine" :badge="unreadBadge">我的</van-tabbar-item>
     </van-tabbar>
   </div>
@@ -35,13 +35,15 @@ const router = useRouter()
 const store = useUserStore()
 const school = useSchoolStore()
 
-const TABS = ['/home', '/search', '/publish', '/orders', '/mine']
+const TABS = ['/home', '/orders', '/publish', '/messages', '/mine']
 const showTabbar = computed(() => TABS.includes(route.path))
 const activeTab = computed(() => (TABS.includes(route.path) ? route.path : '/home'))
-const unreadBadge = computed(() => {
-  if (!store.isLogin || !store.unread) return ''
-  return store.unread > 99 ? '99+' : String(store.unread)
-})
+const badgeText = (n) => (n > 0 ? (n > 99 ? '99+' : String(n)) : '')
+const unreadBadge = computed(() => (store.isLogin ? badgeText(store.unread) : ''))
+/** 消息 = 私信未读 + 通知未读，任意一边有新内容就在右上角出数字 */
+const messageBadge = computed(() => (store.isLogin ? badgeText(store.msgUnread + store.unread) : ''))
+/** 订单 = 我买到的 + 我卖出的进行中订单数 */
+const orderBadge = computed(() => (store.isLogin ? badgeText(store.orderAction) : ''))
 
 function onTabChange(name) {
   if (name !== route.path) router.push(name)
@@ -58,23 +60,36 @@ function stopPolling() {
   }
 }
 
+function refreshAll() {
+  store.refreshUnread()
+  store.refreshBadges()
+}
+
 function startPolling() {
   stopPolling()
   if (!store.isLogin) return
-  store.refreshUnread()
+  refreshAll()
   timer = setInterval(() => {
     // 后台标签页不轮询，切回来时由 visibilitychange 补一次
-    if (!document.hidden) store.refreshUnread()
+    if (!document.hidden) refreshAll()
   }, UNREAD_POLL_MS)
 }
 
 function onVisibilityChange() {
-  if (!document.hidden && store.isLogin) store.refreshUnread()
+  if (!document.hidden && store.isLogin) refreshAll()
 }
 
 watch(
   () => store.isLogin,
   (loggedIn) => (loggedIn ? startPolling() : stopPolling())
+)
+
+// 进到消息 / 订单页时立刻刷新一次，看完内容后角标不用等 60 秒轮询才消失
+watch(
+  () => route.path,
+  (path) => {
+    if (store.isLogin && (path === '/orders' || path === '/messages')) refreshAll()
+  }
 )
 
 onMounted(() => {

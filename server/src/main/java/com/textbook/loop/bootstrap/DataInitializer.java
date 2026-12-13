@@ -41,6 +41,7 @@ public class DataInitializer implements CommandLineRunner {
     public void run(String... args) {
         Long count = jdbc.queryForObject("select count(*) from sys_user", Long.class);
         if (count != null && count > 0) {
+            migrateUserPayAccounts();
             migrateRoleModel();
             migrateSchoolCatalog();
             migrateMultiSchoolDemo();
@@ -48,6 +49,7 @@ public class DataInitializer implements CommandLineRunner {
             migrateP3Demo();
             migrateDemoAccounts();
             migrateListingMedia();
+            migratePaymentPayUrl();
             return;
         }
         long schoolId = 1L;
@@ -790,6 +792,58 @@ public class DataInitializer implements CommandLineRunner {
             }
         } catch (RuntimeException e) {
             log.warn("演示商品实拍图迁移跳过：{}", e.getMessage());
+        }
+    }
+
+    /**
+     * 卖家「绑定交易账户」：sys_user 新增两个线下收款账号列（平台不代收货款，仅作付款渠道说明与默认偏好）。
+     * 老 H2/MySQL 库启动时按列存在性幂等补列；新库由 schema.sql 直接建好。
+     */
+    private void migrateUserPayAccounts() {
+        try {
+            Integer cnt = jdbc.queryForObject(
+                    "select count(*) from information_schema.columns "
+                            + "where lower(table_name)='sys_user' and lower(column_name)='pay_wechat_account'",
+                    Integer.class);
+            if (cnt != null && cnt > 0) {
+                return;
+            }
+            jdbc.execute("alter table sys_user add column pay_wechat_account varchar(64) not null default ''");
+            jdbc.execute("alter table sys_user add column pay_alipay_account varchar(64) not null default ''");
+            log.info("用户表补列：sys_user.pay_wechat_account / pay_alipay_account");
+        } catch (RuntimeException e) {
+            log.warn("绑定交易账户字段迁移跳过：{}", e.getMessage());
+        }
+    }
+
+    /**
+     * 支付宝手机网站支付链接约 1KB，早期 biz_payment.pay_url 只有 VARCHAR(512)，
+     * 移动端跳转支付会因字段超长直接 50000。按当前库方言原地放宽到 1200。
+     */
+    private void migratePaymentPayUrl() {
+        try {
+            Integer len = jdbc.queryForObject(
+                    "select character_maximum_length from information_schema.columns "
+                            + "where lower(table_name)='biz_payment' and lower(column_name)='pay_url'",
+                    Integer.class);
+            if (len == null || len >= 1200) {
+                return;
+            }
+            boolean mysql = false;
+            try {
+                jdbc.queryForObject("select database()", String.class);
+                mysql = true;
+            } catch (RuntimeException ignored) {
+                // H2 没有 database()，走 H2 方言
+            }
+            if (mysql) {
+                jdbc.execute("alter table biz_payment modify column pay_url varchar(1200) not null default ''");
+            } else {
+                jdbc.execute("alter table biz_payment alter column pay_url set data type varchar(1200)");
+            }
+            log.info("支付链接字段扩容：biz_payment.pay_url {} -> 1200", len);
+        } catch (RuntimeException e) {
+            log.warn("支付链接字段扩容跳过：{}", e.getMessage());
         }
     }
 

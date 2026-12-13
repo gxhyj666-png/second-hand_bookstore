@@ -1,5 +1,6 @@
 import axios from 'axios'
 import { showToast } from 'vant'
+import { clientTag } from '@/utils/client'
 
 /**
  * 统一请求层：拆 {code,message,data}，token 注入，401 跳登录。
@@ -21,6 +22,8 @@ const SCHOOL_SCOPED = ['/v1/listings', '/v1/courses', '/v1/textbooks', '/v1/reco
 request.interceptors.request.use((config) => {
   const token = localStorage.getItem(TOKEN_KEY)
   if (token) config.headers.Authorization = `Bearer ${token}`
+  // 后端按「PC 出二维码 / 移动端跳转收银台」分流支付，统一带客户端类型头
+  config.headers['X-Cloud-Client'] = clientTag()
   const method = (config.method || 'get').toLowerCase()
   const path = (config.url || '').split('?')[0]
   if (method === 'get' && SCHOOL_SCOPED.includes(path)) {

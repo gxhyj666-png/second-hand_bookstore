@@ -7,34 +7,46 @@
       class="tab"
       :class="{ active: isActive(t) }"
     >
-      <van-icon :name="t.icon" size="20" />
+      <span class="icon-wrap">
+        <van-icon :name="t.icon" size="20" />
+        <em v-if="t.badge" class="badge">{{ t.badge }}</em>
+      </span>
       <span>{{ t.text }}</span>
     </router-link>
   </nav>
 </template>
 
 <script setup>
-import { computed } from 'vue'
+import { computed, onMounted } from 'vue'
 import { useRoute } from 'vue-router'
 import { useUserStore } from '@/store/user'
 
 const route = useRoute()
 const store = useUserStore()
 
-const merchantId = computed(() => store.user?.merchantId || 0)
+const badgeText = (n) => (n > 0 ? (n > 99 ? '99+' : String(n)) : '')
 
 const tabs = computed(() => [
   { text: '工作台', icon: 'wap-home-o', path: '/merchant/workbench', prefix: '/merchant/workbench' },
   { text: '商品', icon: 'goods-collect-o', path: '/merchant/listings', prefix: '/merchant/listings' },
-  { text: '订单', icon: 'orders-o', path: '/merchant/orders', prefix: '/merchant/orders' },
-  { text: '结算', icon: 'balance-o', path: '/merchant/settlements', prefix: '/merchant/settlements' },
   {
-    text: '店铺',
-    icon: 'shop-o',
-    path: merchantId.value ? `/shop/${merchantId.value}` : '/merchant',
-    prefix: '/shop/'
-  }
+    text: '订单',
+    icon: 'orders-o',
+    path: '/merchant/orders',
+    prefix: '/merchant/orders',
+    badge: badgeText(store.merchantOrderAction)
+  },
+  {
+    text: '消息',
+    icon: 'chat-o',
+    path: '/messages',
+    prefix: '/messages',
+    badge: badgeText(store.msgUnread + store.unread)
+  },
+  { text: '结算', icon: 'balance-o', path: '/merchant/settlements', prefix: '/merchant/settlements' }
 ])
+
+onMounted(() => store.refreshBadges())
 
 function isActive(t) {
   const p = route.path
@@ -71,6 +83,27 @@ function isActive(t) {
 }
 .tab :deep(.van-icon) {
   font-size: 21px;
+}
+.icon-wrap {
+  position: relative;
+  display: inline-flex;
+  line-height: 0;
+}
+.badge {
+  position: absolute;
+  top: -6px;
+  right: -12px;
+  min-width: 16px;
+  height: 16px;
+  padding: 0 4px;
+  border-radius: 999px;
+  background: var(--accent);
+  color: #fff;
+  font-size: 10px;
+  line-height: 16px;
+  text-align: center;
+  font-style: normal;
+  box-shadow: 0 0 0 2px #fff;
 }
 .tab.active {
   color: var(--brand);

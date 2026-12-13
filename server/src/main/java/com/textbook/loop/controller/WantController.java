@@ -5,10 +5,12 @@ import com.textbook.loop.common.PageResult;
 import com.textbook.loop.domain.BizWantReply;
 import com.textbook.loop.security.UserContext;
 import com.textbook.loop.service.WantService;
+import jakarta.servlet.http.HttpServletRequest;
 import org.springframework.web.bind.annotation.GetMapping;
 import org.springframework.web.bind.annotation.PathVariable;
 import org.springframework.web.bind.annotation.PostMapping;
 import org.springframework.web.bind.annotation.RequestBody;
+import org.springframework.web.bind.annotation.RequestHeader;
 import org.springframework.web.bind.annotation.RequestMapping;
 import org.springframework.web.bind.annotation.RequestParam;
 import org.springframework.web.bind.annotation.RestController;
@@ -48,6 +50,8 @@ public class WantController {
         /** 选填，张数不限，上传接口返回的站内路径 */
         public List<String> images;
         public String channel;
+        /** 客户端类型：PC（出二维码）/ MOBILE / APP（跳转收银台），缺省按 PC */
+        public String client;
     }
 
     public static class ReplyReq {
@@ -58,11 +62,15 @@ public class WantController {
     }
 
     @PostMapping
-    public ApiResponse<Map<String, Object>> publish(@RequestBody PublishReq req) {
+    public ApiResponse<Map<String, Object>> publish(@RequestBody PublishReq req,
+                                                    @RequestHeader(value = "X-Cloud-Client", required = false) String headerClient,
+                                                    HttpServletRequest request) {
         Long userId = UserContext.requireUserId();
+        String client = req.client != null && !req.client.isBlank() ? req.client : headerClient;
         return ApiResponse.ok(wantService.publish(userId, req.textbookId, req.isbn, req.title,
                 req.priceMin, req.priceMax, req.quantity, req.conditionLevel, req.note,
-                req.videoUrl, req.expireAt, req.images, req.channel));
+                req.videoUrl, req.expireAt, req.images, req.channel, client,
+                request == null ? null : request.getRemoteAddr()));
     }
 
     /** 待支付求购的发布费二维码（base64 PNG）。 */
@@ -79,9 +87,14 @@ public class WantController {
 
     /** 重新发起发布费支付（二维码过期或中途退出后继续支付）。 */
     @PostMapping("/{id}/pay")
-    public ApiResponse<Map<String, Object>> pay(@PathVariable Long id, @RequestBody(required = false) Map<String, Object> body) {
+    public ApiResponse<Map<String, Object>> pay(@PathVariable Long id,
+                                                @RequestBody(required = false) Map<String, Object> body,
+                                                @RequestHeader(value = "X-Cloud-Client", required = false) String headerClient,
+                                                HttpServletRequest request) {
         String channel = body == null ? null : (body.get("channel") == null ? null : String.valueOf(body.get("channel")));
-        return ApiResponse.ok(wantService.pay(UserContext.requireUserId(), id, channel));
+        String client = body == null || body.get("client") == null ? headerClient : String.valueOf(body.get("client"));
+        return ApiResponse.ok(wantService.pay(UserContext.requireUserId(), id, channel, client,
+                request == null ? null : request.getRemoteAddr()));
     }
 
     @GetMapping

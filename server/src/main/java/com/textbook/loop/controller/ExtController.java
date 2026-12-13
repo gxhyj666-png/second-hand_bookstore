@@ -198,6 +198,12 @@ public class ExtController {
         return ApiResponse.ok(merchantService.orders(UserContext.requireUserId(), status, page, size));
     }
 
+    /** 商户端「订单」角标：本店铺未完结订单数 */
+    @GetMapping("/merchant/orders/action-count")
+    public ApiResponse<Map<String, Object>> merchantOrderActionCount() {
+        return ApiResponse.ok(merchantService.actionCount(UserContext.requireUserId()));
+    }
+
     @GetMapping("/merchant/dashboard")
     public ApiResponse<Map<String, Object>> merchantDashboard() {
         return ApiResponse.ok(merchantService.dashboard(UserContext.requireUserId()));

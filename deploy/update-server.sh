@@ -115,6 +115,30 @@ SET @sql2 := IF(@has_volume = 0,
   'SELECT 1');
 PREPARE stmt2 FROM @sql2; EXECUTE stmt2; DEALLOCATE PREPARE stmt2;
 SQL
+  # 移动端跳转支付：支付宝手机网站支付链接约 1KB，biz_payment.pay_url 放宽到 1200（幂等）。
+  docker exec -i tl-mysql mysql --default-character-set=utf8mb4 -uroot -proot textbook_loop >/dev/null 2>&1 <<'SQL' || fail E_DB_MIGRATE "支付链接字段扩容失败"
+SET @pay_url_len := (SELECT CHARACTER_MAXIMUM_LENGTH FROM information_schema.COLUMNS
+  WHERE TABLE_SCHEMA = DATABASE() AND TABLE_NAME = 'biz_payment' AND COLUMN_NAME = 'pay_url');
+SET @sql_pay_url := IF(@pay_url_len IS NOT NULL AND @pay_url_len < 1200,
+  'ALTER TABLE biz_payment MODIFY COLUMN pay_url VARCHAR(1200) NOT NULL DEFAULT '''' COMMENT ''支付链接或二维码内容（预下单返回；支付宝手机网站支付链接约 1KB）''',
+  'SELECT 1');
+PREPARE stmt_pay FROM @sql_pay_url; EXECUTE stmt_pay; DEALLOCATE PREPARE stmt_pay;
+SQL
+  # 绑定交易账户：sys_user 增加微信 / 支付宝线下收款账号（平台不代收货款，只作渠道说明与默认偏好）。
+  docker exec -i tl-mysql mysql --default-character-set=utf8mb4 -uroot -proot textbook_loop >/dev/null 2>&1 <<'SQL' || fail E_DB_MIGRATE "绑定交易账户字段迁移失败"
+SET @has_pay_wechat := (SELECT COUNT(*) FROM information_schema.COLUMNS
+  WHERE TABLE_SCHEMA = DATABASE() AND TABLE_NAME = 'sys_user' AND COLUMN_NAME = 'pay_wechat_account');
+SET @sql_pay_wechat := IF(@has_pay_wechat = 0,
+  'ALTER TABLE sys_user ADD COLUMN pay_wechat_account VARCHAR(64) NOT NULL DEFAULT '''' COMMENT ''绑定的微信收款账号（线下收款信息，平台不代收货款）''',
+  'SELECT 1');
+PREPARE stmt_pay_wechat FROM @sql_pay_wechat; EXECUTE stmt_pay_wechat; DEALLOCATE PREPARE stmt_pay_wechat;
+SET @has_pay_alipay := (SELECT COUNT(*) FROM information_schema.COLUMNS
+  WHERE TABLE_SCHEMA = DATABASE() AND TABLE_NAME = 'sys_user' AND COLUMN_NAME = 'pay_alipay_account');
+SET @sql_pay_alipay := IF(@has_pay_alipay = 0,
+  'ALTER TABLE sys_user ADD COLUMN pay_alipay_account VARCHAR(64) NOT NULL DEFAULT '''' COMMENT ''绑定的支付宝收款账号（线下收款信息，平台不代收货款）''',
+  'SELECT 1');
+PREPARE stmt_pay_alipay FROM @sql_pay_alipay; EXECUTE stmt_pay_alipay; DEALLOCATE PREPARE stmt_pay_alipay;
+SQL
   # 商业化 v1.2：订单增加服务费与确认流程字段，新增支付流水表。
   docker exec -i tl-mysql mysql --default-character-set=utf8mb4 -uroot -proot textbook_loop >/dev/null 2>&1 <<'SQL' || fail E_DB_MIGRATE "支付与订单流程迁移失败"
 SET @has_fee_status := (SELECT COUNT(*) FROM information_schema.COLUMNS
@@ -152,7 +176,7 @@ CREATE TABLE IF NOT EXISTS biz_payment (
   amount DECIMAL(10,2) NOT NULL DEFAULT 0.00,
   status VARCHAR(16) NOT NULL DEFAULT 'CREATED' COMMENT 'CREATED / PAID / FAILED / REFUNDED',
   trade_no VARCHAR(64) NOT NULL DEFAULT '',
-  pay_url VARCHAR(512) NOT NULL DEFAULT '',
+  pay_url VARCHAR(1200) NOT NULL DEFAULT '',
   paid_at DATETIME NULL,
   refunded_at DATETIME NULL,
   created_at DATETIME NOT NULL DEFAULT CURRENT_TIMESTAMP,

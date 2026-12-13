@@ -294,6 +294,56 @@ public class AuthService {
     }
 
     /**
+     * 卖家绑定的线下收款账号。平台不代收货款，这里只是「买家该用哪个渠道付款」的说明与默认偏好：
+     * 微信、支付宝都绑定时微信优先，但买家可以自由改用另一种（选择不代表锁定）。
+     */
+    public java.util.Map<String, String> payAccounts(Long userId) {
+        SysUser user = me(userId);
+        return payAccountsView(user.getPayWechatAccount(), user.getPayAlipayAccount());
+    }
+
+    public java.util.Map<String, String> updatePayAccounts(Long userId, String wechat, String alipay) {
+        SysUser user = me(userId);
+        String w = normalizeAccount(wechat, "微信");
+        String a = normalizeAccount(alipay, "支付宝");
+        user.setPayWechatAccount(w);
+        user.setPayAlipayAccount(a);
+        userMapper.updateById(user);
+        return payAccountsView(w, a);
+    }
+
+    private static java.util.Map<String, String> payAccountsView(String wechat, String alipay) {
+        String w = wechat == null ? "" : wechat.trim();
+        String a = alipay == null ? "" : alipay.trim();
+        return java.util.Map.of("wechat", w, "alipay", a, "preferred", preferredChannel(w, a));
+    }
+
+    /** 都有绑定则微信优先（作者口径）；都没有返回空串，前端提示「去绑定」。 */
+    private static String preferredChannel(String wechat, String alipay) {
+        if (!wechat.isEmpty()) {
+            return "WECHAT";
+        }
+        if (!alipay.isEmpty()) {
+            return "ALIPAY";
+        }
+        return "";
+    }
+
+    private static String normalizeAccount(String raw, String label) {
+        if (raw == null) {
+            return "";
+        }
+        String value = raw.trim();
+        if (value.length() > 64) {
+            throw BizException.badRequest(label + "收款账号不能超过 64 个字符");
+        }
+        if (value.contains(" ") || value.contains("\n") || value.contains("\t")) {
+            throw BizException.badRequest(label + "收款账号不能包含空格");
+        }
+        return value;
+    }
+
+    /**
      * 换绑手机号：校验新号码的短信验证码（purpose=BIND_PHONE）后同时更新 sys_user.phone
      * 与 user_auth 里 SMS 凭据的 identifier，保证下次能用新号码登录。
      */

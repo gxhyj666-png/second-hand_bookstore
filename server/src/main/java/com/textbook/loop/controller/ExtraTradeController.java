@@ -68,6 +68,11 @@ public class ExtraTradeController {
         return ApiResponse.ok(extraTradeService.conversations(UserContext.requireUserId(), page, size));
     }
 
+    @GetMapping("/conversations/unread-count")
+    public ApiResponse<Map<String, Object>> unreadCount() {
+        return ApiResponse.ok(Map.of("count", extraTradeService.unreadCount(UserContext.requireUserId())));
+    }
+
     @GetMapping("/conversations/{id}/messages")
     public ApiResponse<List<BizMessage>> messages(@PathVariable Long id,
                                                   @RequestParam(required = false) Long afterId) {

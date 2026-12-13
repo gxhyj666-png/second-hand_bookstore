@@ -27,7 +27,13 @@ export const useUserStore = defineStore('user', {
     token: localStorage.getItem(TOKEN_KEY) || '',
     user: readUser(),
     roles: readRoles(),
-    unread: 0
+    unread: 0,
+    /** 私信未读合计（消息 tab 角标 = 私信未读 + 通知未读） */
+    msgUnread: 0,
+    /** 进行中订单数（个体端「订单」tab 角标） */
+    orderAction: 0,
+    /** 进行中订单数（商户端「订单」tab 角标） */
+    merchantOrderAction: 0
   }),
   getters: {
     isLogin: (s) => Boolean(s.token),
@@ -123,10 +129,53 @@ export const useUserStore = defineStore('user', {
         /* 静默失败，不打断页面 */
       }
     },
+    /**
+     * 底部两个角标一起刷新：消息（私信未读 + 通知未读）、订单（进行中订单数）。
+     * 任一项失败都不影响其它项，角标宁可不显示也不该打断页面。
+     */
+    async refreshBadges() {
+      if (!this.token) {
+        this.msgUnread = 0
+        this.orderAction = 0
+        this.merchantOrderAction = 0
+        return
+      }
+      const api = await import('@/api')
+      const num = (v) => Number(v) || 0
+      const tasks = [
+        api.conversationApi
+          .unreadCount()
+          .then((r) => {
+            this.msgUnread = num(typeof r === 'number' ? r : r?.count)
+          })
+          .catch(() => {}),
+        api.orderApi
+          .actionCount()
+          .then((r) => {
+            this.orderAction = num(r?.total)
+          })
+          .catch(() => {})
+      ]
+      if (this.hasRole('MERCHANT')) {
+        tasks.push(
+          api.merchantApi
+            .orderActionCount()
+            .then((r) => {
+              this.merchantOrderAction = num(r?.total)
+            })
+            .catch(() => {})
+        )
+      }
+      await Promise.allSettled(tasks)
+    },
     logout() {
       this.token = ''
       this.user = null
       this.roles = []
+      this.unread = 0
+      this.msgUnread = 0
+      this.orderAction = 0
+      this.merchantOrderAction = 0
       localStorage.removeItem(TOKEN_KEY)
       localStorage.removeItem(USER_KEY)
       localStorage.removeItem(ROLES_KEY)

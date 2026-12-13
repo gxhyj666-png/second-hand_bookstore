@@ -2,6 +2,7 @@ package com.textbook.loop.controller;
 
 import com.textbook.loop.common.ApiResponse;
 import com.textbook.loop.config.AppProps;
+import com.textbook.loop.pay.AlipayGateway;
 import com.textbook.loop.pay.WechatPayGateway;
 import com.textbook.loop.service.PaymentService;
 import com.wechat.pay.java.service.payments.model.Transaction;
@@ -14,6 +15,7 @@ import org.springframework.web.bind.annotation.PostMapping;
 import org.springframework.web.bind.annotation.RequestBody;
 import org.springframework.web.bind.annotation.RequestHeader;
 import org.springframework.web.bind.annotation.RequestMapping;
+import org.springframework.web.bind.annotation.RequestParam;
 import org.springframework.web.bind.annotation.RestController;
 
 import java.util.Map;
@@ -31,24 +33,35 @@ public class PaymentController {
     private static final Logger log = LoggerFactory.getLogger(PaymentController.class);
 
     private final WechatPayGateway wechatPay;
+    private final AlipayGateway alipay;
     private final PaymentService paymentService;
     private final AppProps props;
 
-    public PaymentController(WechatPayGateway wechatPay, PaymentService paymentService, AppProps props) {
+    public PaymentController(WechatPayGateway wechatPay, AlipayGateway alipay,
+                             PaymentService paymentService, AppProps props) {
         this.wechatPay = wechatPay;
+        this.alipay = alipay;
         this.paymentService = paymentService;
         this.props = props;
     }
 
-    /** 前端探测支付方式：微信扫码是否真的可用（凭证齐全且 SDK 能初始化）。 */
+    /** 前端探测支付方式：微信扫码 / 微信 H5 / 支付宝手机网站支付是否可用。 */
     @GetMapping("/methods")
     public ApiResponse<Map<String, Object>> methods() {
         boolean wechat = wechatPay.available();
+        boolean alipayOk = alipay.isConfigured();
+        String mode = "h5".equalsIgnoreCase(props.getWechatPayMode()) ? "h5" : "native";
         return ApiResponse.ok(Map.of(
                 "provider", props.getPayProvider() == null ? "mock" : props.getPayProvider(),
                 "wechat", wechat,
+                "wechatMode", mode,
+                "alipay", alipayOk,
+                "alipayWap", alipay.wapReady(),
                 "mock", true,
-                "wechatHint", wechat ? "" : "微信支付未开通：商户验签材料未就绪（需要微信支付公钥或平台证书）"));
+                "wechatHint", wechat ? "" : "微信支付未开通：商户验签材料未就绪（需要微信支付公钥或平台证书）",
+                "alipayHint", !alipayOk
+                        ? "支付宝未开通，缺少配置：" + alipay.missingConfigHint()
+                        : (alipay.wapReady() ? "" : "支付宝手机网站支付缺配置：" + alipay.missingConfigHint())));
     }
 
     @PostMapping("/wechat/notify")
@@ -69,6 +82,20 @@ public class PaymentController {
             String msg = e.getMessage() == null ? "处理失败" : e.getMessage();
             return ResponseEntity.status(HttpStatus.INTERNAL_SERVER_ERROR)
                     .body(Map.of("code", "FAIL", "message", msg));
+        }
+    }
+
+    /** 支付宝异步通知：验签通过并落账后必须返回纯文本 success，否则支付宝会持续重试。 */
+    @PostMapping("/alipay/notify")
+    public String alipayNotify(@RequestParam Map<String, String> params) {
+        try {
+            paymentService.handleAlipayNotify(params);
+            log.info("支付宝回调成功 outTradeNo={} tradeStatus={}",
+                    params.get("out_trade_no"), params.get("trade_status"));
+            return "success";
+        } catch (Exception e) {
+            log.error("支付宝回调处理失败：{}", e.getMessage(), e);
+            return "failure";
         }
     }
 }

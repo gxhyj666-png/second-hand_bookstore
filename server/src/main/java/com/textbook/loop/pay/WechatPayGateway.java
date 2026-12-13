@@ -49,6 +49,7 @@ public class WechatPayGateway {
 
     private volatile Config config;
     private volatile NativePayService nativePayService;
+    private volatile com.wechat.pay.java.service.payments.h5.H5Service h5PayService;
     private volatile RefundService refundService;
     private volatile NotificationParser notificationParser;
 
@@ -109,9 +110,44 @@ public class WechatPayGateway {
         }
     }
 
-    /** 按商户订单号查单（回调丢失时兜底）。 */
-    public Transaction query(String payNo) {
+    /**
+     * 手机浏览器 H5 预下单：返回 mweb_url，前端直接跳转微信收银台。
+     * 只有商户开通了「H5 支付」且已完成域名备案才能在微信外浏览器使用。
+     */
+    public String prepayH5(String payNo, String description, long amountFen, String clientIp, String appUrl) {
         ensureInit();
+        var req = new com.wechat.pay.java.service.payments.h5.model.PrepayRequest();
+        req.setAppid(props.getWechatAppId());
+        req.setMchid(props.getWechatMchId());
+        req.setDescription(truncate(description, 120));
+        req.setOutTradeNo(payNo);
+        req.setNotifyUrl(props.getWechatNotifyUrl());
+        req.setAttach("ORDER_FEE");
+        var amount = new com.wechat.pay.java.service.payments.h5.model.Amount();
+        amount.setTotal((int) amountFen);
+        amount.setCurrency("CNY");
+        req.setAmount(amount);
+        var scene = new com.wechat.pay.java.service.payments.h5.model.SceneInfo();
+        if (!blank(clientIp)) {
+            scene.setPayerClientIp(clientIp);
+        }
+        var h5 = new com.wechat.pay.java.service.payments.h5.model.H5Info();
+        h5.setType("Wap");
+        h5.setAppName("同窗书");
+        h5.setAppUrl(blank(appUrl) ? "https://114-55-1-139.sslip.io/" : appUrl);
+        scene.setH5Info(h5);
+        req.setSceneInfo(scene);
+        try {
+            var resp = h5PayService.prepay(req);
+            log.info("微信 H5 预下单成功 payNo={} h5Url={}", payNo, mask(resp.getH5Url()));
+            return resp.getH5Url();
+        } catch (ServiceException e) {
+            throw new WechatPayException("H5 预下单失败：" + e.getErrorCode() + " " + e.getErrorMessage(), e);
+        }
+    }
+
+    /** 按商户订单号查单（回调丢失时兜底）。 */
+    public Transaction query(String payNo) {        ensureInit();
         QueryOrderByOutTradeNoRequest req = new QueryOrderByOutTradeNoRequest();
         req.setMchid(props.getWechatMchId());
         req.setOutTradeNo(payNo);
@@ -232,6 +268,7 @@ public class WechatPayGateway {
                     nc = pc;
                 }
                 nativePayService = new NativePayService.Builder().config(cfg).build();
+                h5PayService = new com.wechat.pay.java.service.payments.h5.H5Service.Builder().config(cfg).build();
                 refundService = new RefundService.Builder().config(cfg).build();
                 notificationParser = new NotificationParser(nc);
                 config = cfg;

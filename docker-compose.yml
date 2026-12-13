@@ -55,6 +55,13 @@ services:
       APP_IDENTITY_PROVIDER: ${APP_IDENTITY_PROVIDER:-mock}
       APP_ISBN_PROVIDER: ${APP_ISBN_PROVIDER:-mock}
       ALIYUN_MARKET_APPCODE: ${ALIYUN_MARKET_APPCODE:-}
+      # 移动端跳转支付（支付宝手机网站支付）；微信 Native/H5 的凭证走 application-wechat-local.yml
+      # 不配支付宝时 /v1/pay/methods 返回 alipay=false，前端自动隐藏该渠道
+      APP_ALIPAY_APP_ID: ${APP_ALIPAY_APP_ID:-}
+      APP_ALIPAY_PRIVATE_KEY_PATH: ${APP_ALIPAY_PRIVATE_KEY_PATH:-}
+      APP_ALIPAY_PUBLIC_KEY_PATH: ${APP_ALIPAY_PUBLIC_KEY_PATH:-}
+      APP_ALIPAY_NOTIFY_URL: ${APP_ALIPAY_NOTIFY_URL:-}
+      APP_ALIPAY_RETURN_URL: ${APP_ALIPAY_RETURN_URL:-}
       # 2C4G 上给 JVM 划一条明确的线，避免和 MySQL 抢内存
       JAVA_TOOL_OPTIONS: "-Xmx512m -Xss256k -XX:MaxMetaspaceSize=192m"
       # 上传的图片/视频落在宿主机 /opt/uploads，重建容器不丢（默认 ./uploads 在容器里，会被删掉）

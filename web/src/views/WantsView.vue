@@ -154,10 +154,15 @@
         <p class="channel-amount">发布费用 <b>¥{{ pendingFee }}</b><span>（2 元 / 本）</span></p>
         <button class="channel-item" type="button" :disabled="submitting || !wechatAvailable" @click="payWithChannel('WECHAT')">
           <span class="ch-name">微信支付</span>
-          <span class="ch-desc">{{ wechatAvailable ? '微信扫码付款，支付到账后才发布求购' : '暂未开通：商户验签材料未就绪，暂时不能发布求购' }}</span>
+          <span class="ch-desc">{{ wechatAvailable ? '支付到账后才发布求购' : '暂未开通：商户验签材料未就绪，暂时不能发布求购' }}</span>
         </button>
+        <button class="channel-item" type="button" :disabled="submitting || !alipayUsable" @click="payWithChannel('ALIPAY')">
+          <span class="ch-name">支付宝</span>
+          <span class="ch-desc">{{ alipayUsable ? '跳转支付宝收银台，支付到账后才发布' : (isMobile() ? '支付宝暂未开通' : 'PC 网页端仅支持微信扫码') }}</span>
+        </button>
+        <p v-if="alipayHint && alipayUsable && isWechatBrowser()" class="channel-tip">{{ alipayHint }}</p>
         <p v-if="!wechatAvailable && wechatHint" class="channel-tip">{{ wechatHint }}</p>
-        <p class="channel-tip">只支持微信扫码支付；支付未到账（含中途退出）时求购不会发布，也不会出现在广场。</p>
+        <p class="channel-tip">支付未到账（含中途退出）时求购不会发布，也不会出现在广场；PC 端只出微信二维码。</p>
         <van-button plain block round :disabled="submitting" @click="cancelChannel">取消</van-button>
       </div>
     </van-popup>
@@ -174,14 +179,21 @@
       <div class="sheet pay-sheet">
         <div class="sheet-title">支付求购发布费</div>
         <p class="pay-amount">¥{{ payInfo.amount }}</p>
-        <div class="qr-box">
-          <img v-if="payInfo.qrImage" :src="`data:image/png;base64,${payInfo.qrImage}`" alt="微信支付二维码" />
-          <div v-else class="qr-empty">{{ payInfo.loading ? '二维码生成中…' : '二维码已失效' }}</div>
-        </div>
-        <p class="pay-tip">请用微信扫码支付，<b>支付成功后求购才会发布</b>；未支付不会出现在广场。</p>
+        <template v-if="payInfo.redirectUrl">
+          <p class="pay-tip">已为你打开{{ payInfo.payMode === 'alipay_wap' ? '支付宝' : '微信' }}收银台，若没有自动跳转请点下方按钮。<b>支付成功后求购才会发布</b>。</p>
+          <van-button type="primary" block round @click="openRedirectPay">打开支付页面</van-button>
+          <van-button plain block round class="mt8" @click="checkPayNow">我已完成支付</van-button>
+        </template>
+        <template v-else>
+          <div class="qr-box">
+            <img v-if="payInfo.qrImage" :src="`data:image/png;base64,${payInfo.qrImage}`" alt="微信支付二维码" />
+            <div v-else class="qr-empty">{{ payInfo.loading ? '二维码生成中…' : '二维码已失效' }}</div>
+          </div>
+          <p class="pay-tip">请用微信扫码支付，<b>支付成功后求购才会发布</b>；未支付不会出现在广场。</p>
+          <van-button type="primary" block round :loading="payChecking" @click="checkPayNow">我已完成支付</van-button>
+          <van-button v-if="payInfo.expired" plain block round class="mt8" @click="retryPay">重新获取二维码</van-button>
+        </template>
         <p class="pay-tip sub" v-if="payInfo.payNo">支付单号 {{ payInfo.payNo }}</p>
-        <van-button type="primary" block round :loading="payChecking" @click="checkPayNow">我已完成支付</van-button>
-        <van-button v-if="payInfo.expired" plain block round class="mt8" @click="retryPay">重新获取二维码</van-button>
         <van-button plain block round class="mt8" @click="closePay">稍后支付</van-button>
       </div>
     </van-popup>
@@ -245,6 +257,7 @@ import { fileApi, isbnApi, payApi, wantApi } from '@/api'
 import { useSchoolStore } from '@/store/school'
 import { useUserStore } from '@/store/user'
 import { CONDITION_LABEL, CONDITION_OPTIONS, conditionText, mediaUrl } from '@/utils/format'
+import { clientTag, isMobile, isWechatBrowser, jumpToPay, takePendingPay } from '@/utils/client'
 
 const router = useRouter()
 const school = useSchoolStore()
@@ -269,6 +282,11 @@ const pendingFee = ref('0.00')
 /** 微信扫码是否可用（后端探测：凭证齐全且 SDK 能初始化）；不可用时暂不能发布求购 */
 const wechatAvailable = ref(false)
 const wechatHint = ref('')
+/** 支付宝手机网站支付：仅移动端可用（PC 端只出微信二维码） */
+const alipayAvailable = ref(false)
+const alipayWap = ref(false)
+const alipayHint = ref('')
+const alipayUsable = computed(() => isMobile() && alipayAvailable.value && alipayWap.value)
 const showVideo = ref(false)
 const videoSrc = ref('')
 const activeWant = ref(null)
@@ -294,7 +312,16 @@ const replyForm = reactive({ listingId: null, price: '', message: '' })
 // --------------------------------------------------------------- 发布费支付
 const showPay = ref(false)
 const payChecking = ref(false)
-const payInfo = reactive({ demandId: null, amount: '0.00', payNo: '', qrImage: '', expired: false, loading: false })
+const payInfo = reactive({
+  demandId: null,
+  amount: '0.00',
+  payNo: '',
+  qrImage: '',
+  payMode: '',
+  redirectUrl: '',
+  expired: false,
+  loading: false
+})
 let payTimer = null
 const wantFee = computed(() => {
   const n = Math.max(1, Number(form.quantity) || 1)
@@ -519,21 +546,27 @@ function cancelChannel() {
 }
 
 /**
- * 只走真实微信支付：
- * 后端返回二维码 → 扫码付款 → 轮询到 OPEN 才算发布成功；
- * 中途退出、支付失败、二维码过期都保持「未发布」，表单可原地重试。
+ * 支付渠道：PC 端只允许微信扫码；移动网页 / App 可选微信或支付宝，付完跳到收银台；
+ * 只有服务端确认到账（需求 OPEN）才算发布成功。
  */
 async function payWithChannel(channel) {
   if (submitting.value || !pendingPayload.value) return
-  if (channel !== 'WECHAT') return
-  if (!wechatAvailable.value) {
+  if (channel === 'WECHAT' && !wechatAvailable.value) {
     showToast('微信支付未开通，暂时不能发布求购')
+    return
+  }
+  if (channel === 'ALIPAY' && !alipayUsable.value) {
+    showToast(isMobile() ? '支付宝暂未开通，请用微信支付' : 'PC 网页端仅支持微信扫码支付')
+    return
+  }
+  if (channel === 'ALIPAY' && isWechatBrowser()) {
+    showToast('微信内打不开支付宝收银台，请改用微信支付或换浏览器')
     return
   }
   showChannel.value = false
   submitting.value = true
   try {
-    const res = await wantApi.publish({ ...pendingPayload.value, channel })
+    const res = await wantApi.publish({ ...pendingPayload.value, channel, client: clientTag() })
     if (res?.needPay) {
       showPublish.value = false
       pendingPayload.value = null
@@ -588,11 +621,43 @@ async function openPay(data) {
   payInfo.amount = Number(data?.fee ?? demand.fee ?? 0).toFixed(2)
   payInfo.payNo = data?.payNo || ''
   payInfo.qrImage = data?.qrImage || ''
-  payInfo.expired = !payInfo.qrImage
+  payInfo.payMode = data?.payMode || ''
+  payInfo.redirectUrl = data?.redirectUrl || ''
+  payInfo.expired = !payInfo.qrImage && !payInfo.redirectUrl
   payInfo.loading = false
   showPay.value = true
-  if (payInfo.qrImage) {
+  // 移动端 / App：微信 H5 或支付宝收银台，直接跳转，回来再补查一次
+  if (payInfo.redirectUrl && isMobile()) {
+    if (isWechatBrowser() && payInfo.payMode === 'alipay_wap') {
+      showToast('微信内打不开支付宝收银台，请点右上角「在浏览器打开」')
+    } else {
+      jumpToPay(payInfo.redirectUrl, { type: 'want', id: payInfo.demandId })
+    }
+  }
+  if (payInfo.qrImage || payInfo.redirectUrl) {
     startPayPolling()
+  }
+}
+
+function openRedirectPay() {
+  if (!payInfo.redirectUrl) return
+  jumpToPay(payInfo.redirectUrl, { type: 'want', id: payInfo.demandId })
+}
+
+/** 从收银台返回后补查：只有需求真正 OPEN 才提示发布成功 */
+async function resumePendingWantPay() {
+  const pending = takePendingPay()
+  if (!pending || pending.type !== 'want' || !pending.id) return
+  try {
+    const s = await wantApi.payStatus(pending.id)
+    if (s?.demandStatus === 'OPEN') {
+      showSuccessToast('支付成功，求购已发布')
+      await refreshAfterPay()
+    } else {
+      await loadMine()
+    }
+  } catch {
+    await loadMine()
   }
 }
 
@@ -641,21 +706,31 @@ async function checkPayNow() {
   }
 }
 
-/** 二维码过期后重新下单（旧的预支付单会被关闭） */
+/** 二维码过期 / 跳转支付失败后重新下单（旧的预支付单会被关闭） */
 async function retryPay() {
   if (!payInfo.demandId) return
-  if (!wechatAvailable.value) {
+  const channel = payInfo.payMode === 'alipay_wap' ? 'ALIPAY' : 'WECHAT'
+  if (channel === 'WECHAT' && !wechatAvailable.value) {
     showToast('微信支付未开通，暂时无法重新获取二维码')
+    return
+  }
+  if (channel === 'ALIPAY' && !alipayUsable.value) {
+    showToast('支付宝暂未开通，请用微信支付')
     return
   }
   payInfo.loading = true
   try {
-    const res = await wantApi.pay(payInfo.demandId, 'WECHAT')
+    const res = await wantApi.pay(payInfo.demandId, channel, clientTag())
     if (res?.needPay) {
       payInfo.payNo = res.payNo || ''
       payInfo.qrImage = res.qrImage || ''
-      payInfo.expired = !payInfo.qrImage
-      if (payInfo.qrImage) startPayPolling()
+      payInfo.payMode = res.payMode || ''
+      payInfo.redirectUrl = res.redirectUrl || ''
+      payInfo.expired = !payInfo.qrImage && !payInfo.redirectUrl
+      if (payInfo.redirectUrl && isMobile() && !(isWechatBrowser() && payInfo.payMode === 'alipay_wap')) {
+        jumpToPay(payInfo.redirectUrl, { type: 'want', id: payInfo.demandId })
+      }
+      if (payInfo.qrImage || payInfo.redirectUrl) startPayPolling()
     } else {
       stopPayPolling()
       showPay.value = false
@@ -672,14 +747,14 @@ function closePay() {
   stopPayPolling()
 }
 
-/** 「我的求购」里待支付的草稿：继续支付 */
+/** 「我的求购」里待支付的草稿：继续支付（默认微信，PC 扫码 / 移动端跳转收银台） */
 async function continuePay(item) {
   if (!wechatAvailable.value) {
     showToast('微信支付未开通，暂时无法完成支付')
     return
   }
   try {
-    const res = await wantApi.pay(item.id, 'WECHAT')
+    const res = await wantApi.pay(item.id, 'WECHAT', clientTag())
     if (res?.needPay) {
       await openPay({ ...res, demand: { ...item, fee: item.fee } })
     } else {
@@ -774,9 +849,14 @@ async function loadPayMethods() {
     const res = await payApi.methods()
     wechatAvailable.value = !!res?.wechat
     wechatHint.value = res?.wechatHint || ''
+    alipayAvailable.value = !!res?.alipay
+    alipayWap.value = !!res?.alipayWap
+    alipayHint.value = res?.alipayHint || ''
   } catch (e) {
     wechatAvailable.value = false
     wechatHint.value = '微信支付暂不可用，暂时不能发布求购'
+    alipayAvailable.value = false
+    alipayWap.value = false
   }
 }
 
@@ -784,6 +864,7 @@ onMounted(async () => {
   await school.load()
   loadPayMethods()
   await Promise.all([loadSquare(), loadMine(), loadReplies()])
+  resumePendingWantPay()
 })
 
 onBeforeUnmount(() => {

@@ -1,4 +1,4 @@
-# 一键更新云服务器（同窗书）
+﻿# 一键更新云服务器（同窗书）
 # 用法：先手动启动 ECS 实例，然后在仓库根运行
 #   powershell -NoProfile -ExecutionPolicy Bypass -File tools\update-server.ps1
 #   powershell -NoProfile -ExecutionPolicy Bypass -File tools\update-server.ps1 -Fresh   # 删库重建
