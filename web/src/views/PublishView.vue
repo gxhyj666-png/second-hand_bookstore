@@ -201,7 +201,7 @@
         </van-field>
         <p class="muted small pickup-tip">
           <template v-if="!myPoints.length">
-            取书地点从「我的取书点」里选：先去 <a class="link" @click.prevent="router.push('/pickup')">自提点</a> 添加一个自己的地址。
+            取书地点从「我的取书点」里选：现在直接 <a class="link" @click.prevent="openAddPoint">新增取书地点</a> 就行，不用离开本页。
           </template>
           <template v-else>
             买家常按这两项安排见面，请选能真正到场的地点与时间；时间需晚于当前时刻（最多可约 60 天内）。
@@ -362,6 +362,28 @@
         @confirm="onPickupConfirm"
         @cancel="pickupPopup = false"
       />
+      <div class="pickup-add-row">
+        <a class="link" @click.prevent="openAddPoint">＋ 新增取书地点</a>
+      </div>
+    </van-popup>
+
+    <!-- 新增取书点：不跳页，避免把已填的书名/价格/照片清空 -->
+    <van-popup v-model:show="pointPopup" position="bottom" round>
+      <div class="point-sheet">
+        <h3>新增取书地点</h3>
+        <p class="muted small">地址会出现在商品详情的「取书地点」，也会同步到「我的 → 自提点」。</p>
+        <van-field v-model="newPoint.name" label="名称" maxlength="64" placeholder="例如：图书馆东门 / 宿舍 3 栋" />
+        <van-field
+          v-model="newPoint.address"
+          label="地址"
+          maxlength="128"
+          placeholder="例如：桂林航天工业学院图书馆东门"
+        />
+        <div class="point-actions">
+          <van-button block round plain @click="pointPopup = false">取消</van-button>
+          <van-button block round type="primary" :loading="pointSaving" @click="savePoint">保存并使用</van-button>
+        </div>
+      </div>
     </van-popup>
   </div>
 </template>
@@ -458,6 +480,10 @@ const minPickupTime = computed(() => {
 /** 「我的取书点」：发布时从这里选，不再手填地址。 */
 const myPoints = ref([])
 const pickupPopup = ref(false)
+/** 新增取书点弹层：在发布页内直接加，不跳走（跳走会丢掉已填的表单） */
+const pointPopup = ref(false)
+const pointSaving = ref(false)
+const newPoint = reactive({ name: '', address: '' })
 const pickupColumns = computed(() => {
   const opts = myPoints.value.map((p) => ({ text: `${p.name} · ${p.address}`, value: p.address }))
   const cur = (form.pickupPlace || '').trim()
@@ -470,11 +496,37 @@ const pickupColumns = computed(() => {
 
 function openPickupPicker() {
   if (!myPoints.value.length) {
-    showToast('还没有取书点，先去「自提点」添加一个')
-    router.push('/pickup')
+    openAddPoint()
     return
   }
   pickupPopup.value = true
+}
+
+function openAddPoint() {
+  pointPopup.value = true
+}
+
+async function savePoint() {
+  if (pointSaving.value) return
+  const address = newPoint.address.trim()
+  if (!address) return showToast('请填写取书地址')
+  pointSaving.value = true
+  try {
+    const created = await pickupApi.addMyPoint({ name: newPoint.name.trim(), address })
+    await loadMyPoints()
+    const place = created?.address || address
+    form.pickupPlace = place
+    // 有多个点的话顺手选中新地址，用户不用再开一次下拉
+    pointPopup.value = false
+    pickupPopup.value = false
+    newPoint.name = ''
+    newPoint.address = ''
+    showToast('取书地点已添加并选中')
+  } catch {
+    // 请求层已统一提示
+  } finally {
+    pointSaving.value = false
+  }
 }
 
 function onPickupConfirm({ selectedOptions }) {
@@ -1057,6 +1109,29 @@ onMounted(() => {
   margin: 0;
   padding: 10px 16px 12px;
   line-height: 1.5;
+}
+.pickup-add-row {
+  padding: 4px 16px 18px;
+  text-align: center;
+  font-size: 14px;
+}
+.point-sheet {
+  padding: 18px 16px 24px;
+}
+.point-sheet h3 {
+  margin: 0 0 6px;
+  font-size: 17px;
+  color: #1f2d27;
+}
+.point-sheet p {
+  margin: 0 0 12px;
+  line-height: 1.5;
+}
+.point-actions {
+  display: grid;
+  grid-template-columns: 1fr 1.4fr;
+  gap: 10px;
+  margin-top: 16px;
 }
 .link {
   color: var(--brand);
