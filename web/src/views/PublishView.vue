@@ -217,22 +217,26 @@
         </div>
         <p class="muted photo-tip">
           <template v-if="form.isSet">
-            建议上传 7 张（非必传）：第 1 张拍{{ form.volumeCount }} 册书脊并排的整套合影，其余拍封面、封底、版权页与内页，尽量体现是成套出售；至少上传 1 张。
+            第一张作封面，可一直加、数量不限。建议拍{{ form.volumeCount }} 册书脊并排的整套合影，再补封面、封底、版权页与内页，尽量体现是成套出售；至少 1 张即可发布。
           </template>
           <template v-else>
-            建议上传 7 张（非必传）：封面、封底、版权页 + 4 张内页（书名页、目录、笔记较多处、磨损处）。照片越全越容易成交，至少上传 1 张即可发布。
+            第一张作封面，可一直加、数量不限。建议拍封面、封底、版权页与几页内页（书名页、目录、笔记较多处、磨损处），照片越全越容易成交；至少 1 张即可发布。
           </template>
         </p>
         <div class="photo-grid">
-          <div v-for="slot in PHOTO_SLOTS" :key="slot.type" class="photo-item">
-            <DemoUploader
-              v-model="photos[slot.type]"
-              :label="slot.label"
-              :file-key="slot.type.toLowerCase()"
-            />
-            <p class="slot-type">{{ slot.type }}{{ slot.required ? ' · 建议' : '' }}</p>
+          <div v-for="(url, idx) in photos" :key="`${url}-${idx}`" class="photo-cell">
+            <img :src="mediaUrl(url)" alt="" @error="photos.splice(idx, 1)" />
+            <span v-if="idx === 0" class="cover-tag">封面</span>
+            <button type="button" class="photo-del" @click="photos.splice(idx, 1)">
+              <van-icon name="cross" size="12" />
+            </button>
           </div>
+          <button type="button" class="photo-add" :disabled="uploadingPhotos" @click="pickPhotos">
+            <van-icon :name="uploadingPhotos ? 'replay' : 'plus'" size="18" />
+            <span>{{ uploadingPhotos ? '上传中…' : '上传图片' }}</span>
+          </button>
         </div>
+        <input ref="photoInput" type="file" accept="image/*" multiple class="sr-file" @change="onPhotosPicked" />
       </section>
 
       <!-- 展示视频（可选） -->
@@ -366,8 +370,8 @@
 import { computed, onMounted, reactive, ref } from 'vue'
 import { useRoute, useRouter } from 'vue-router'
 import { showToast } from 'vant'
-import { catalogApi, isbnApi, listingApi, pickupApi } from '@/api'
-import { CONDITION_OPTIONS, conditionText, money } from '@/utils/format'
+import { catalogApi, fileApi, isbnApi, listingApi, pickupApi } from '@/api'
+import { CONDITION_OPTIONS, conditionText, mediaUrl, money } from '@/utils/format'
 import { useUserStore } from '@/store/user'
 import DemoUploader from '@/components/DemoUploader.vue'
 import EmptyState from '@/components/EmptyState.vue'
@@ -488,27 +492,47 @@ async function loadMyPoints() {
   }
 }
 
-const PHOTO_SLOTS = [
-  { type: 'COVER', label: '封面', required: true },
-  { type: 'BACK', label: '封底', required: true },
-  { type: 'PUBLISH_DATE', label: '版权页', required: true },
-  { type: 'CONTENT1', label: '内页 1', required: true },
-  { type: 'CONTENT2', label: '内页 2', required: true },
-  { type: 'CONTENT3', label: '内页 3', required: true },
-  { type: 'CONTENT4', label: '内页 4', required: true }
-]
-/** 发布底线：至少 1 张；7 张只是建议（slot.required 仅用于「建议」文案） */
+/** 发布底线：至少 1 张；7 张只是建议（与商户批量上架一致：缩略图 + 一个「+」上传框，数量不限） */
 const REQUIRED_PHOTOS = 1
-const photos = reactive({
-  COVER: '',
-  BACK: '',
-  PUBLISH_DATE: '',
-  CONTENT1: '',
-  CONTENT2: '',
-  CONTENT3: '',
-  CONTENT4: ''
-})
-const photoCount = computed(() => PHOTO_SLOTS.filter((s) => photos[s.type]).length)
+/** 已上传的图片地址（顺序即图廊顺序，第一张作封面） */
+const photos = ref([])
+const photoInput = ref(null)
+const uploadingPhotos = ref(false)
+const photoCount = computed(() => photos.value.length)
+
+function pickPhotos() {
+  photoInput.value?.click()
+}
+
+/** 多选上传：一次选了 N 张就按顺序追加，第一张自动成为封面 */
+async function onPhotosPicked(e) {
+  const files = Array.from(e.target.files || [])
+  e.target.value = ''
+  if (!files.length) return
+  uploadingPhotos.value = true
+  try {
+    let added = 0
+    let skipped = 0
+    for (const file of files) {
+      if (file.size > 10 * 1024 * 1024) {
+        skipped += 1
+        continue
+      }
+      const res = await fileApi.upload(file, 'image')
+      const url = res?.url || res?.path
+      if (url) {
+        photos.value.push(url)
+        added += 1
+      }
+    }
+    if (skipped) showToast(`有 ${skipped} 张图片超过 10MB 已跳过，请压缩后再传`)
+    if (added) showToast(`已上传 ${added} 张图片`)
+  } catch {
+    // 请求层已经提示
+  } finally {
+    uploadingPhotos.value = false
+  }
+}
 const videoUrl = ref('')
 /** 编辑时记录原本的视频地址：即使上传组件被清空/未回填，保存也不会把已有视频弄丢 */
 const originalVideo = ref('')
@@ -778,9 +802,7 @@ async function loadForEdit() {
     videoUrl.value = one.videoUrl || ''
     originalVideo.value = one.videoUrl || ''
     const urls = (d.images || []).map((i) => i.url).filter(Boolean)
-    PHOTO_SLOTS.forEach((slot, index) => {
-      photos[slot.type] = urls[index] || ''
-    })
+    photos.value = urls
     loadPriceIndex(one.textbookId)
   } catch {
     // 请求层已提示
@@ -814,8 +836,7 @@ async function submit() {
     return showToast('取书时间不能早于当前时间')
   }
 
-  const photoList = PHOTO_SLOTS.filter((s) => photos[s.type]).map((s) => ({ type: s.type, url: photos[s.type] }))
-  const urls = photoList.map((p) => p.url)
+  const urls = photos.value.slice()
 
   submitting.value = true
   try {
@@ -862,23 +883,12 @@ async function submit() {
     }
     if (editing.value) {
       await listingApi.update(editingId.value, payload)
-      // 带类型的照片行（详情页「7 张实拍」按类型标注），失败不影响图廊，图库已由 update 写好
-      try {
-        await listingApi.savePhotos(editingId.value, photoList)
-      } catch {
-        // 忽略：主流程已保存
-      }
       showToast('已保存修改')
       router.replace(`/listing/${editingId.value}`)
       return
     }
     const res = await listingApi.publish(payload)
     if (res?.id) {
-      try {
-        await listingApi.savePhotos(res.id, photoList)
-      } catch {
-        // 图廊由发布接口写入，这里只是补类型标注
-      }
       showToast({ message: '已保存为未上架，可在「我的发布」里点「上架」', duration: 2600 })
       router.replace('/my/listings?status=OFFLINE')
     } else {
@@ -1130,20 +1140,64 @@ onMounted(() => {
 .photo-grid {
   display: grid;
   grid-template-columns: repeat(3, 1fr);
-  gap: 10px;
+  gap: 8px;
   margin-top: 10px;
 }
-.photo-item {
-  min-width: 0;
+.photo-cell,
+.photo-add {
+  position: relative;
+  aspect-ratio: 1 / 1;
+  border-radius: 10px;
+  overflow: hidden;
 }
-.slot-type {
-  margin: 4px 0 0;
-  font-size: 10px;
-  color: var(--muted);
-  text-align: center;
+.photo-cell {
+  border: 1px solid var(--line);
+  background: var(--bg);
 }
-.slot-type.req {
+.photo-cell img {
+  width: 100%;
+  height: 100%;
+  object-fit: cover;
+  display: block;
+}
+.photo-add {
+  border: 1.5px dashed rgba(31, 106, 77, 0.3);
+  background: linear-gradient(180deg, #fbfdfb, #f4f8f4);
   color: var(--brand);
+  display: flex;
+  flex-direction: column;
+  align-items: center;
+  justify-content: center;
+  gap: 4px;
+  font-size: 11px;
+  cursor: pointer;
+}
+.photo-add:disabled {
+  opacity: 0.6;
+}
+.photo-del {
+  position: absolute;
+  top: 3px;
+  right: 3px;
+  width: 20px;
+  height: 20px;
+  border: 0;
+  border-radius: 50%;
+  background: rgba(0, 0, 0, 0.55);
+  color: #fff;
+  display: grid;
+  place-items: center;
+  cursor: pointer;
+}
+.cover-tag {
+  position: absolute;
+  left: 3px;
+  bottom: 3px;
+  padding: 1px 6px;
+  border-radius: 999px;
+  background: rgba(31, 106, 77, 0.86);
+  color: #fff;
+  font-size: 10px;
 }
 .warn {
   color: var(--accent);
