@@ -36,9 +36,15 @@
         </van-cell>
         <van-field v-model="form.wechat" placeholder="例如 wxid_xxx 或 13800000000" maxlength="64" clearable />
         <div class="qr-block">
-          <div v-if="form.wechatQr" class="qr-thumb" @click="previewQr(form.wechatQr)">
-            <img :src="mediaUrl(form.wechatQr)" alt="微信收款码" />
-            <span class="qr-del" @click.stop="form.wechatQr = ''">删除</span>
+          <div v-if="form.wechatQr" class="qr-thumb" :class="{ broken: qrBroken.wechat }" @click="previewQr(form.wechatQr)">
+            <img
+              v-if="!qrBroken.wechat"
+              :src="mediaUrl(form.wechatQr)"
+              alt="微信收款码"
+              @error="qrBroken.wechat = true"
+            />
+            <span v-else class="qr-broken-text">收款码加载失败<br />请重新上传</span>
+            <span class="qr-del" @click.stop="removeQr('wechat')">删除</span>
           </div>
           <label v-else class="qr-add">
             <van-icon name="photograph" />
@@ -63,9 +69,15 @@
         </van-cell>
         <van-field v-model="form.alipay" placeholder="例如 13800000000@163.com" maxlength="64" clearable />
         <div class="qr-block">
-          <div v-if="form.alipayQr" class="qr-thumb" @click="previewQr(form.alipayQr)">
-            <img :src="mediaUrl(form.alipayQr)" alt="支付宝收款码" />
-            <span class="qr-del" @click.stop="form.alipayQr = ''">删除</span>
+          <div v-if="form.alipayQr" class="qr-thumb" :class="{ broken: qrBroken.alipay }" @click="previewQr(form.alipayQr)">
+            <img
+              v-if="!qrBroken.alipay"
+              :src="mediaUrl(form.alipayQr)"
+              alt="支付宝收款码"
+              @error="qrBroken.alipay = true"
+            />
+            <span v-else class="qr-broken-text">收款码加载失败<br />请重新上传</span>
+            <span class="qr-del" @click.stop="removeQr('alipay')">删除</span>
           </div>
           <label v-else class="qr-add">
             <van-icon name="photograph" />
@@ -76,7 +88,9 @@
       </van-cell-group>
 
       <section class="actions">
-        <van-button block round type="primary" :loading="saving" @click="save">保存绑定</van-button>
+        <van-button block round type="primary" :loading="saving" :disabled="!!qrLoading" @click="save">
+          {{ qrLoading ? '收款码上传中…' : '保存绑定' }}
+        </van-button>
         <van-button v-if="saved" block round plain class="later" @click="clearAll">清空绑定</van-button>
       </section>
 
@@ -101,6 +115,8 @@ const loading = ref(false)
 const saving = ref(false)
 const saved = ref(false)
 const qrLoading = ref('')
+/** 图片地址失效（旧文件被清、迁移漏拷）时不要显示破图，给「重新上传」提示。 */
+const qrBroken = reactive({ wechat: false, alipay: false })
 
 /** 与后端同口径：都有绑定则微信优先（作者要求）。 */
 const preferred = computed(() => {
@@ -112,9 +128,17 @@ const preferred = computed(() => {
 function fill(data) {
   form.wechat = data?.wechat || ''
   form.alipay = data?.alipay || ''
-  form.wechatQr = data?.wechatQr || ''
-  form.alipayQr = data?.alipayQr || ''
+  form.wechatQr = typeof data?.wechatQr === 'string' ? data.wechatQr : ''
+  form.alipayQr = typeof data?.alipayQr === 'string' ? data.alipayQr : ''
+  qrBroken.wechat = false
+  qrBroken.alipay = false
   saved.value = !!(form.wechat || form.alipay)
+}
+
+function removeQr(type) {
+  if (type === 'wechat') form.wechatQr = ''
+  else form.alipayQr = ''
+  qrBroken[type] = false
 }
 
 /** 收款码：上传到文件接口后只存地址，订单详情由买家直接展示。 */
@@ -128,14 +152,40 @@ async function onQrPicked(e, type) {
   }
   qrLoading.value = type
   try {
-    const url = await fileApi.upload(file, 'image')
+    // 手机截图/拍照常有好几 MB，先缩到长边 1280，上传和展示都快得多
+    const small = await shrinkImage(file)
+    const res = await fileApi.upload(small, 'image')
+    // 上传接口返回 { url, path, ... }，这里只存 url；曾经把整个对象写进表单，
+    // 结果图片 src 变成 [object Object]、保存时 JSON 也变成对象 → 后端报「请求体格式错误」
+    const url = typeof res === 'string' ? res : res?.url
+    if (!url) throw new Error('上传结果缺少地址')
     if (type === 'wechat') form.wechatQr = url
     else form.alipayQr = url
+    qrBroken[type] = false
     showToast('收款码已上传，记得点「保存绑定」')
   } catch {
     // 请求层已统一提示
   } finally {
     qrLoading.value = ''
+  }
+}
+
+/** 图片压缩：长边超过 1280 或体积超过 300KB 时重绘成 JPEG；失败就原样上传。 */
+async function shrinkImage(file, maxSide = 1280, quality = 0.85) {
+  if (!file.type.startsWith('image/') || file.size < 300 * 1024) return file
+  try {
+    const bitmap = await createImageBitmap(file)
+    const scale = Math.min(1, maxSide / Math.max(bitmap.width, bitmap.height))
+    if (scale >= 1 && file.size < 1024 * 1024) return file
+    const canvas = document.createElement('canvas')
+    canvas.width = Math.max(1, Math.round(bitmap.width * scale))
+    canvas.height = Math.max(1, Math.round(bitmap.height * scale))
+    canvas.getContext('2d').drawImage(bitmap, 0, 0, canvas.width, canvas.height)
+    const blob = await new Promise((resolve) => canvas.toBlob(resolve, 'image/jpeg', quality))
+    if (!blob || blob.size >= file.size) return file
+    return new File([blob], (file.name || 'qr').replace(/\.[^.]+$/, '') + '.jpg', { type: 'image/jpeg' })
+  } catch {
+    return file
   }
 }
 
@@ -156,6 +206,10 @@ async function load() {
 
 async function save() {
   if (saving.value) return
+  if (qrLoading.value) {
+    showToast('收款码正在上传，请稍候再保存')
+    return
+  }
   if (!form.wechat.trim() && !form.alipay.trim()) {
     showToast('至少绑定一个收款账号')
     return
@@ -165,8 +219,8 @@ async function save() {
     const data = await authApi.savePayAccounts({
       wechat: form.wechat.trim(),
       alipay: form.alipay.trim(),
-      wechatQr: form.wechatQr || '',
-      alipayQr: form.alipayQr || ''
+      wechatQr: typeof form.wechatQr === 'string' ? form.wechatQr : '',
+      alipayQr: typeof form.alipayQr === 'string' ? form.alipayQr : ''
     })
     fill(data)
     showToast(preferred.value === 'WECHAT' ? '已保存，默认优先微信' : '已保存')
@@ -311,6 +365,22 @@ onMounted(load)
   width: 100%;
   height: 100%;
   object-fit: cover;
+}
+
+.qr-thumb.broken {
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  background: #f5f6f9;
+}
+
+.qr-broken-text {
+  padding-bottom: 18px;
+  color: #969799;
+  font-size: 11px;
+  line-height: 1.4;
+  text-align: center;
+  pointer-events: none;
 }
 
 .qr-del {
