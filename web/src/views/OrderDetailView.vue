@@ -1417,16 +1417,36 @@ function previewQr(url) {
 
 /** 无支付资质阶段只做「打开 App」：微信/支付宝扫码页，金额仍需用户自己输入。 */
 function openPayApp() {
-  const scheme =
-    collectChannel.value === 'ALIPAY'
-      ? 'alipays://platformapi/startapp?appId=20000056'
-      : 'weixin://scanqrcode'
-  try {
-    window.location.href = scheme
-  } catch {
-    // 部分浏览器会拦截外部 scheme，下面提示让用户直接扫码
+  if (isWechatBrowser()) {
+    // 微信内置浏览器禁止跳转外部 App，只能引导到系统浏览器
+    showToast('微信内无法直接跳转，请点右上角「在浏览器打开」后再试，或直接扫上方收款码')
+    return
   }
-  showToast('已尝试打开 App；若未跳转，请直接扫上方收款码')
+  const isAlipay = collectChannel.value === 'ALIPAY'
+  const scheme = isAlipay
+    ? 'alipays://platformapi/startapp?appId=20000056'
+    : 'weixin://scanqrcode'
+  // Android 用 intent:// 明确指定包名，跳转成功率明显高于裸 scheme；iOS 只能走自定义 scheme
+  const intent = isAlipay
+    ? 'intent://platformapi/startapp?appId=20000056#Intent;scheme=alipays;package=com.eg.android.AlipayGphone;end'
+    : 'intent://scanqrcode#Intent;scheme=weixin;package=com.tencent.mm;end'
+  const isAndroid = /Android/i.test(navigator.userAgent || '')
+  let jumped = false
+  const markJumped = () => {
+    jumped = true
+  }
+  document.addEventListener('visibilitychange', markJumped)
+  try {
+    window.location.href = isAndroid ? intent : scheme
+  } catch {
+    // 部分浏览器会拦截外部 scheme，下面兜底提示
+  }
+  window.setTimeout(() => {
+    document.removeEventListener('visibilitychange', markJumped)
+    if (!jumped && !document.hidden) {
+      showToast(`未能跳转，请手动打开${channelLabel.value}扫上方收款码`)
+    }
+  }, 1600)
 }
 
 async function submitVerify() {
