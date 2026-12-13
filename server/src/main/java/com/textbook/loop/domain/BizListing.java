@@ -77,6 +77,24 @@ public class BizListing implements Serializable {
     /** 所在宿舍楼（历史字段，v1.8 起不再写入） */
     private String dorm;
 
+    /** 书籍副标题（选填，发布/编辑时卖家手填） */
+    private String bookSubtitle;
+
+    /** 版次（选填） */
+    private String bookEdition;
+
+    /** 出版日期（选填） */
+    private String bookPubDate;
+
+    /** ISBN-10（选填） */
+    private String bookIsbn10;
+
+    /** 分类（选填） */
+    private String bookCategory;
+
+    /** 内容简介（选填） */
+    private String bookGist;
+
     /** ON_SALE/LOCKED/SOLD/OFFLINE/REJECTED */
     private String status;
 

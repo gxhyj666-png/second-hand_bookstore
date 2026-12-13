@@ -35,13 +35,17 @@ public class ListingController {
     public record PublishReq(Long textbookId, Long courseId, BigDecimal price, String condition,
                              String description, String dorm, List<String> images, String videoUrl,
                              Boolean isSet, Integer volumeCount, String title, BigDecimal originalPrice,
-                             String pickupPlace, java.time.LocalDateTime pickupTime) {
+                             String pickupPlace, java.time.LocalDateTime pickupTime,
+                             String bookSubtitle, String bookEdition, String bookPubDate,
+                             String bookIsbn10, String bookCategory, String bookGist) {
     }
 
     public record UpdateReq(Long textbookId, Long courseId, BigDecimal price, String condition,
                             String description, String dorm, List<String> images, String videoUrl,
                             Boolean isSet, Integer volumeCount, String title, BigDecimal originalPrice,
-                            String pickupPlace, java.time.LocalDateTime pickupTime) {
+                            String pickupPlace, java.time.LocalDateTime pickupTime,
+                            String bookSubtitle, String bookEdition, String bookPubDate,
+                            String bookIsbn10, String bookCategory, String bookGist) {
     }
 
     public record TrackReq(String event, String refType, Long refId, String page, String sessionId) {
@@ -52,7 +56,8 @@ public class ListingController {
         return ApiResponse.ok(listingService.publish(UserContext.requireUserId(), req.textbookId(), req.courseId(),
                 req.price(), req.condition(), req.description(), req.dorm(), req.images(), req.videoUrl(),
                 Boolean.TRUE.equals(req.isSet()), req.volumeCount(), req.title(), req.originalPrice(),
-                req.pickupPlace(), req.pickupTime()));
+                req.pickupPlace(), req.pickupTime(), req.bookSubtitle(), req.bookEdition(), req.bookPubDate(),
+                req.bookIsbn10(), req.bookCategory(), req.bookGist()));
     }
 
     @GetMapping("/listings")
@@ -90,7 +95,8 @@ public class ListingController {
         return ApiResponse.ok(listingService.update(UserContext.requireUserId(), id, req.textbookId(),
                 req.courseId(), req.price(), req.condition(), req.description(), req.dorm(),
                 req.images(), req.videoUrl(), req.isSet(), req.volumeCount(), req.title(), req.originalPrice(),
-                req.pickupPlace(), req.pickupTime()));
+                req.pickupPlace(), req.pickupTime(), req.bookSubtitle(), req.bookEdition(), req.bookPubDate(),
+                req.bookIsbn10(), req.bookCategory(), req.bookGist()));
     }
 
     @PostMapping("/listings/{id}/offline")

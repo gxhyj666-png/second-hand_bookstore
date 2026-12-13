@@ -139,6 +139,45 @@ SET @sql_pay_alipay := IF(@has_pay_alipay = 0,
   'SELECT 1');
 PREPARE stmt_pay_alipay FROM @sql_pay_alipay; EXECUTE stmt_pay_alipay; DEALLOCATE PREPARE stmt_pay_alipay;
 SQL
+  # 发布/编辑表单的选填书籍信息：biz_listing 增加副标题/版次/出版日期/ISBN-10/分类/内容简介。
+  docker exec -i tl-mysql mysql --default-character-set=utf8mb4 -uroot -proot textbook_loop >/dev/null 2>&1 <<'SQL' || fail E_DB_MIGRATE "书籍补充信息字段迁移失败"
+SET @has_book_subtitle := (SELECT COUNT(*) FROM information_schema.COLUMNS
+  WHERE TABLE_SCHEMA = DATABASE() AND TABLE_NAME = 'biz_listing' AND COLUMN_NAME = 'book_subtitle');
+SET @sql_book_subtitle := IF(@has_book_subtitle = 0,
+  'ALTER TABLE biz_listing ADD COLUMN book_subtitle VARCHAR(128) NOT NULL DEFAULT '''' COMMENT ''书籍副标题（选填）''',
+  'SELECT 1');
+PREPARE stmt_book_subtitle FROM @sql_book_subtitle; EXECUTE stmt_book_subtitle; DEALLOCATE PREPARE stmt_book_subtitle;
+SET @has_book_edition := (SELECT COUNT(*) FROM information_schema.COLUMNS
+  WHERE TABLE_SCHEMA = DATABASE() AND TABLE_NAME = 'biz_listing' AND COLUMN_NAME = 'book_edition');
+SET @sql_book_edition := IF(@has_book_edition = 0,
+  'ALTER TABLE biz_listing ADD COLUMN book_edition VARCHAR(32) NOT NULL DEFAULT '''' COMMENT ''版次（选填）''',
+  'SELECT 1');
+PREPARE stmt_book_edition FROM @sql_book_edition; EXECUTE stmt_book_edition; DEALLOCATE PREPARE stmt_book_edition;
+SET @has_book_pub_date := (SELECT COUNT(*) FROM information_schema.COLUMNS
+  WHERE TABLE_SCHEMA = DATABASE() AND TABLE_NAME = 'biz_listing' AND COLUMN_NAME = 'book_pub_date');
+SET @sql_book_pub_date := IF(@has_book_pub_date = 0,
+  'ALTER TABLE biz_listing ADD COLUMN book_pub_date VARCHAR(32) NOT NULL DEFAULT '''' COMMENT ''出版日期（选填）''',
+  'SELECT 1');
+PREPARE stmt_book_pub_date FROM @sql_book_pub_date; EXECUTE stmt_book_pub_date; DEALLOCATE PREPARE stmt_book_pub_date;
+SET @has_book_isbn10 := (SELECT COUNT(*) FROM information_schema.COLUMNS
+  WHERE TABLE_SCHEMA = DATABASE() AND TABLE_NAME = 'biz_listing' AND COLUMN_NAME = 'book_isbn10');
+SET @sql_book_isbn10 := IF(@has_book_isbn10 = 0,
+  'ALTER TABLE biz_listing ADD COLUMN book_isbn10 VARCHAR(10) NOT NULL DEFAULT '''' COMMENT ''ISBN-10（选填）''',
+  'SELECT 1');
+PREPARE stmt_book_isbn10 FROM @sql_book_isbn10; EXECUTE stmt_book_isbn10; DEALLOCATE PREPARE stmt_book_isbn10;
+SET @has_book_category := (SELECT COUNT(*) FROM information_schema.COLUMNS
+  WHERE TABLE_SCHEMA = DATABASE() AND TABLE_NAME = 'biz_listing' AND COLUMN_NAME = 'book_category');
+SET @sql_book_category := IF(@has_book_category = 0,
+  'ALTER TABLE biz_listing ADD COLUMN book_category VARCHAR(32) NOT NULL DEFAULT '''' COMMENT ''分类（选填）''',
+  'SELECT 1');
+PREPARE stmt_book_category FROM @sql_book_category; EXECUTE stmt_book_category; DEALLOCATE PREPARE stmt_book_category;
+SET @has_book_gist := (SELECT COUNT(*) FROM information_schema.COLUMNS
+  WHERE TABLE_SCHEMA = DATABASE() AND TABLE_NAME = 'biz_listing' AND COLUMN_NAME = 'book_gist');
+SET @sql_book_gist := IF(@has_book_gist = 0,
+  'ALTER TABLE biz_listing ADD COLUMN book_gist VARCHAR(1000) NOT NULL DEFAULT '''' COMMENT ''内容简介（选填）''',
+  'SELECT 1');
+PREPARE stmt_book_gist FROM @sql_book_gist; EXECUTE stmt_book_gist; DEALLOCATE PREPARE stmt_book_gist;
+SQL
   # 商业化 v1.2：订单增加服务费与确认流程字段，新增支付流水表。
   docker exec -i tl-mysql mysql --default-character-set=utf8mb4 -uroot -proot textbook_loop >/dev/null 2>&1 <<'SQL' || fail E_DB_MIGRATE "支付与订单流程迁移失败"
 SET @has_fee_status := (SELECT COUNT(*) FROM information_schema.COLUMNS

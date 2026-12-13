@@ -148,6 +148,14 @@
           </button>
         </section>
 
+        <!-- 内容简介（选填，卖家发布时可从图书库带出再改） -->
+        <section v-if="listing?.bookGist" class="card">
+          <div class="section-head">
+            <h2>内容简介</h2>
+          </div>
+          <p class="gist">{{ listing.bookGist }}</p>
+        </section>
+
         <PriceIndex v-if="pi" :data="pi" />
 
         <!-- 卖家 -->
@@ -563,12 +571,17 @@ const videoSrc = computed(() => mediaUrl(listing.value?.videoUrl))
 const bookRows = computed(() => {
   const b = textbook.value
   if (!b) return []
+  const l = listing.value || {}
   return [
     { label: '书名', value: b.title },
+    { label: '副标题', value: l.bookSubtitle },
     { label: '作者', value: b.author },
     { label: '出版社', value: b.publisher },
-    { label: '版次', value: b.edition },
+    { label: '版次', value: l.bookEdition || b.edition },
+    { label: '出版日期', value: l.bookPubDate },
     { label: 'ISBN', value: b.isbn13 || b.isbn10 },
+    { label: 'ISBN-10', value: l.bookIsbn10 || b.isbn10 },
+    { label: '分类', value: l.bookCategory || b.category },
     { label: '定价', value: b.price ? money(b.price) : '' }
   ].filter((row) => row.value)
 })
@@ -1224,6 +1237,14 @@ onMounted(load)
 }
 .expand {
   margin-top: 4px;
+}
+.gist {
+  margin: 0;
+  font-size: 13px;
+  line-height: 1.7;
+  color: var(--ink-2);
+  white-space: pre-wrap;
+  word-break: break-word;
 }
 
 /* ---------- 卖家 ---------- */

@@ -42,6 +42,7 @@ public class DataInitializer implements CommandLineRunner {
         Long count = jdbc.queryForObject("select count(*) from sys_user", Long.class);
         if (count != null && count > 0) {
             migrateUserPayAccounts();
+            migrateListingBookMeta();
             migrateRoleModel();
             migrateSchoolCatalog();
             migrateMultiSchoolDemo();
@@ -813,6 +814,31 @@ public class DataInitializer implements CommandLineRunner {
             log.info("用户表补列：sys_user.pay_wechat_account / pay_alipay_account");
         } catch (RuntimeException e) {
             log.warn("绑定交易账户字段迁移跳过：{}", e.getMessage());
+        }
+    }
+
+    /**
+     * 卖家可手填的书籍补充信息（副标题/版次/出版日期/ISBN-10/分类/内容简介）落 biz_listing。
+     * 老 H2/MySQL 库按列存在性幂等补列；新库由 schema.sql 直接建好。
+     */
+    private void migrateListingBookMeta() {
+        try {
+            Integer cnt = jdbc.queryForObject(
+                    "select count(*) from information_schema.columns "
+                            + "where lower(table_name)='biz_listing' and lower(column_name)='book_subtitle'",
+                    Integer.class);
+            if (cnt != null && cnt > 0) {
+                return;
+            }
+            jdbc.execute("alter table biz_listing add column book_subtitle varchar(128) not null default ''");
+            jdbc.execute("alter table biz_listing add column book_edition varchar(32) not null default ''");
+            jdbc.execute("alter table biz_listing add column book_pub_date varchar(32) not null default ''");
+            jdbc.execute("alter table biz_listing add column book_isbn10 varchar(10) not null default ''");
+            jdbc.execute("alter table biz_listing add column book_category varchar(32) not null default ''");
+            jdbc.execute("alter table biz_listing add column book_gist varchar(1000) not null default ''");
+            log.info("商品表补列：biz_listing 书籍补充信息（副标题/版次/出版日期/ISBN-10/分类/内容简介）");
+        } catch (RuntimeException e) {
+            log.warn("书籍补充信息字段迁移跳过：{}", e.getMessage());
         }
     }
 

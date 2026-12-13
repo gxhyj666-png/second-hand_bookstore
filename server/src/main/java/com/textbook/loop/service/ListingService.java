@@ -96,6 +96,19 @@ public class ListingService {
                               String description, String dorm, List<String> images, String videoUrl,
                               boolean isSet, Integer volumeCount, String titleOverride, BigDecimal originalPriceOverride,
                               String pickupPlace, LocalDateTime pickupTime) {
+        return publish(sellerId, textbookId, courseId, price, condition, description, dorm, images, videoUrl,
+                isSet, volumeCount, titleOverride, originalPriceOverride, pickupPlace, pickupTime,
+                null, null, null, null, null, null);
+    }
+
+    /** 发布（另带选填书籍信息：副标题/版次/出版日期/ISBN-10/分类/内容简介，来自 ISBN 识别结果可手改）。 */
+    @Transactional
+    public BizListing publish(Long sellerId, Long textbookId, Long courseId, BigDecimal price, String condition,
+                              String description, String dorm, List<String> images, String videoUrl,
+                              boolean isSet, Integer volumeCount, String titleOverride, BigDecimal originalPriceOverride,
+                              String pickupPlace, LocalDateTime pickupTime,
+                              String bookSubtitle, String bookEdition, String bookPubDate,
+                              String bookIsbn10, String bookCategory, String bookGist) {
         SysTextbook book = textbookMapper.selectById(textbookId);
         if (book == null) {
             throw BizException.notFound("教材不存在，请先选择教材");
@@ -129,6 +142,13 @@ public class ListingService {
         l.setIsSet(isSet ? 1 : 0);
         l.setVolumeCount(normalizeVolume(isSet, volumeCount));
         l.setDorm(dorm);
+        // 书籍补充信息全部选填：不填就落空串，不阻塞发布
+        l.setBookSubtitle(normalizeText(bookSubtitle));
+        l.setBookEdition(normalizeText(bookEdition));
+        l.setBookPubDate(normalizeText(bookPubDate));
+        l.setBookIsbn10(normalizeText(bookIsbn10));
+        l.setBookCategory(normalizeText(bookCategory));
+        l.setBookGist(normalizeText(bookGist));
         // 取书地点与时间是需求里的硬性字段：上架时就要写清去哪儿取、什么时候取
         l.setPickupPlace(requirePickupPlace(pickupPlace));
         l.setPickupTime(requirePickupTime(pickupTime));
@@ -305,6 +325,20 @@ public class ListingService {
                              List<String> images, String videoUrl, Boolean isSet, Integer volumeCount,
                              String titleOverride, BigDecimal originalPriceOverride,
                              String pickupPlace, LocalDateTime pickupTime) {
+        return update(userId, id, textbookId, courseId, price, condition, description, dorm,
+                images, videoUrl, isSet, volumeCount, titleOverride, originalPriceOverride,
+                pickupPlace, pickupTime, null, null, null, null, null, null);
+    }
+
+    /** 编辑商品（另带选填书籍信息：副标题/版次/出版日期/ISBN-10/分类/内容简介）。 */
+    @Transactional
+    public BizListing update(Long userId, Long id, Long textbookId, Long courseId, BigDecimal price,
+                             String condition, String description, String dorm,
+                             List<String> images, String videoUrl, Boolean isSet, Integer volumeCount,
+                             String titleOverride, BigDecimal originalPriceOverride,
+                             String pickupPlace, LocalDateTime pickupTime,
+                             String bookSubtitle, String bookEdition, String bookPubDate,
+                             String bookIsbn10, String bookCategory, String bookGist) {
         BizListing l = owned(userId, id);
         if (!STATUS_ON_SALE.equals(l.getStatus()) && !STATUS_OFFLINE.equals(l.getStatus())) {
             throw BizException.conflict("交易中或已售出的商品不可编辑");
@@ -351,6 +385,25 @@ public class ListingService {
         }
         if (videoUrl != null) {
             l.setVideoUrl(videoUrl.trim());
+        }
+        // 选填书籍信息：传了就覆盖（空串表示清空），没传（null，如快捷改价）保持原值
+        if (bookSubtitle != null) {
+            l.setBookSubtitle(bookSubtitle.trim());
+        }
+        if (bookEdition != null) {
+            l.setBookEdition(bookEdition.trim());
+        }
+        if (bookPubDate != null) {
+            l.setBookPubDate(bookPubDate.trim());
+        }
+        if (bookIsbn10 != null) {
+            l.setBookIsbn10(bookIsbn10.trim());
+        }
+        if (bookCategory != null) {
+            l.setBookCategory(bookCategory.trim());
+        }
+        if (bookGist != null) {
+            l.setBookGist(bookGist.trim());
         }
         // 整表单保存（images != null）时取书地点与时间同样必填，避免编辑把硬性字段清掉
         if (full) {
@@ -448,6 +501,11 @@ public class ListingService {
             return override.trim();
         }
         return book.getTitle() + (book.getEdition() == null || book.getEdition().isBlank() ? "" : " " + book.getEdition());
+    }
+
+    /** 选填文本归一：null → 空串，其余去首尾空白。 */
+    private static String normalizeText(String text) {
+        return text == null ? "" : text.trim();
     }
 
     /**

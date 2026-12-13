@@ -109,6 +109,21 @@
         <van-field v-model="form.title" label="书名" maxlength="128" placeholder="扫码识别或按书背填写" />
         <van-field v-model="form.author" label="作者" placeholder="选填" />
         <van-field v-model="form.publisher" label="出版社" placeholder="选填" />
+        <van-field v-model="form.bookSubtitle" label="副标题" maxlength="128" placeholder="选填，例如「六年级上册」" />
+        <van-field v-model="form.bookEdition" label="版次" maxlength="32" placeholder="选填，例如「第 3 版」" />
+        <van-field v-model="form.bookPubDate" label="出版日期" maxlength="32" placeholder="选填，例如「2021-06」" />
+        <van-field v-model="form.bookIsbn10" label="ISBN-10" maxlength="10" placeholder="选填，10 位，末位可为 X" />
+        <van-field v-model="form.bookCategory" label="分类" maxlength="32" placeholder="选填，例如「小学数学」" />
+        <van-field
+          v-model="form.bookGist"
+          label="内容简介"
+          type="textarea"
+          rows="2"
+          autosize
+          maxlength="1000"
+          show-word-limit
+          placeholder="选填，可粘贴图书库的内容简介，再按实物删改"
+        />
         <van-field
           v-model="form.originalPrice"
           type="number"
@@ -393,6 +408,12 @@ const form = reactive({
   author: '',
   publisher: '',
   originalPrice: '',
+  bookSubtitle: '',
+  bookEdition: '',
+  bookPubDate: '',
+  bookIsbn10: '',
+  bookCategory: '',
+  bookGist: '',
   price: '',
   condition: '',
   description: '',
@@ -525,6 +546,13 @@ function applyBook(res) {
   form.title = book.value.title || ''
   form.author = book.value.author || ''
   form.publisher = book.value.publisher || ''
+  // 图书库能给的补充信息一并带出（全部选填，卖家可改）
+  form.bookSubtitle = res.subtitle ?? t.subtitle ?? ''
+  form.bookEdition = res.edition ?? t.edition ?? ''
+  form.bookPubDate = res.pubDate ?? t.pubDate ?? ''
+  form.bookIsbn10 = res.isbn10 ?? t.isbn10 ?? ''
+  form.bookCategory = res.category ?? t.category ?? ''
+  form.bookGist = res.gist ?? t.gist ?? ''
   // 定价不再自动带入：第三方库常把套装价/错价当单册定价（如小学教材全解工具版返回 327.60），
   // 由卖家按封底填写，图书库价格只在下方作为提示展示
   form.originalPrice = ''
@@ -679,6 +707,12 @@ async function loadForEdit() {
     form.title = one.title || book.value.title || ''
     form.author = d.textbook?.author || ''
     form.publisher = d.textbook?.publisher || ''
+    form.bookSubtitle = one.bookSubtitle || d.textbook?.subtitle || ''
+    form.bookEdition = one.bookEdition || d.textbook?.edition || ''
+    form.bookPubDate = one.bookPubDate || ''
+    form.bookIsbn10 = one.bookIsbn10 || d.textbook?.isbn10 || ''
+    form.bookCategory = one.bookCategory || d.textbook?.category || ''
+    form.bookGist = one.bookGist || ''
     form.originalPrice = one.originalPrice == null ? '' : String(one.originalPrice)
     course.value = d.course ? { id: d.course.id, name: d.course.name } : null
     form.price = one.price == null ? '' : String(one.price)
@@ -766,7 +800,13 @@ async function submit() {
       isSet: Boolean(form.isSet),
       volumeCount: form.isSet ? Number(form.volumeCount) : 1,
       title: form.title.trim(),
-      originalPrice: form.originalPrice === '' ? null : Number(form.originalPrice)
+      originalPrice: form.originalPrice === '' ? null : Number(form.originalPrice),
+      bookSubtitle: form.bookSubtitle.trim(),
+      bookEdition: form.bookEdition.trim(),
+      bookPubDate: form.bookPubDate.trim(),
+      bookIsbn10: form.bookIsbn10.trim(),
+      bookCategory: form.bookCategory.trim(),
+      bookGist: form.bookGist.trim()
     }
     if (editing.value) {
       await listingApi.update(editingId.value, payload)
