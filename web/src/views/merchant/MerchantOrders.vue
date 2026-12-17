@@ -7,7 +7,7 @@
 
     <van-empty v-if="!loading && !list.length" description="这个状态下没有订单" />
 
-    <div v-for="o in list" :key="o.orderNo" class="row" @click="router.push(`/order/${o.orderNo}`)">
+    <div v-for="o in list" :key="o.orderNo" class="order-card" @click="router.push(`/order/${o.orderNo}`)">
       <div class="head">
         <span class="no">{{ o.orderNo }}</span>
         <span class="st" :class="o.status?.toLowerCase()">{{ orderStatusText(o.status) }}</span>
@@ -105,7 +105,7 @@ onMounted(loadMore)
 
 <style scoped>
 .mch-orders { min-height: 100vh; background: var(--bg); padding-bottom: 92px; }
-.row { margin: 10px 12px; padding: 12px; background: #fff; border-radius: 16px; }
+.order-card { display: block; margin: 10px 12px; padding: 12px; background: #fff; border-radius: 16px; }
 .head { display: flex; align-items: center; justify-content: space-between; margin-bottom: 8px; }
 .no { font-size: 12px; color: var(--muted); }
 .st { font-size: 12px; color: var(--brand); }
@@ -113,12 +113,12 @@ onMounted(loadMore)
 .st.refunded, .st.closed { color: var(--muted); }
 .st.refunding, .st.refund_agreed, .st.arbitrating { color: var(--accent); }
 .title { margin: 0 0 6px; font-size: 14px; color: var(--ink); }
-.meta { margin: 0 0 4px; font-size: 12px; color: var(--muted); display: flex; gap: 12px; }
+.meta { margin: 0 0 4px; font-size: 12px; color: var(--muted); display: flex; flex-wrap: wrap; gap: 4px 12px; }
 .amount { color: var(--accent); font-weight: 600; }
 .foot { display: flex; justify-content: flex-end; align-items: center; gap: 10px; margin-top: 6px; }
 .time { font-size: 12px; color: var(--muted); }
 .more { padding: 12px; text-align: center; }
-.row { box-shadow: var(--shadow); }
+.order-card { box-shadow: var(--shadow); }
 .title { font-weight: 600; }
 .no { font-family: ui-monospace, SFMono-Regular, Menlo, monospace; }
 </style>

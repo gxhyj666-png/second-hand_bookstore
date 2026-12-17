@@ -10,7 +10,7 @@
 
     <van-empty v-if="!loading && !list.length" description="还没有结算记录，完成一笔交易后自动生成" />
 
-    <div v-for="s in list" :key="s.id" class="row">
+    <div v-for="s in list" :key="s.id" class="settle-card">
       <div class="line">
         <span class="no">{{ s.orderNo }}</span>
         <span class="st" :class="s.status?.toLowerCase()">{{ s.status === 'DONE' ? '已结算' : s.status }}</span>
@@ -76,7 +76,7 @@ onMounted(loadMore)
 .sum p { margin: 0; font-size: 12px; opacity: 0.85; }
 .sum strong { display: block; margin: 6px 0; font-size: 26px; }
 .sum .sub { opacity: 0.9; }
-.row { margin: 10px 12px; padding: 12px; background: #fff; border-radius: 16px; }
+.settle-card { display: block; margin: 10px 12px; padding: 12px; background: #fff; border-radius: 16px; }
 .line { display: flex; align-items: center; justify-content: space-between; font-size: 13px; color: var(--ink-2); }
 .no { font-size: 12px; color: var(--muted); }
 .st { font-size: 12px; color: var(--brand); }
@@ -90,5 +90,5 @@ onMounted(loadMore)
   box-shadow: 0 14px 28px -20px rgba(16, 32, 24, 0.9);
 }
 .sum strong { font-weight: 800; letter-spacing: -0.5px; }
-.row { box-shadow: var(--shadow); }
+.settle-card { box-shadow: var(--shadow); }
 </style>
