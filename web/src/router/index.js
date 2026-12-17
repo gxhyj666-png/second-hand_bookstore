@@ -35,6 +35,7 @@ const routes = [
   { path: '/wallet', name: 'wallet', component: () => import('@/views/WalletView.vue'), meta: { title: '我的钱包', auth: true } },
   { path: '/pay-accounts', name: 'payAccounts', component: () => import('@/views/PayAccountsView.vue'), meta: { title: '绑定交易账户', auth: true } },
   { path: '/distribution', name: 'distribution', component: () => import('@/views/DistributionView.vue'), meta: { title: '分销中心', auth: true } },
+  { path: '/promo-bind', name: 'promoBind', component: () => import('@/views/PromoBindView.vue'), meta: { title: '绑定运营推广码', auth: true } },
   { path: '/recycle', name: 'recycle', component: () => import('@/views/RecycleView.vue'), meta: { title: '校园收书', auth: true } },
   { path: '/notes', name: 'notes', component: () => import('@/views/PromoNotesView.vue'), meta: { title: '推广手记' } },
   { path: '/wants', name: 'wants', component: () => import('@/views/WantsView.vue'), meta: { title: '求购广场', auth: true } },
