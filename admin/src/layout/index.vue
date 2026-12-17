@@ -1,6 +1,7 @@
 <template>
   <el-container class="layout">
-    <el-aside :width="collapsed ? '64px' : '220px'" class="layout-aside">
+    <!-- 桌面端侧边栏 -->
+    <el-aside v-if="!isMobile" :width="collapsed ? '64px' : '220px'" class="layout-aside">
       <div class="logo">
         <div class="logo-mark">书</div>
         <div v-show="!collapsed" class="logo-text">
@@ -38,13 +39,66 @@
       <div v-show="!collapsed" class="aside-footer">v1.0 · 毕业设计演示</div>
     </el-aside>
 
+    <!-- 移动端抽屉导航 -->
+    <el-drawer
+      v-model="drawerOpen"
+      direction="ltr"
+      size="240px"
+      :with-header="false"
+      class="mobile-nav-drawer"
+    >
+      <div class="logo">
+        <div class="logo-mark">书</div>
+        <div class="logo-text">
+          <strong>同窗书</strong>
+          <span>校园教材循环平台</span>
+        </div>
+      </div>
+      <el-menu
+        :default-active="activeMenu"
+        :collapse="false"
+        :collapse-transition="false"
+        router
+        class="layout-menu"
+        background-color="#10231b"
+        text-color="#b9c3d6"
+        active-text-color="#ffffff"
+      >
+        <template v-for="item in menus" :key="`m-${item.path}`">
+          <el-sub-menu v-if="item.children && item.children.length" :index="item.path">
+            <template #title>
+              <el-icon><component :is="item.icon" /></el-icon>
+              <span>{{ item.title }}</span>
+            </template>
+            <el-menu-item v-for="child in item.children" :key="child.path" :index="child.path">
+              <el-icon><component :is="child.icon" /></el-icon>
+              <template #title>{{ child.title }}</template>
+            </el-menu-item>
+          </el-sub-menu>
+          <el-menu-item v-else :index="item.path">
+            <el-icon><component :is="item.icon" /></el-icon>
+            <template #title>{{ item.title }}</template>
+          </el-menu-item>
+        </template>
+      </el-menu>
+    </el-drawer>
+
     <el-container>
       <el-header class="layout-header">
         <div class="header-left">
-          <el-button text class="collapse-btn" @click="collapsed = !collapsed">
+          <el-button
+            v-if="isMobile"
+            text
+            class="collapse-btn"
+            aria-label="打开导航菜单"
+            @click="drawerOpen = true"
+          >
+            <el-icon :size="20"><component :is="'Expand'" /></el-icon>
+          </el-button>
+          <el-button v-else text class="collapse-btn" @click="collapsed = !collapsed">
             <el-icon :size="18"><component :is="collapsed ? 'Expand' : 'Fold'" /></el-icon>
           </el-button>
-          <el-breadcrumb separator="/">
+          <el-breadcrumb separator="/" class="layout-breadcrumb">
             <el-breadcrumb-item :to="{ path: userStore.isAcademic && !userStore.isAdmin ? '/academic/overview' : '/dashboard' }">
             首页
           </el-breadcrumb-item>
@@ -52,7 +106,7 @@
           </el-breadcrumb>
         </div>
         <div class="header-right">
-          <el-tag type="info" effect="plain" round>{{ userStore.roleLabel }}</el-tag>
+          <el-tag type="info" effect="plain" round class="role-tag">{{ userStore.roleLabel }}</el-tag>
           <el-dropdown trigger="click" @command="handleCommand">
             <span class="user-trigger">
               <el-avatar :size="30" class="user-avatar">{{ avatarText }}</el-avatar>
@@ -79,7 +133,7 @@
 </template>
 
 <script setup>
-import { computed, ref } from 'vue'
+import { computed, onBeforeUnmount, onMounted, ref, watch } from 'vue'
 import { useRoute, useRouter } from 'vue-router'
 import { ElMessageBox } from 'element-plus'
 import { useUserStore } from '@/store/user'
@@ -89,6 +143,35 @@ const router = useRouter()
 const userStore = useUserStore()
 
 const collapsed = ref(false)
+const isMobile = ref(false)
+const drawerOpen = ref(false)
+let mediaQuery = null
+
+function syncMobile() {
+  const matched = mediaQuery ? mediaQuery.matches : window.innerWidth <= 768
+  isMobile.value = matched
+  if (!matched) drawerOpen.value = false
+}
+
+onMounted(() => {
+  if (typeof window !== 'undefined' && window.matchMedia) {
+    mediaQuery = window.matchMedia('(max-width: 768px)')
+    syncMobile()
+    mediaQuery.addEventListener?.('change', syncMobile)
+  }
+})
+
+onBeforeUnmount(() => {
+  mediaQuery?.removeEventListener?.('change', syncMobile)
+})
+
+watch(
+  () => route.path,
+  () => {
+    drawerOpen.value = false
+  }
+)
+
 const PLATFORM_MENUS = [
   { path: '/dashboard', title: '数据看板', icon: 'DataLine' },
   { path: '/textbook', title: '教材库', icon: 'Reading' },

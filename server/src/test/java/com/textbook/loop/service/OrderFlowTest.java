@@ -7,9 +7,12 @@ import com.textbook.loop.domain.BizListing;
 import com.textbook.loop.domain.BizOrders;
 import com.textbook.loop.domain.BizRefund;
 import com.textbook.loop.domain.BizSettlement;
+import com.textbook.loop.domain.BizMerchantMembership;
 import com.textbook.loop.mapper.BizListingMapper;
+import com.textbook.loop.mapper.BizMerchantMembershipMapper;
 import com.textbook.loop.mapper.BizOrdersMapper;
 import com.textbook.loop.mapper.BizSettlementMapper;
+import org.junit.jupiter.api.BeforeEach;
 import org.junit.jupiter.api.DisplayName;
 import org.junit.jupiter.api.Test;
 import org.springframework.beans.factory.annotation.Autowired;
@@ -63,6 +66,23 @@ class OrderFlowTest {
 
     @Autowired
     private BizSettlementMapper settlementMapper;
+
+    @Autowired
+    private BizMerchantMembershipMapper membershipMapper;
+
+    /**
+     * 种子卖家 id=3 同时是已审核商户，演示数据里商户 1 带一个有效会员（免服务费额度）。
+     * 修复商品/订单回填 merchant_id 后，会员免服务费会真实生效，导致「阶梯服务费」用例
+     * 期望的 PAID 变成 FREE。服务费用例专门验证阶梯计费与退款，先把该会员置为过期；
+     * 会员自身的口径由商户模块用例覆盖。
+     */
+    @BeforeEach
+    void expireSeedMembershipForFeeTests() {
+        membershipMapper.update(null, new LambdaUpdateWrapper<BizMerchantMembership>()
+                .eq(BizMerchantMembership::getMerchantId, 1L)
+                .eq(BizMerchantMembership::getStatus, "ACTIVE")
+                .set(BizMerchantMembership::getStatus, "EXPIRED"));
+    }
 
     /** 发布强制 7 张照片（封面/封底/版权页/内页 1-4）。 */
     private static final List<String> SEVEN_PHOTOS = List.of(
@@ -232,10 +252,11 @@ class OrderFlowTest {
         done = completeBoth(created.getOrderNo());
         assertEquals("COMPLETED", done.getStatus());
 
-        orderService.applyRefund(BUYER, created.getOrderNo(), "书里有 12 页缺页", "ut-evidence.jpg", "RETURN");
+        orderService.applyRefund(BUYER, created.getOrderNo(), "书里有 12 页缺页", "ut-evidence.jpg",
+                "REFUND_ONLY", new BigDecimal("10.00"));
 
         int second = bizCode(() -> orderService.applyRefund(BUYER, created.getOrderNo(),
-                "再申请一次", "ut-evidence.jpg", "RETURN"));
+                "再申请一次", "ut-evidence.jpg", "REFUND_ONLY", new BigDecimal("10.00")));
         assertEquals(40900, second);
     }
 
@@ -278,7 +299,7 @@ class OrderFlowTest {
         assertEquals("COMPLETED", done.getStatus());
 
         BizRefund refund = orderService.applyRefund(BUYER, created.getOrderNo(), "书页缺失", "ut-evidence.jpg",
-                "REFUND_ONLY");
+                "REFUND_ONLY", new BigDecimal("18.00"));
         orderService.agreeRefund(SELLER, refund.getId());
         assertEquals("REFUNDED", ordersMapper.selectById(done.getId()).getStatus());
 
@@ -402,5 +423,49 @@ class OrderFlowTest {
         BizOrders canceled = orderService.cancel(BUYER, order.getOrderNo());
         assertEquals("CLOSED", canceled.getStatus());
         assertEquals("REFUNDED", canceled.getFeeStatus());
+    }
+
+    @Test
+    @DisplayName("仅退款：退款金额不能超过商品价格、拒绝退款必须填写原因并返回给买家")
+    void refundAmountCapAndRejectReason() {
+        BizListing listing = freshListing();
+        BizOrders created = orderService.create(BUYER, listing.getId(), null, "ut-refund-cap");
+        confirmAndAccept(created.getOrderNo());
+        collectPaid(created.getOrderNo());
+        String code = String.valueOf(orderService.verifyCode(created.getOrderNo(), BUYER).get("code"));
+        orderService.verify(SELLER, created.getOrderNo(), code, "ut-sign.jpg");
+        completeBoth(created.getOrderNo());
+
+        // 金额超过商品价格（18.00）：40000
+        BizException over = assertThrows(BizException.class, () -> orderService.applyRefund(BUYER,
+                created.getOrderNo(), "书页缺失", "ut-evidence.jpg", "REFUND_ONLY", new BigDecimal("40.00")));
+        assertEquals(40000, over.getCode());
+        assertTrue(over.getMessage().contains("超过订单金额"), over.getMessage());
+
+        // 金额与理由为空：40000
+        assertEquals(40000, bizCode(() -> orderService.applyRefund(BUYER, created.getOrderNo(),
+                "书页缺失", "ut-evidence.jpg", "REFUND_ONLY", null)));
+        assertEquals(40000, bizCode(() -> orderService.applyRefund(BUYER, created.getOrderNo(),
+                "  ", "ut-evidence.jpg", "REFUND_ONLY", new BigDecimal("10.00"))));
+
+        // 合法申请：只退款金额 10.00 落库，类型归一为 REFUND_ONLY
+        BizRefund refund = orderService.applyRefund(BUYER, created.getOrderNo(),
+                "书页缺失", "ut-evidence.jpg", "REFUND_ONLY", new BigDecimal("10.00"));
+        assertEquals(new BigDecimal("10.00"), refund.getAmount());
+        assertEquals("REFUND_ONLY", refund.getRefundType());
+        assertEquals("书页缺失", refund.getReason());
+        assertEquals("REFUNDING", ordersMapper.selectById(created.getId()).getStatus());
+
+        // 拒绝不填原因：40000
+        assertEquals(40000, bizCode(() -> orderService.rejectRefund(SELLER, refund.getId(), " ")));
+
+        // 填写原因拒绝：状态 REJECTED，原因通过 refunds() 返回给买家/卖家
+        BizRefund rejected = orderService.rejectRefund(SELLER, refund.getId(), "书页完好，不符合退款条件");
+        assertEquals("REJECTED", rejected.getStatus());
+        assertEquals("书页完好，不符合退款条件", rejected.getRejectReason());
+        assertEquals("COMPLETED", ordersMapper.selectById(created.getId()).getStatus());
+        List<BizRefund> list = orderService.refunds(created.getOrderNo(), BUYER);
+        assertEquals(1, list.size());
+        assertEquals("书页完好，不符合退款条件", list.get(0).getRejectReason());
     }
 }

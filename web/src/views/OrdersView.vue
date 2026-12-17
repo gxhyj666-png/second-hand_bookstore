@@ -161,7 +161,7 @@ function hintOf(o) {
     return role.value === 'buyer' ? '等待卖家确认交易地点和时间' : '服务费已支付，请与买家约定地点时间'
   }
   if (s === 'REFUNDING') return role.value === 'buyer' ? '退款申请等待卖家处理' : '买家申请退款，请尽快处理'
-  if (s === 'REFUND_AGREED') return '已同意退货，等待买家确认退货完成'
+  if (s === 'REFUND_AGREED') return '卖家已同意退款，退款处理中'
   if (s === 'ARBITRATING') return '平台正在介入处理退款纠纷'
   return orderStatusText(s, o.closeType)
 }

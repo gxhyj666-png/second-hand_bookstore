@@ -656,6 +656,7 @@ CREATE TABLE IF NOT EXISTS biz_refund (
     status           VARCHAR(16)   NOT NULL DEFAULT 'PENDING',
     platform_verdict VARCHAR(16)   NOT NULL DEFAULT '',
     platform_remark  VARCHAR(255)  NOT NULL DEFAULT '',
+    reject_reason    VARCHAR(255)  NOT NULL DEFAULT '',
     decided_by       BIGINT        NOT NULL DEFAULT 0,
     decided_at       DATETIME      NULL,
     refunded_at      DATETIME      NULL,

@@ -526,7 +526,7 @@ const services = ['担保交易', '当面验书', '7 天售后']
 const promises = [
   { title: '担保交易', desc: '下单即锁定这本教材，确认收货（核销）后平台才把钱结算给卖家。' },
   { title: '当面验书', desc: '在校内自提点见面，核对 ISBN、品相与照片是否一致，再决定是否核销。' },
-  { title: '7 天售后', desc: '核销后如发现与描述严重不符，可在订单里申请退货退款，平台介入判责。' }
+  { title: '7 天售后', desc: '核销后如发现与描述严重不符，可在订单里申请退款并填写退款金额，平台介入判责。' }
 ]
 
 const firstChar = computed(() => (listing.value?.title || textbook.value?.title || '书')[0])

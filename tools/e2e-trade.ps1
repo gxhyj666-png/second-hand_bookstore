@@ -122,17 +122,15 @@ if (-not $pick) {
 
 # ---- 场景一：退款协商同意 ----
 $order1 = Step '场景一：下单并完成交易' { CompleteOrder $buyerToken $sellerToken $pick.id }
-$refund1 = Step '场景一：买家申请退款' {
-    $r = Api 'POST' "/v1/orders/$($order1.orderNo)/refund" $buyerToken @{ reason = '书内有大量笔记'; photoUrl = 'demo/evidence1.jpg' }
+$refund1 = Step '场景一：买家申请退款（部分金额）' {
+    $r = Api 'POST' "/v1/orders/$($order1.orderNo)/refund" $buyerToken @{ reason = '书内有大量笔记，部分退款'; photoUrl = 'demo/evidence1.jpg'; refundType = 'REFUND_ONLY'; amount = 10.0 }
     if ($r.status -ne 'PENDING') { throw "退款单状态异常：$($r.status)" }
+    if ([decimal]$r.amount -ne 10.0) { throw "退款金额异常：$($r.amount)" }
     $r
 }
-Step '场景一：卖家同意退款' {
+Step '场景一：卖家同意退款 → 订单直接退款' {
     $r = Api 'POST' "/v1/orders/refunds/$($refund1.id)/agree" $sellerToken $null
-    if ($r.status -ne 'AGREED') { throw "状态异常：$($r.status)" }
-} | Out-Null
-Step '场景一：买家确认退货完成 → 订单退款' {
-    Api 'POST' "/v1/orders/refunds/$($refund1.id)/finish" $buyerToken $null | Out-Null
+    if ($r.status -ne 'REFUNDED') { throw "状态异常：$($r.status)" }
     $o = Api 'GET' "/v1/orders/$($order1.orderNo)" $buyerToken $null
     if ($o.status -ne 'REFUNDED') { throw "订单状态异常：$($o.status)" }
 } | Out-Null
@@ -143,8 +141,8 @@ $order2 = Step '场景二：下单并完成交易' {
     if (-not $fresh) { throw '没有可售商品' }
     CompleteOrder $buyerToken $sellerToken $fresh.id
 }
-$refund2 = Step '场景二：买家申请退款' {
-    Api 'POST' "/v1/orders/$($order2.orderNo)/refund" $buyerToken @{ reason = '与描述不符'; photoUrl = 'demo/evidence2.jpg' }
+$refund2 = Step '场景二：买家申请退款（全额）' {
+    Api 'POST' "/v1/orders/$($order2.orderNo)/refund" $buyerToken @{ reason = '与描述不符'; photoUrl = 'demo/evidence2.jpg'; refundType = 'REFUND_ONLY'; amount = $order2.amount }
 }
 Step '场景二：卖家拒绝退款' {
     $r = Api 'POST' "/v1/orders/refunds/$($refund2.id)/reject" $sellerToken @{ reason = '书况一致，拒绝' }

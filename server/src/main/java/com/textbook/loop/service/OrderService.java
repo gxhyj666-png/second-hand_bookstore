@@ -143,7 +143,15 @@ public class OrderService {
         order.setSellerId(listing.getSellerId());
         order.setListingId(listing.getId());
         order.setTextbookId(listing.getTextbookId());
-        order.setMerchantId(listing.getMerchantId() == null ? 0L : listing.getMerchantId());
+        Long merchantId = listing.getMerchantId() == null ? 0L : listing.getMerchantId();
+        if (merchantId <= 0) {
+            // 历史/个体端发布的商品可能没带商户 ID：按下单卖家的商户归属兜底，保证商户订单列表能查到
+            SysUser seller = userMapper.selectById(listing.getSellerId());
+            if (seller != null && seller.getMerchantId() != null && seller.getMerchantId() > 0) {
+                merchantId = seller.getMerchantId();
+            }
+        }
+        order.setMerchantId(merchantId);
         if (pointId != null && pointId > 0) {
             BizPickupPoint point = pointMapper.selectById(pointId);
             if (point == null) {
@@ -824,13 +832,14 @@ public class OrderService {
     // ------------------------------------------------------------------ 退货/介入
 
     @Transactional
-    public BizRefund applyRefund(Long buyerId, String orderNo, String reason, String photoUrl, String refundType) {
+    public BizRefund applyRefund(Long buyerId, String orderNo, String reason, String photoUrl, String refundType,
+                                 BigDecimal amount) {
         BizOrders order = byNo(orderNo);
         if (!order.getBuyerId().equals(buyerId)) {
-            throw BizException.forbidden("只有买家可以申请退货");
+            throw BizException.forbidden("只有买家可以申请退款");
         }
         if (!"COMPLETED".equals(order.getStatus())) {
-            throw BizException.conflict("只有已完成的订单可以申请退货，当前：" + order.getStatus());
+            throw BizException.conflict("只有已完成的订单可以申请退款，当前：" + order.getStatus());
         }
         if (order.getCompletedAt() != null && order.getCompletedAt().plusDays(7).isBefore(LocalDateTime.now())) {
             throw BizException.conflict("已超过 7 天售后期限");
@@ -838,7 +847,22 @@ public class OrderService {
         if (reason == null || reason.isBlank()) {
             throw BizException.badRequest("请填写退款原因");
         }
-        String type = "REFUND_ONLY".equalsIgnoreCase(refundType) ? "REFUND_ONLY" : "RETURN";
+        if (reason.trim().length() > 200) {
+            throw BizException.badRequest("退款原因最多 200 个字");
+        }
+        if (amount == null) {
+            throw BizException.badRequest("请填写退款金额");
+        }
+        BigDecimal refundAmount = amount.setScale(2, java.math.RoundingMode.HALF_UP);
+        if (refundAmount.compareTo(BigDecimal.ZERO) <= 0) {
+            throw BizException.badRequest("退款金额必须大于 0");
+        }
+        BigDecimal orderAmount = order.getAmount() == null ? BigDecimal.ZERO : order.getAmount();
+        if (refundAmount.compareTo(orderAmount) > 0) {
+            throw BizException.badRequest("退款金额不能超过订单金额 ¥" + orderAmount.toPlainString());
+        }
+        // 售后只保留「仅退款」：不再提供退货/退货退款流程
+        String type = "REFUND_ONLY";
         // 幂等/并发守卫：用条件更新把 COMPLETED 抢成 REFUNDING，影响行数为 0 说明已经被别的请求改过。
         // 否则两个并发请求都会通过上面的状态检查，各插一条退款单（审计发现的重复退款风险）。
         int claimed = ordersMapper.update(null, new LambdaUpdateWrapper<BizOrders>()
@@ -855,17 +879,18 @@ public class OrderService {
         refund.setRefundType(type);
         refund.setReason(reason.trim());
         refund.setEvidenceUrl(photoUrl == null ? "" : photoUrl);
-        refund.setAmount(order.getAmount());
+        refund.setAmount(refundAmount);
         refund.setStatus("PENDING");
         refund.setPlatformVerdict("");
         refund.setPlatformRemark("");
+        refund.setRejectReason("");
         refundMapper.insert(refund);
 
         order.setStatus("REFUNDING");
         order.setRefundReason(reason.trim());
-        noticeService.push(order.getSellerId(), "REFUND", "REFUND_ONLY".equals(type) ? "买家申请仅退款" : "买家申请退货退款",
-                "订单 " + orderNo + " 买家申请" + ("REFUND_ONLY".equals(type) ? "仅退款" : "退货退款")
-                        + "：" + reason, "ORDER", order.getId());
+        noticeService.push(order.getSellerId(), "REFUND", "买家申请退款",
+                "订单 " + orderNo + " 买家申请退款 ¥" + refundAmount.toPlainString() + "，原因：" + reason.trim()
+                        + "。请及时处理。", "ORDER", order.getId());
         return refund;
     }
 
@@ -877,26 +902,22 @@ public class OrderService {
             throw BizException.notFound("订单不存在");
         }
         if (!order.getSellerId().equals(sellerId)) {
-            throw BizException.forbidden("只有卖家可以同意退货");
+            throw BizException.forbidden("只有卖家可以同意退款");
         }
         if (!"PENDING".equals(refund.getStatus())) {
-            throw BizException.conflict("该退货申请已处理：" + refund.getStatus());
+            throw BizException.conflict("该退款申请已处理：" + refund.getStatus());
         }
         refund.setStatus("AGREED");
         refund.setDecidedBy(sellerId);
         refund.setDecidedAt(LocalDateTime.now());
         refundMapper.updateById(refund);
-        if ("REFUND_ONLY".equalsIgnoreCase(refund.getRefundType())) {
-            refund.setStatus("REFUNDED");
-            refund.setRefundedAt(LocalDateTime.now());
-            refundMapper.updateById(refund);
-            markRefunded(order, "卖家已同意仅退款，款项原路退回");
-            return refund;
-        }
-        order.setStatus("REFUND_AGREED");
-        ordersMapper.updateById(order);
-        noticeService.push(order.getBuyerId(), "REFUND", "卖家已同意退货",
-                "请与卖家确认退货时间地点，退回商品后点击完成退货。", "ORDER", order.getId());
+        // 售后只有「仅退款」：卖家同意即退款完成，不存在退货环节
+        refund.setStatus("REFUNDED");
+        refund.setRefundedAt(LocalDateTime.now());
+        refundMapper.updateById(refund);
+        BigDecimal refundAmount = refund.getAmount() == null ? order.getAmount() : refund.getAmount();
+        markRefunded(order, "卖家已同意退款 ¥" + refundAmount.toPlainString()
+                + "，请按约定线下返还给买家；平台不代收货款");
         return refund;
     }
 
@@ -908,20 +929,26 @@ public class OrderService {
             throw BizException.notFound("订单不存在");
         }
         if (!order.getSellerId().equals(sellerId)) {
-            throw BizException.forbidden("只有卖家可以拒绝退货");
+            throw BizException.forbidden("只有卖家可以拒绝退款");
         }
         if (!"PENDING".equals(refund.getStatus())) {
-            throw BizException.conflict("该退货申请已处理：" + refund.getStatus());
+            throw BizException.conflict("该退款申请已处理：" + refund.getStatus());
+        }
+        if (reason == null || reason.isBlank()) {
+            throw BizException.badRequest("请填写拒绝退款的原因");
+        }
+        if (reason.trim().length() > 200) {
+            throw BizException.badRequest("拒绝原因最多 200 个字");
         }
         refund.setStatus("REJECTED");
         refund.setDecidedBy(sellerId);
         refund.setDecidedAt(LocalDateTime.now());
-        refund.setPlatformRemark(reason == null ? "" : reason);
+        refund.setRejectReason(reason.trim());
         refundMapper.updateById(refund);
         order.setStatus("COMPLETED");
         ordersMapper.updateById(order);
-        noticeService.push(order.getBuyerId(), "REFUND", "卖家拒绝了退货",
-                "理由：" + (reason == null ? "无" : reason) + "。如不认可，可申请平台介入。", "ORDER", order.getId());
+        noticeService.push(order.getBuyerId(), "REFUND", "卖家拒绝了退款",
+                "拒绝原因：" + reason.trim() + "。如不认可，可申请平台介入。", "ORDER", order.getId());
         return refund;
     }
 

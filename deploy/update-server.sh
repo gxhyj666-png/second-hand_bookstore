@@ -646,6 +646,25 @@ if [ "$WANT_EXPIRE_IDX" = "0" ]; then
     || fail E_SCHEMA "biz_want_demand 增加 idx_expire 失败"
 fi
 
+# 售后仅退款：biz_refund 补卖家拒绝原因列（幂等）
+REFUND_REJECT_COL=$(docker exec tl-mysql mysql -uroot -proot textbook_loop -N -e "select count(*) from information_schema.COLUMNS where TABLE_SCHEMA='textbook_loop' and TABLE_NAME='biz_refund' and COLUMN_NAME='reject_reason'" 2>/dev/null)
+if [ "$REFUND_REJECT_COL" = "0" ]; then
+  docker exec tl-mysql mysql --default-character-set=utf8mb4 -uroot -proot textbook_loop -e "
+    ALTER TABLE biz_refund
+      ADD COLUMN reject_reason VARCHAR(255) NOT NULL DEFAULT '' COMMENT '卖家拒绝退款时填写的原因（买家可见）' AFTER platform_remark" 2>/dev/null \
+    || fail E_SCHEMA "biz_refund 增加 reject_reason 失败"
+fi
+
+# 回填商户归属：商户账号在个体端发布的商品/订单历史上 merchant_id 为 0（幂等）
+docker exec tl-mysql mysql --default-character-set=utf8mb4 -uroot -proot textbook_loop -e "
+  UPDATE biz_listing l JOIN sys_user u ON u.id = l.seller_id
+    SET l.merchant_id = u.merchant_id
+    WHERE (l.merchant_id IS NULL OR l.merchant_id = 0) AND u.merchant_id > 0;
+  UPDATE biz_orders o JOIN sys_user u ON u.id = o.seller_id
+    SET o.merchant_id = u.merchant_id
+    WHERE (o.merchant_id IS NULL OR o.merchant_id = 0) AND u.merchant_id > 0;" 2>/dev/null \
+  || fail E_DB_MIGRATE "回填商户归属失败"
+
 # v1.8 交易闭环：商品补取书地点时间，订单补买家签到与双方确认（幂等，MySQL 8 无 ADD COLUMN IF NOT EXISTS）
 PICKUP_COL=$(docker exec tl-mysql mysql -uroot -proot textbook_loop -N -e "select count(*) from information_schema.COLUMNS where TABLE_SCHEMA='textbook_loop' and TABLE_NAME='biz_listing' and COLUMN_NAME='pickup_place'" 2>/dev/null)
 if [ "$PICKUP_COL" = "0" ]; then

@@ -106,6 +106,46 @@ public class MerchantService {
                 .eq(SysMerchant::getUserId, userId).last("limit 1"));
     }
 
+    /**
+     * 商铺名下的商品：兼容两种来源——商户批量上架（merchant_id 有值）与商户账号在个体端发布
+     * （早期 merchant_id 为 0，只有 seller_id 指向商户本人）。两者都算同一家店。
+     */
+    private LambdaQueryWrapper<BizListing> listingScope(Long merchantId) {
+        LambdaQueryWrapper<BizListing> q = new LambdaQueryWrapper<>();
+        SysMerchant m = merchantId == null ? null : merchantMapper.selectById(merchantId);
+        if (m != null && m.getUserId() != null) {
+            q.and(w -> w.eq(BizListing::getMerchantId, merchantId)
+                    .or().eq(BizListing::getSellerId, m.getUserId()));
+        } else {
+            q.eq(BizListing::getMerchantId, merchantId);
+        }
+        return q;
+    }
+
+    /** 商铺名下的订单：同上，merchant_id 或卖家本人（seller_id）任一命中。 */
+    private LambdaQueryWrapper<BizOrders> orderScope(Long merchantId) {
+        LambdaQueryWrapper<BizOrders> q = new LambdaQueryWrapper<>();
+        SysMerchant m = merchantId == null ? null : merchantMapper.selectById(merchantId);
+        if (m != null && m.getUserId() != null) {
+            q.and(w -> w.eq(BizOrders::getMerchantId, merchantId)
+                    .or().eq(BizOrders::getSellerId, m.getUserId()));
+        } else {
+            q.eq(BizOrders::getMerchantId, merchantId);
+        }
+        return q;
+    }
+
+    /** 商品是否属于当前商户（本人发布 或 merchant_id 指向本店铺）。 */
+    private boolean ownsListing(SysMerchant m, BizListing l) {
+        if (l == null) {
+            return false;
+        }
+        if (m.getId().equals(l.getMerchantId())) {
+            return true;
+        }
+        return m.getUserId() != null && m.getUserId().equals(l.getSellerId());
+    }
+
     public List<SysMerchant> adminList(String status) {
         LambdaQueryWrapper<SysMerchant> q = new LambdaQueryWrapper<>();
         if (status != null && !status.isBlank()) {
@@ -337,8 +377,7 @@ public class MerchantService {
         map.put("merchantId", m.getId());
         map.put("shopName", m.getShopName());
         map.put("onSale", countOnSale(m.getId()));
-        map.put("total", listingMapper.selectCount(new LambdaQueryWrapper<BizListing>()
-                .eq(BizListing::getMerchantId, m.getId())));
+        map.put("total", listingMapper.selectCount(listingScope(m.getId())));
         return map;
     }
 
@@ -346,8 +385,7 @@ public class MerchantService {
     public PageResult<Map<String, Object>> listings(Long userId, String status, String keyword,
                                                     long page, long size) {
         SysMerchant m = requireApproved(userId);
-        LambdaQueryWrapper<BizListing> q = new LambdaQueryWrapper<BizListing>()
-                .eq(BizListing::getMerchantId, m.getId());
+        LambdaQueryWrapper<BizListing> q = listingScope(m.getId());
         if (status != null && !status.isBlank() && !"ALL".equalsIgnoreCase(status)) {
             q.eq(BizListing::getStatus, status.toUpperCase());
         }
@@ -364,7 +402,7 @@ public class MerchantService {
     public Map<String, Object> toggleListing(Long userId, Long listingId, boolean online) {
         SysMerchant m = requireApproved(userId);
         BizListing l = listingMapper.selectById(listingId);
-        if (l == null || !m.getId().equals(l.getMerchantId())) {
+        if (!ownsListing(m, l)) {
             throw BizException.notFound("商品不存在或不属于你的店铺");
         }
         String from = online ? "OFFLINE" : "ON_SALE";
@@ -395,7 +433,7 @@ public class MerchantService {
         int changed = 0;
         Map<Long, BizListing> owned = new HashMap<>();
         for (BizListing l : listingMapper.selectBatchIds(listingIds)) {
-            if (m.getId().equals(l.getMerchantId())) {
+            if (ownsListing(m, l)) {
                 owned.put(l.getId(), l);
             }
         }
@@ -425,8 +463,7 @@ public class MerchantService {
     /** 底部「订单」角标（商户端）：本店铺未完结的订单数。 */
     public Map<String, Object> actionCount(Long userId) {
         SysMerchant m = requireApproved(userId);
-        Long n = ordersMapper.selectCount(new LambdaQueryWrapper<BizOrders>()
-                .eq(BizOrders::getMerchantId, m.getId())
+        Long n = ordersMapper.selectCount(orderScope(m.getId())
                 .in(BizOrders::getStatus, OrderService.ACTIVE_STATUS));
         Map<String, Object> map = new HashMap<>();
         map.put("total", n == null ? 0L : n);
@@ -434,9 +471,9 @@ public class MerchantService {
     }
 
     /** 商户订单分页：只统计本店铺商品产生的订单。 */
-    public PageResult<Map<String, Object>> orders(Long userId, String status, long page, long size) {        SysMerchant m = requireApproved(userId);
-        LambdaQueryWrapper<BizOrders> q = new LambdaQueryWrapper<BizOrders>()
-                .eq(BizOrders::getMerchantId, m.getId());
+    public PageResult<Map<String, Object>> orders(Long userId, String status, long page, long size) {
+        SysMerchant m = requireApproved(userId);
+        LambdaQueryWrapper<BizOrders> q = orderScope(m.getId());
         if (status != null && !status.isBlank() && !"ALL".equalsIgnoreCase(status)) {
             q.eq(BizOrders::getStatus, status.toUpperCase());
         }
@@ -456,8 +493,7 @@ public class MerchantService {
         LocalDate today = LocalDate.now();
         LocalDateTime todayStart = today.atStartOfDay();
         LocalDateTime weekStart = today.minusDays(6).atStartOfDay();
-        List<BizOrders> recent = ordersMapper.selectList(new LambdaQueryWrapper<BizOrders>()
-                .eq(BizOrders::getMerchantId, m.getId())
+        List<BizOrders> recent = ordersMapper.selectList(orderScope(m.getId())
                 .ge(BizOrders::getCreatedAt, weekStart));
         List<Map<String, Object>> series = new ArrayList<>();
         BigDecimal weekGmv = BigDecimal.ZERO;
@@ -493,14 +529,12 @@ public class MerchantService {
         map.put("shopName", m.getShopName());
         map.put("onSale", countOnSale(m.getId()));
         map.put("offline", countByStatus(m.getId(), "OFFLINE"));
-        map.put("total", listingMapper.selectCount(new LambdaQueryWrapper<BizListing>()
-                .eq(BizListing::getMerchantId, m.getId())));
+        map.put("total", listingMapper.selectCount(listingScope(m.getId())));
         map.put("todayOrders", todayOrders);
         map.put("weekOrders", weekOrders);
         map.put("weekGmv", weekGmv);
         map.put("waitVerify", orderCount(m.getId(), "WAIT_VERIFY"));
-        map.put("refunding", ordersMapper.selectCount(new LambdaQueryWrapper<BizOrders>()
-                .eq(BizOrders::getMerchantId, m.getId())
+        map.put("refunding", ordersMapper.selectCount(orderScope(m.getId())
                 .in(BizOrders::getStatus, "REFUNDING", "REFUND_AGREED", "ARBITRATING")));
         map.put("pendingPay", orderCount(m.getId(), "PENDING_PAY"));
         map.put("views", sumMetric(m.getId(), true));
@@ -522,14 +556,12 @@ public class MerchantService {
         long s = size <= 0 ? 12 : Math.min(size, 50);
 
         Page<BizListing> lp = listingMapper.selectPage(new Page<>(p, s),
-                new LambdaQueryWrapper<BizListing>()
-                        .eq(BizListing::getMerchantId, merchantId)
+                listingScope(merchantId)
                         .eq(BizListing::getStatus, "ON_SALE")
                         .orderByDesc(BizListing::getId));
         List<Map<String, Object>> listings = lp.getRecords().stream().map(this::listingView).toList();
 
-        long sold = ordersMapper.selectCount(new LambdaQueryWrapper<BizOrders>()
-                .eq(BizOrders::getMerchantId, merchantId)
+        long sold = ordersMapper.selectCount(orderScope(merchantId)
                 .eq(BizOrders::getStatus, "COMPLETED"));
         long reviewCount = reviewMapper.selectCount(new LambdaQueryWrapper<BizReview>()
                 .eq(BizReview::getTargetId, m.getUserId())
@@ -585,9 +617,15 @@ public class MerchantService {
 
     /** 店铺全部商品的浏览量或收藏量之和（交给数据库 SUM，别把整列拉回内存再加） */
     private long sumMetric(Long merchantId, boolean views) {
-        List<Object> objs = listingMapper.selectObjs(new QueryWrapper<BizListing>()
-                .select("COALESCE(SUM(" + (views ? "view_count" : "favorite_count") + "), 0)")
-                .eq("merchant_id", merchantId));
+        QueryWrapper<BizListing> qw = new QueryWrapper<BizListing>()
+                .select("COALESCE(SUM(" + (views ? "view_count" : "favorite_count") + "), 0)");
+        SysMerchant m = merchantId == null ? null : merchantMapper.selectById(merchantId);
+        if (m != null && m.getUserId() != null) {
+            qw.and(w -> w.eq("merchant_id", merchantId).or().eq("seller_id", m.getUserId()));
+        } else {
+            qw.eq("merchant_id", merchantId);
+        }
+        List<Object> objs = listingMapper.selectObjs(qw);
         if (objs.isEmpty() || !(objs.get(0) instanceof Number n)) {
             return 0L;
         }
@@ -686,22 +724,19 @@ public class MerchantService {
     }
 
     private long countByStatus(Long merchantId, String status) {
-        Long n = listingMapper.selectCount(new LambdaQueryWrapper<BizListing>()
-                .eq(BizListing::getMerchantId, merchantId)
+        Long n = listingMapper.selectCount(listingScope(merchantId)
                 .eq(BizListing::getStatus, status));
         return n == null ? 0 : n;
     }
 
     private long orderCount(Long merchantId, String status) {
-        Long n = ordersMapper.selectCount(new LambdaQueryWrapper<BizOrders>()
-                .eq(BizOrders::getMerchantId, merchantId)
+        Long n = ordersMapper.selectCount(orderScope(merchantId)
                 .eq(BizOrders::getStatus, status));
         return n == null ? 0 : n;
     }
 
     private long countOnSale(Long merchantId) {
-        Long n = listingMapper.selectCount(new LambdaQueryWrapper<BizListing>()
-                .eq(BizListing::getMerchantId, merchantId)
+        Long n = listingMapper.selectCount(listingScope(merchantId)
                 .eq(BizListing::getStatus, "ON_SALE"));
         return n == null ? 0 : n;
     }

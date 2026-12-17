@@ -822,7 +822,7 @@ await step('卖家评价买家', async () => {
 });
 
 // ---------------------------------------------------------------- 6 取消与退款
-section('6 取消与售后（取消 / 退货退款 / 仅退款 / 仲裁）');
+section('6 取消与售后（取消 / 仅退款 / 退款金额校验 / 拒绝原因 / 仲裁）');
 let listing2 = null;
 await step('再发布一件用于售后测试', async () => {
   listing2 = await api('POST', '/v1/listings', {
@@ -845,30 +845,51 @@ await step('买家取消待支付订单 → 商品回到在售', async () => {
 });
 
 let orderA = null;
-await step('完成一笔用于退货退款的订单', async () => {
+await step('完成一笔用于退款的订单', async () => {
   orderA = await completeOrder(buyerToken, sellerToken, listing2.id);
   return `orderNo=${orderA.orderNo}`;
 });
 
 let refundA = null;
-await step('申请退货退款', async () => {
+await expectFail(
+  '退款金额超过商品价格应 40000',
+  () => api('POST', `/v1/orders/${orderA.orderNo}/refund`, { token: buyerToken, body: { reason: '有大量笔记', photoUrl: 'demo/evidence.jpg', refundType: 'RETURN', amount: 9999 } }),
+  /40000/
+);
+
+await expectFail(
+  '退款原因为空应 40000',
+  () => api('POST', `/v1/orders/${orderA.orderNo}/refund`, { token: buyerToken, body: { reason: '', photoUrl: 'demo/evidence.jpg', amount: 10 } }),
+  /40000/
+);
+
+await step('申请仅退款（可填部分金额，退货类型被归一为仅退款）', async () => {
   refundA = await api('POST', `/v1/orders/${orderA.orderNo}/refund`, {
     token: buyerToken,
-    body: { reason: '有大量笔记', photoUrl: 'demo/evidence.jpg', refundType: 'RETURN' },
+    body: { reason: '有大量笔记', photoUrl: 'demo/evidence.jpg', refundType: 'RETURN', amount: 10 },
   });
   if (refundA.status !== 'PENDING') throw new Error(`退款单状态：${refundA.status}`);
-  return `refundId=${refundA.id} status=${refundA.status}`;
+  if (refundA.refundType !== 'REFUND_ONLY') throw new Error(`售后只允许仅退款，实际：${refundA.refundType}`);
+  if (Number(refundA.amount) !== 10) throw new Error(`退款金额落库异常：${refundA.amount}`);
+  return `refundId=${refundA.id} status=${refundA.status} amount=${refundA.amount}`;
 });
 
 await expectFail(
   '同一订单重复申请退款应 40900',
-  () => api('POST', `/v1/orders/${orderA.orderNo}/refund`, { token: buyerToken, body: { reason: '再申请一次', photoUrl: 'demo/e2.jpg', refundType: 'RETURN' } }),
+  () => api('POST', `/v1/orders/${orderA.orderNo}/refund`, { token: buyerToken, body: { reason: '再申请一次', photoUrl: 'demo/e2.jpg', refundType: 'REFUND_ONLY', amount: 10 } }),
   /40900/
 );
 
-await step('卖家拒绝 → 买家申请平台介入', async () => {
-  const r = await api('POST', `/v1/orders/refunds/${refundA.id}/reject`, { token: sellerToken, body: { reason: '书况一致' } });
+await expectFail(
+  '卖家拒绝退款不填原因应 40000',
+  () => api('POST', `/v1/orders/refunds/${refundA.id}/reject`, { token: sellerToken, body: { reason: '  ' } }),
+  /40000/
+);
+
+await step('卖家拒绝（必填原因）→ 买家申请平台介入', async () => {
+  const r = await api('POST', `/v1/orders/refunds/${refundA.id}/reject`, { token: sellerToken, body: { reason: '书况与描述一致，不符合退款条件' } });
   if (r.status !== 'REJECTED') throw new Error(`拒绝后状态：${r.status}`);
+  if (!r.rejectReason || !r.rejectReason.includes('不符合退款条件')) throw new Error(`拒绝原因未返回：${r.rejectReason}`);
   const a = await api('POST', `/v1/orders/refunds/${refundA.id}/arbitrate`, { token: buyerToken, body: { note: '请平台核对照片' } });
   if (a.status !== 'ARBITRATING') throw new Error(`申请介入后状态：${a.status}`);
   return `status=${a.status}`;
@@ -898,7 +919,7 @@ await step('仅退款：卖家同意即原路退回', async () => {
   const o = await completeOrder(buyerToken, sellerToken, l3.id);
   const r = await api('POST', `/v1/orders/${o.orderNo}/refund`, {
     token: buyerToken,
-    body: { reason: '缺页', photoUrl: 'demo/e3.jpg', refundType: 'REFUND_ONLY' },
+    body: { reason: '缺页', photoUrl: 'demo/e3.jpg', refundType: 'REFUND_ONLY', amount: 25.0 },
   });
   await api('POST', `/v1/orders/refunds/${r.id}/agree`, { token: sellerToken });
   // 仅退款：卖家同意即完成（agree 内部直接置 REFUNDED 并退款），无需买家再确认退货
@@ -1265,6 +1286,40 @@ await step('商户订单与结算列表', async () => {
   const orders = await api('GET', '/v1/merchant/orders?page=1&size=10', { token: bizToken });
   const settle = await api('GET', '/v1/merchant/settlements?page=1&size=10', { token: bizToken });
   return `订单=${orders.total} 结算=${settle.total}`;
+});
+
+await step('商户上架商品被下单后出现在商户订单且商户可用核销码核销', async () => {
+  const tag = Date.now();
+  const r = await api('POST', '/v1/merchant/listings/batch', {
+    token: bizToken,
+    body: {
+      listings: [{
+        title: `商户核销测试 ${tag}`, textbookId: textbook.id, courseId: course.id, price: 11.5,
+        originalPrice: 40, conditionLevel: 'GOOD', description: '商户核销联调',
+        images: ['demo/books/1/cover.jpg'], dorm: '1-101',
+        pickupPlace: '图书馆一楼大厅', pickupTime: localIso(60),
+      }],
+    },
+  });
+  const listingId = r.listingIds[0];
+  const order = await api('POST', '/v1/orders', {
+    token: buyerToken,
+    body: { listingId, pointId: 0, requestId: `M-VERIFY-${tag}` },
+  });
+  if (Number(order.merchantId) !== Number(biz.user.merchantId)) throw new Error(`订单未绑定商户：merchantId=${order.merchantId}`);
+  const list = await api('GET', '/v1/merchant/orders?page=1&size=20', { token: bizToken });
+  if (!(list.records || []).some((x) => x.orderNo === order.orderNo)) throw new Error('商户订单列表查不到新订单');
+  await api('POST', `/v1/orders/${order.orderNo}/confirm`, { token: bizToken, body: { channel: 'MOCK' } });
+  await api('POST', `/v1/orders/${order.orderNo}/meet/confirm`, { token: buyerToken });
+  await api('POST', `/v1/orders/${order.orderNo}/collect`, { token: bizToken, body: { channel: 'WECHAT' } });
+  await api('POST', `/v1/orders/${order.orderNo}/collect/confirm`, { token: buyerToken });
+  await api('POST', `/v1/orders/${order.orderNo}/collect/confirm`, { token: bizToken });
+  const code = await api('GET', `/v1/orders/${order.orderNo}/verify-code`, { token: buyerToken });
+  const done = await api('POST', `/v1/orders/${order.orderNo}/verify`, {
+    token: bizToken, body: { code: code.code, signPhotoUrl: 'demo/sign-buyer.jpg' },
+  });
+  if (done.status !== 'WAIT_CONFIRM') throw new Error(`商户核销后状态异常：${done.status}`);
+  return `listing=${listingId} 订单=${order.orderNo} 商户核销成功 status=${done.status}`;
 });
 
 await step('店铺主页（游客可看）', async () => {

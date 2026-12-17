@@ -307,33 +307,34 @@
         <!-- 退款卡片 -->
         <section v-if="showRefundCard" class="card refund-card">
           <div class="between">
-            <h2 class="card-title">退款 / 退货</h2>
+            <h2 class="card-title">售后退款</h2>
             <span class="tag" :class="refundTone">{{ refundStatusText }}</span>
           </div>
-          <p v-if="order.refundReason" class="refund-reason">申请原因：{{ order.refundReason }}</p>
+          <p v-if="latestRefund?.amount" class="refund-reason">退款金额：{{ money(latestRefund.amount) }}</p>
+          <p v-if="order.refundReason || latestRefund?.reason" class="refund-reason">
+            申请原因：{{ latestRefund?.reason || order.refundReason }}
+          </p>
+          <p v-if="latestRefund?.rejectReason" class="refund-reason reject-reason">
+            卖家拒绝原因：{{ latestRefund.rejectReason }}
+          </p>
 
           <div v-if="!refundId && needsRefundId" class="refund-id-fix">
             <p class="muted tip-line">
-              订单详情接口未返回退货单号，无法直接操作。可填入申请退款时返回的单号（本机申请会自动记住）。
+              订单详情接口未返回退款单号，无法直接操作。可填入申请退款时返回的单号（本机申请会自动记住）。
             </p>
             <div class="refund-id-row">
-              <van-field v-model="manualRefundId" type="digit" placeholder="退货单号 refundId" />
+              <van-field v-model="manualRefundId" type="digit" placeholder="退款单号 refundId" />
               <van-button size="small" round type="primary" @click="saveRefundId">保存</van-button>
             </div>
           </div>
 
           <div class="refund-actions">
             <template v-if="isSeller && order.status === 'REFUNDING'">
-              <van-button size="small" round plain type="danger" :loading="rejecting" @click="rejectRefund">
+              <van-button size="small" round plain type="danger" :loading="rejecting" @click="openRejectPopup">
                 拒绝退款
               </van-button>
               <van-button size="small" round type="primary" :loading="agreeing" @click="agreeRefund">
-                同意退货
-              </van-button>
-            </template>
-            <template v-else-if="isBuyer && order.status === 'REFUND_AGREED'">
-              <van-button size="small" round type="primary" :loading="finishing" @click="finishRefund">
-                确认退货完成
+                同意退款
               </van-button>
             </template>
             <template v-else-if="isBuyer && refundId && ['REFUNDING', 'COMPLETED'].includes(order.status)">
@@ -342,7 +343,7 @@
               </van-button>
             </template>
           </div>
-          <p class="muted tip-line">退款完成后教材自动回到在售；平台介入由管理员裁决。</p>
+          <p class="muted tip-line">退款由买卖双方线下处理，平台不代收货款；平台介入由管理员裁决。</p>
         </section>
 
         <!-- 商品 -->
@@ -534,15 +535,10 @@
             <span v-else class="muted wait-tip">已确认，等对方确认</span>
           </template>
           <template v-else-if="isBuyer && order.status === 'COMPLETED'">
-            <van-button v-if="canApplyRefund" round plain type="danger" @click="refundPopup = true">
+            <van-button v-if="canApplyRefund" round plain type="danger" @click="openRefundPopup">
               申请退款
             </van-button>
             <van-button round type="primary" @click="goReview">评价卖家</van-button>
-          </template>
-          <template v-else-if="isBuyer && order.status === 'REFUND_AGREED'">
-            <van-button block round type="primary" :loading="finishing" @click="finishRefund">
-              确认退货完成
-            </van-button>
           </template>
           <template v-else-if="isSeller && order.status === 'WAIT_VERIFY'">
             <van-button round plain :loading="cancelling" @click="cancel">取消订单</van-button>
@@ -559,17 +555,49 @@
           <strong>申请退款</strong>
           <van-icon name="cross" size="18" @click="refundPopup = false" />
         </div>
-        <p class="muted tip-line">完成交易 7 天内可申请；退货退款需再约时间地点当面退回，仅退款由卖家同意后直接退回钱款。</p>
-        <van-radio-group v-model="refundForm.type" direction="horizontal" class="meet-type">
-          <van-radio name="RETURN">退货退款</van-radio>
-          <van-radio name="REFUND_ONLY">仅退款</van-radio>
-        </van-radio-group>
+        <p class="muted tip-line">完成交易 7 天内可申请；退款金额不能超过订单金额，卖家同意后按约定线下返还钱款（平台不代收）。</p>
+        <van-field
+          v-model="refundForm.amount"
+          type="number"
+          inputmode="decimal"
+          label="退款金额"
+          placeholder="请输入退款金额"
+          :maxlength="8"
+        >
+          <template #extra>
+            <span class="muted">订单金额 {{ money(order.amount) }}</span>
+          </template>
+        </van-field>
         <van-field v-model="refundForm.reason" type="textarea" rows="3" autosize maxlength="200" label="退款原因" placeholder="例如：缺页、品相与描述不符" />
         <div class="refund-photo">
           <DemoUploader v-model="refundForm.photoUrl" label="问题凭证" file-key="refund" />
         </div>
         <van-button block round type="danger" class="submit-btn" :loading="refunding" @click="applyRefund">
           提交退款申请
+        </van-button>
+      </div>
+    </van-popup>
+
+    <!-- 卖家拒绝退款：必须填写拒绝原因，返回给买家 -->
+    <van-popup v-model:show="rejectPopup" position="bottom" round>
+      <div class="popup">
+        <div class="between popup-head">
+          <strong>拒绝退款</strong>
+          <van-icon name="cross" size="18" @click="rejectPopup = false" />
+        </div>
+        <p class="muted tip-line">请填写拒绝退款的原因，买家会在退款卡片看到该原因，并可申请平台介入。</p>
+        <van-field
+          v-model="rejectReason"
+          type="textarea"
+          rows="3"
+          autosize
+          maxlength="200"
+          show-word-limit
+          label="拒绝原因"
+          placeholder="例如：书况与描述一致，不符合退款条件"
+        />
+        <van-button block round type="danger" class="submit-btn" :loading="rejecting" @click="submitReject">
+          确认拒绝
         </van-button>
       </div>
     </van-popup>
@@ -707,7 +735,6 @@ const regenerating = ref(false)
 const refunding = ref(false)
 const agreeing = ref(false)
 const rejecting = ref(false)
-const finishing = ref(false)
 const arbitrating = ref(false)
 const noShowBusy = ref(false)
 const creatingMeet = ref(false)
@@ -715,10 +742,12 @@ const confirmingId = ref(null)
 
 const verifyForm = reactive({ code: '', signPhotoUrl: '' })
 const signForm = reactive({ photoUrl: '' })
-const refundForm = reactive({ reason: '', photoUrl: '', type: 'RETURN' })
+const refundForm = reactive({ reason: '', photoUrl: '', amount: '' })
 const meetForm = reactive({ type: 'TRADE', place: '', datetime: '' })
 const meetChangeForm = reactive({ place: '', datetime: '' })
 const refundPopup = ref(false)
+const rejectPopup = ref(false)
+const rejectReason = ref('')
 const meetPopup = ref(false)
 const meetChangePopup = ref(false)
 
@@ -797,18 +826,19 @@ const showRefundCard = computed(
 )
 const refundStatusText = computed(() => {
   const s = order.value?.status
-  return (
-    {
-      REFUNDING: '等待卖家处理',
-      REFUND_AGREED: '卖家已同意退货',
-      REFUNDED: '退款已完成',
-      ARBITRATING: '平台介入中'
-    }[s] || '退款处理中'
-  )
+  if (s === 'REFUNDING') return '等待卖家处理'
+  if (s === 'REFUND_AGREED') return '卖家已同意，退款处理中'
+  if (s === 'REFUNDED') return '退款已完成'
+  if (s === 'ARBITRATING') return '平台介入中'
+  const rs = latestRefund.value?.status
+  if (rs === 'REJECTED') return '卖家已拒绝'
+  if (rs === 'REFUNDED') return '退款已完成'
+  if (rs === 'PENDING') return '等待卖家处理'
+  return '退款处理中'
 })
 const refundTone = computed(() => {
   const s = order.value?.status
-  if (s === 'REFUNDED') return 'muted'
+  if (s === 'REFUNDED' || latestRefund.value?.status === 'REJECTED') return 'muted'
   if (s === 'ARBITRATING') return 'danger'
   return 'warn'
 })
@@ -866,7 +896,7 @@ const statusDesc = computed(() => {
     WAIT_VERIFY: isSeller.value ? '买家已付款，等待你当面核销' : '已付款，请向卖家出示核销码',
     COMPLETED: '交易已完成，感谢使用',
     REFUNDING: '退款申请已提交，等待卖家同意或拒绝',
-    REFUND_AGREED: '卖家已同意退货，寄回/交付后由买家确认完成',
+    REFUND_AGREED: '卖家已同意退款，退款处理中',
     REFUNDED: '订单已退款',
     ARBITRATING: '平台正在介入处理退款纠纷',
     CLOSED:
@@ -892,7 +922,7 @@ const showActionBar = computed(() => {
   if (!order.value || readonly.value) return false
   const s = order.value.status
   if (s === 'MEET_PENDING') return isBuyer.value || isSeller.value
-  if (isBuyer.value) return ['PENDING_PAY', 'WAIT_VERIFY', 'COMPLETED', 'REFUND_AGREED'].includes(s)
+  if (isBuyer.value) return ['PENDING_PAY', 'WAIT_VERIFY', 'COMPLETED'].includes(s)
   if (isSeller.value) return ['PENDING_PAY', 'WAIT_VERIFY'].includes(s)
   return false
 })
@@ -1005,7 +1035,7 @@ async function loadMeets() {
   }
 }
 
-/** 退货/仲裁申请（后端 /v1/orders/{orderNo}/refunds），用于时间线与退款单号 */
+/** 退款/仲裁申请（后端 /v1/orders/{orderNo}/refunds），用于时间线与退款单号 */
 const refunds = ref([])
 
 async function loadRefunds() {
@@ -1017,9 +1047,11 @@ async function loadRefunds() {
   }
 }
 
+const latestRefund = computed(() => refunds.value[0] || null)
+
 const REFUND_STATUS_TEXT = {
   PENDING: '等待卖家处理',
-  AGREED: '卖家已同意，等待买家确认退货',
+  AGREED: '卖家已同意，退款处理中',
   REJECTED: '卖家已拒绝',
   ARBITRATING: '平台介入中',
   ARBITRATED: '平台已判定',
@@ -1062,16 +1094,28 @@ const progressSteps = computed(() => {
     steps.push({
       title: '售后退款',
       time: latest?.createdAt,
-      desc: [REFUND_STATUS_TEXT[status] || status, latest?.reason ? `原因：${latest.reason}` : '']
+      desc: [
+        REFUND_STATUS_TEXT[status] || status,
+        latest?.amount ? `退款金额：${money(latest.amount)}` : '',
+        latest?.reason ? `原因：${latest.reason}` : '',
+        latest?.rejectReason ? `卖家拒绝原因：${latest.rejectReason}` : ''
+      ]
         .filter(Boolean)
         .join(' · '),
       state: ['REFUNDED', 'ARBITRATED', 'REJECTED'].includes(status) ? 'done' : 'active'
     })
     if (latest?.decidedAt || latest?.refundedAt) {
       steps.push({
-        title: latest.platformVerdict === 'SELLER_FAULT' ? '平台判定：卖家责任，强制退款' : '售后处理完成',
+        title:
+          latest.platformVerdict === 'SELLER_FAULT'
+            ? '平台判定：卖家责任，强制退款'
+            : status === 'REJECTED'
+              ? '卖家拒绝退款'
+              : '售后处理完成',
         time: latest.refundedAt || latest.decidedAt,
-        desc: latest.platformRemark || '',
+        desc: [latest.platformRemark, latest.rejectReason ? `拒绝原因：${latest.rejectReason}` : '']
+          .filter(Boolean)
+          .join(' · '),
         state: 'done'
       })
     }
@@ -1116,14 +1160,14 @@ async function load() {
 
 function saveRefundId() {
   const id = String(manualRefundId.value || '').trim()
-  if (!/^\d+$/.test(id)) return showToast('请输入数字退货单号')
+  if (!/^\d+$/.test(id)) return showToast('请输入数字退款单号')
   refundId.value = id
   try {
     localStorage.setItem(refundCacheKey, id)
   } catch {
     // 隐私模式忽略
   }
-  showToast('退货单号已保存')
+  showToast('退款单号已保存')
 }
 
 async function copyNo() {
@@ -1642,15 +1686,29 @@ async function confirmComplete() {
   }
 }
 
+function openRefundPopup() {
+  refundForm.amount = order.value?.amount != null ? String(order.value.amount) : ''
+  refundForm.reason = ''
+  refundForm.photoUrl = ''
+  refundPopup.value = true
+}
+
 async function applyRefund() {
   if (refunding.value) return
+  const raw = String(refundForm.amount ?? '').trim()
+  if (!raw) return showToast('请填写退款金额')
+  const amount = Number(raw)
+  if (!Number.isFinite(amount) || amount <= 0) return showToast('退款金额必须大于 0')
+  const orderAmount = Number(order.value?.amount || 0)
+  if (amount > orderAmount + 1e-9) return showToast('退款金额不能超过商品价格')
   if (!refundForm.reason.trim()) return showToast('请填写退款原因')
   refunding.value = true
   try {
     const res = await orderApi.refund(orderNo, {
       reason: refundForm.reason.trim(),
       photoUrl: refundForm.photoUrl,
-      refundType: refundForm.type
+      refundType: 'REFUND_ONLY',
+      amount: Math.round(amount * 100) / 100
     })
     if (res?.id) {
       refundId.value = String(res.id)
@@ -1672,12 +1730,12 @@ async function applyRefund() {
 }
 
 async function agreeRefund() {
-  if (!refundId.value) return showToast('缺少退货单号')
+  if (!refundId.value) return showToast('缺少退款单号')
   try {
     await showConfirmDialog({
-      title: '同意退货',
-      message: '同意后买家可寄回/交付教材，确认后订单将退款。',
-      confirmButtonText: '同意'
+      title: '同意退款',
+      message: '同意后订单将立即退款，请按约定线下返还钱款；确定同意这笔退款吗？',
+      confirmButtonText: '同意退款'
     })
   } catch {
     return
@@ -1694,21 +1752,22 @@ async function agreeRefund() {
   }
 }
 
-async function rejectRefund() {
-  if (!refundId.value) return showToast('缺少退货单号')
-  try {
-    await showConfirmDialog({
-      title: '拒绝退款',
-      message: '拒绝后买家可申请平台介入，确定拒绝这笔退款吗？',
-      confirmButtonText: '拒绝退款'
-    })
-  } catch {
-    return
-  }
+function openRejectPopup() {
+  if (!refundId.value) return showToast('缺少退款单号')
+  rejectReason.value = ''
+  rejectPopup.value = true
+}
+
+async function submitReject() {
+  if (rejecting.value) return
+  if (!refundId.value) return showToast('缺少退款单号')
+  const reason = rejectReason.value.trim()
+  if (!reason) return showToast('请填写拒绝退款的原因')
   rejecting.value = true
   try {
-    await orderApi.rejectRefund(refundId.value, { reason: '卖家认为教材与描述一致，拒绝退款' })
-    showToast('已拒绝退款')
+    await orderApi.rejectRefund(refundId.value, { reason })
+    rejectPopup.value = false
+    showToast('已拒绝退款，原因已返回买家')
     await load()
   } catch {
     // 请求层已经提示
@@ -1717,31 +1776,8 @@ async function rejectRefund() {
   }
 }
 
-async function finishRefund() {
-  if (!refundId.value) return showToast('缺少退货单号，无法确认')
-  try {
-    await showConfirmDialog({
-      title: '确认退货完成',
-      message: '确认已收到卖家退回的教材？确认后订单退款并关闭。',
-      confirmButtonText: '确认完成'
-    })
-  } catch {
-    return
-  }
-  finishing.value = true
-  try {
-    await orderApi.finishRefund(refundId.value)
-    showToast('退款已完成')
-    await load()
-  } catch {
-    // 请求层已经提示
-  } finally {
-    finishing.value = false
-  }
-}
-
 async function requestArbitration() {
-  if (!refundId.value) return showToast('缺少退货单号')
+  if (!refundId.value) return showToast('缺少退款单号')
   try {
     await showConfirmDialog({
       title: '申请平台介入',

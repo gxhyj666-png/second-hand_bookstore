@@ -472,11 +472,225 @@ a {
   color: var(--text-sub);
 }
 
+/* ---------- 移动端抽屉导航 ---------- */
+.mobile-nav-drawer .el-drawer__body {
+  padding: 0;
+  display: flex;
+  flex-direction: column;
+  background: #10231b;
+  overflow: hidden;
+}
+
+.mobile-nav-drawer .layout-menu {
+  width: 100% !important;
+  flex: 1;
+  overflow-y: auto;
+  padding-bottom: 16px;
+}
+
+/* ---------- 移动端适配：让管理后台在手机上可用（原固定侧栏/大弹窗会把页面挤出屏幕） ---------- */
 @media (max-width: 1100px) {
   .stat-grid {
     grid-template-columns: repeat(2, minmax(0, 1fr));
   }
   .chart-grid {
     grid-template-columns: 1fr;
+  }
+}
+
+@media (max-width: 768px) {
+  html,
+  body,
+  #app {
+    height: auto;
+    min-height: 100%;
+  }
+
+  body {
+    overflow-x: hidden;
+    -webkit-text-size-adjust: 100%;
+  }
+
+  .layout {
+    height: auto;
+    min-height: 100vh;
+    min-height: 100dvh;
+    flex-direction: column;
+  }
+
+  .layout > .el-container {
+    min-width: 0;
+    width: 100%;
+  }
+
+  .layout-header {
+    position: sticky;
+    top: 0;
+    z-index: 100;
+    height: 52px;
+    padding: 0 10px;
+  }
+
+  .layout-breadcrumb,
+  .role-tag {
+    display: none;
+  }
+
+  .header-left {
+    min-width: 0;
+    gap: 4px;
+  }
+
+  .header-right {
+    gap: 8px;
+    flex-shrink: 0;
+  }
+
+  .user-name {
+    max-width: 84px;
+    font-size: 13px;
+  }
+
+  .layout-main {
+    padding: 10px 10px 24px;
+    overflow-y: visible;
+    overflow-x: hidden;
+    min-width: 0;
+  }
+
+  .page-card {
+    border-radius: 12px;
+  }
+
+  .page-title {
+    flex-wrap: wrap;
+    align-items: flex-start;
+    gap: 10px;
+  }
+
+  .page-title h2 {
+    font-size: 18px;
+  }
+
+  /* 工具栏：筛选控件换行占满，避免固定像素宽度撑破屏幕 */
+  .toolbar {
+    gap: 8px;
+  }
+
+  .toolbar .spacer {
+    display: none;
+  }
+
+  .toolbar .el-input,
+  .toolbar .el-select,
+  .toolbar .el-input-number {
+    width: 100% !important;
+    max-width: 100%;
+  }
+
+  .toolbar .el-button {
+    max-width: 100%;
+  }
+
+  .pagination-wrap {
+    justify-content: center;
+    overflow-x: auto;
+    padding-bottom: 4px;
+  }
+
+  .stat-grid {
+    grid-template-columns: 1fr;
+    gap: 10px;
+  }
+
+  .stat-card {
+    padding: 14px 16px;
+  }
+
+  .stat-card .value {
+    font-size: 22px;
+  }
+
+  .chart-grid {
+    grid-template-columns: 1fr;
+    gap: 10px;
+  }
+
+  .chart-box {
+    padding: 12px 10px 4px;
+  }
+
+  .chart {
+    height: 240px;
+  }
+
+  .login-page {
+    padding: 16px;
+  }
+
+  .login-card {
+    width: 100%;
+    max-width: 400px;
+    padding: 26px 20px 20px;
+  }
+
+  /* 弹窗固定宽度（420~640px）在手机上会溢出：统一收成视口宽度 */
+  .el-dialog {
+    width: calc(100vw - 24px) !important;
+    max-width: calc(100vw - 24px);
+    margin: 4vh auto !important;
+    border-radius: 12px;
+  }
+
+  .el-dialog__body {
+    padding: 14px 16px;
+  }
+
+  .el-message-box {
+    width: auto !important;
+    max-width: calc(100vw - 32px);
+  }
+
+  .el-drawer {
+    max-width: 86vw;
+  }
+
+  .el-table {
+    font-size: 13px;
+  }
+
+  .el-table .cell {
+    padding-left: 8px;
+    padding-right: 8px;
+  }
+
+  /* iOS 输入框字号小于 16px 会在聚焦时自动放大页面，导致整体发糊 */
+  .el-input__inner,
+  .el-textarea__inner,
+  .el-select__wrapper {
+    font-size: 16px;
+  }
+
+  .el-form--inline .el-form-item {
+    margin-right: 0;
+    width: 100%;
+  }
+
+  .el-form--inline .el-form-item__content {
+    min-width: 0;
+  }
+
+  .el-descriptions {
+    overflow-x: auto;
+  }
+
+  .el-descriptions__table {
+    min-width: 520px;
+  }
+}
+
+@media (max-width: 420px) {
+  .header-right .user-name {
+    display: none;
   }
 }

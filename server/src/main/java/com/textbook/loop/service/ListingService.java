@@ -126,6 +126,8 @@ public class ListingService {
         List<String> photoUrls = cleanImages(images);
         BizListing l = new BizListing();
         l.setSellerId(sellerId);
+        // 商户账号在个体端发布的商品同样归到商铺名下，否则商户端按 merchant_id 查不到该商品/订单、无法核销
+        l.setMerchantId(merchantIdOf(sellerId));
         // 所属学校：优先跟课程走（同一本教材在不同学校不同课），没选课程就落卖家所在学校
         l.setSchoolId(resolveSchoolId(sellerId, courseId));
         l.setTextbookId(textbookId);
@@ -346,6 +348,10 @@ public class ListingService {
         if (!STATUS_ON_SALE.equals(l.getStatus()) && !STATUS_OFFLINE.equals(l.getStatus())) {
             throw BizException.conflict("交易中或已售出的商品不可编辑");
         }
+        // 历史数据：商户账号曾在个体端发布但 merchant_id 为 0，编辑时顺手补齐归属
+        if (l.getMerchantId() == null || l.getMerchantId() <= 0) {
+            l.setMerchantId(merchantIdOf(userId));
+        }
         boolean full = images != null;
         if (textbookId != null && !textbookId.equals(l.getTextbookId())) {
             SysTextbook book = textbookMapper.selectById(textbookId);
@@ -496,6 +502,15 @@ public class ListingService {
         }
         List<Long> ids = schoolMapper.selectList(q).stream().map(SysSchool::getId).toList();
         return ids.isEmpty() ? List.of(schoolId) : ids;
+    }
+
+    /** 卖家若已是商户，返回其商铺 ID；否则 0（个人卖家）。 */
+    private Long merchantIdOf(Long sellerId) {
+        SysUser seller = userMapper.selectById(sellerId);
+        if (seller == null || seller.getMerchantId() == null || seller.getMerchantId() <= 0) {
+            return 0L;
+        }
+        return seller.getMerchantId();
     }
 
     /** 商品标题：用户手填优先，否则「教材名 + 版次」。 */

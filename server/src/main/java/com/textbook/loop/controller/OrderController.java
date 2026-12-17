@@ -51,7 +51,7 @@ public class OrderController {
     public record MeetConfirmReq(boolean agreed, String note) {
     }
 
-    public record RefundReq(String reason, String photoUrl, String refundType) {
+    public record RefundReq(String reason, String photoUrl, String refundType, java.math.BigDecimal amount) {
     }
 
     public record RejectReq(String reason) {
@@ -247,7 +247,7 @@ public class OrderController {
     @PostMapping("/{orderNo}/refund")
     public ApiResponse<BizRefund> applyRefund(@PathVariable String orderNo, @RequestBody RefundReq req) {
         return ApiResponse.ok(orderService.applyRefund(UserContext.requireUserId(), orderNo,
-                req.reason(), req.photoUrl(), req.refundType()));
+                req.reason(), req.photoUrl(), req.refundType(), req.amount()));
     }
 
     @PostMapping("/refunds/{refundId}/agree")

@@ -45,6 +45,9 @@ public class BizRefund implements Serializable {
 
     private String platformRemark;
 
+    /** 卖家拒绝退款时填写的原因（买家在售后卡片可见） */
+    private String rejectReason;
+
     private Long decidedBy;
 
     private LocalDateTime decidedAt;

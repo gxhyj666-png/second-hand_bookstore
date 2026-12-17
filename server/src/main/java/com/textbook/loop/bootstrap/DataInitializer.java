@@ -53,6 +53,8 @@ public class DataInitializer implements CommandLineRunner {
             migrateDemoAccounts();
             migrateListingMedia();
             migratePaymentPayUrl();
+            migrateMerchantOwnership();
+            migrateRefundRejectReason();
             return;
         }
         long schoolId = 1L;
@@ -795,6 +797,38 @@ public class DataInitializer implements CommandLineRunner {
             }
         } catch (RuntimeException e) {
             log.warn("演示商品实拍图迁移跳过：{}", e.getMessage());
+        }
+    }
+
+    /** 售后改为仅退款：卖家拒绝退款需填写原因并返回买家，biz_refund 补 reject_reason 列。 */
+    private void migrateRefundRejectReason() {
+        try {
+            addColumnIfMissing("biz_refund", "reject_reason",
+                    "alter table biz_refund add column reject_reason varchar(255) not null default ''");
+        } catch (RuntimeException e) {
+            log.warn("退款拒绝原因字段迁移跳过：{}", e.getMessage());
+        }
+    }
+
+    /**
+     * 商户账号在个体端发布的商品历史上没有回填 merchant_id（恒为 0），导致商户端按 merchant_id
+     * 查不到自己的商品/订单、无法核销。启动时按卖家所属商户幂等回填，老数据零迁移。
+     */
+    private void migrateMerchantOwnership() {
+        try {
+            int listings = jdbc.update("update biz_listing set merchant_id = "
+                    + "(select merchant_id from sys_user where sys_user.id = biz_listing.seller_id) "
+                    + "where (merchant_id is null or merchant_id = 0) "
+                    + "and seller_id in (select id from sys_user where merchant_id is not null and merchant_id > 0)");
+            int orders = jdbc.update("update biz_orders set merchant_id = "
+                    + "(select merchant_id from sys_user where sys_user.id = biz_orders.seller_id) "
+                    + "where (merchant_id is null or merchant_id = 0) "
+                    + "and seller_id in (select id from sys_user where merchant_id is not null and merchant_id > 0)");
+            if (listings > 0 || orders > 0) {
+                log.info("回填商户归属：商品 {} 条、订单 {} 条", listings, orders);
+            }
+        } catch (RuntimeException e) {
+            log.warn("商户归属回填跳过：{}", e.getMessage());
         }
     }
 

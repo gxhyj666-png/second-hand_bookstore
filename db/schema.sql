@@ -708,6 +708,7 @@ CREATE TABLE biz_refund (
     status           VARCHAR(16)   NOT NULL DEFAULT 'PENDING' COMMENT 'PENDING/AGREED/REJECTED/ARBITRATING/ARBITRATED',
     platform_verdict VARCHAR(16)   NOT NULL DEFAULT '' COMMENT 'PLATFORM_OK（货物无问题）/SELLER_FAULT',
     platform_remark  VARCHAR(255)  NOT NULL DEFAULT '',
+    reject_reason    VARCHAR(255)  NOT NULL DEFAULT '' COMMENT '卖家拒绝退款时填写的原因（买家可见）',
     decided_by       BIGINT        NOT NULL DEFAULT 0,
     decided_at       DATETIME      NULL,
     refunded_at      DATETIME      NULL,
