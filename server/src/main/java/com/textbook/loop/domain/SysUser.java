@@ -112,6 +112,15 @@ public class SysUser implements Serializable {
     /** NORMAL/FROZEN */
     private String status;
 
+    /** 逃单嫌疑（私信风控标记）：0 否 1 是 */
+    private Integer riskFlag;
+
+    /** 风控标记原因 */
+    private String riskReason;
+
+    /** 风控标记时间 */
+    private LocalDateTime riskAt;
+
     /** 最后登录时间 */
     private LocalDateTime lastLogin;
 

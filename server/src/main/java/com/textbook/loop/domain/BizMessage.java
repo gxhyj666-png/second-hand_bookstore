@@ -33,6 +33,12 @@ public class BizMessage implements Serializable {
     /** 关联的 meet/refund 主键 */
     private Long refId;
 
+    /** 私信风控等级 LOW/MID/HIGH */
+    private String riskLevel;
+
+    /** 风险类型 PHONE/WECHAT/QQ/DOUYIN/CONTACT */
+    private String riskType;
+
     private Integer readFlag;
 
     @TableField(fill = FieldFill.INSERT)

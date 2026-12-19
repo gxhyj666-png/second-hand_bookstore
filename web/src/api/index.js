@@ -52,7 +52,9 @@ export const catalogApi = {
   textbookFromIsbn: (isbn) => request.post('/v1/textbooks/from-isbn', { isbn }),
   /** 第三方图书库没收录、或识别有误时，按用户手填的书背信息落库（幂等），返回 textbookId */
   manualBook: (data) => request.post('/v1/textbooks/manual', data),
-  recommend: (limit = 8) => request.get('/v1/recommend', { params: { limit } })
+  recommend: (limit = 8) => request.get('/v1/recommend', { params: { limit } }),
+  /** 图书类别（平台基础数据，公开） */
+  categories: () => request.get('/v1/categories')
 }
 
 /** 商品 */
@@ -236,7 +238,16 @@ export const operatorApi = {
   complaints: (params) => request.get('/v1/operator/complaints', { params }),
   handleComplaint: (id, data) => request.post(`/v1/operator/complaints/${id}/handle`, data),
   offlineVerifies: (params) => request.get('/v1/operator/offline-verifies', { params }),
-  reviewOffline: (id, data) => request.post(`/v1/operator/offline-verifies/${id}/review`, data)
+  reviewOffline: (id, data) => request.post(`/v1/operator/offline-verifies/${id}/review`, data),
+  /** 推广二维码 { promoCode, link, qrImage(dataURL) } */
+  promoQr: () => request.get('/v1/operator/promo-qr'),
+  /** 下线用户审核 */
+  reviewInvitee: (inviteeId, data) => request.post(`/v1/operator/invitees/${inviteeId}/review`, data),
+  /** 提现设置 / 申请 / 记录 */
+  withdrawSettings: () => request.get('/v1/operator/withdraw/settings'),
+  saveWithdrawSettings: (data) => request.put('/v1/operator/withdraw/settings', data),
+  withdrawals: (params) => request.get('/v1/operator/withdrawals', { params }),
+  applyWithdrawal: (data) => request.post('/v1/operator/withdrawals', data)
 }
 
 /** 推广关系绑定（普通用户填运营推广码） */

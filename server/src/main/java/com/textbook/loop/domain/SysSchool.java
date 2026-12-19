@@ -54,6 +54,15 @@ public class SysSchool implements Serializable {
     /** 在校生规模（用于渗透率测算） */
     private Integer studentNum;
 
+    /** 学校介绍 */
+    private String intro;
+
+    /** 校长 */
+    private String president;
+
+    /** 详细地址 */
+    private String address;
+
     /** ENABLED/DISABLED */
     private String status;
 

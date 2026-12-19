@@ -75,9 +75,16 @@ public class WithdrawService {
     }
 
     public PageResult<BizWithdraw> mine(Long userId, long page, long size) {
+        return mine(userId, null, page, size);
+    }
+
+    /** v1.4 运营端提现记录：支持按状态筛选。 */
+    public PageResult<BizWithdraw> mine(Long userId, String status, long page, long size) {
         Page<BizWithdraw> result = withdrawMapper.selectPage(new Page<>(page, size),
                 new LambdaQueryWrapper<BizWithdraw>()
                         .eq(BizWithdraw::getUserId, userId)
+                        .eq(status != null && !status.isBlank(), BizWithdraw::getStatus,
+                                status == null ? null : status.trim().toUpperCase())
                         .orderByDesc(BizWithdraw::getId));
         return new PageResult<>(result.getRecords(), result.getTotal(), page, size);
     }

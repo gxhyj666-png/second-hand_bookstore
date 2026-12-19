@@ -5,7 +5,7 @@
     <section class="hero card">
       <div class="hero-main">
         <div class="hero-title">想要的书，让同学送上门</div>
-        <div class="hero-sub">发布求购 · 自动匹配在售书 · 线下验货，2 元 / 本，微信扫码支付成功后发布</div>
+        <div class="hero-sub">发布求购 · 自动匹配在售书 · 线下验货；免费发布，可选 2 元/本加急置顶 3 天</div>
       </div>
       <van-button size="small" type="primary" round @click="openPublish()">发布求购</van-button>
     </section>
@@ -46,6 +46,8 @@
         <span :class="['status', item.status === 'OPEN' ? 'open' : item.status === 'PENDING_PAY' ? 'pay' : 'done']">{{ statusText(item) }}</span>
       </div>
       <div class="want-tags">
+        <span v-if="item.boosted" class="tag boost">加急置顶</span>
+        <span v-if="item.boosted && item.boostUntil" class="tag boost-until">至 {{ formatDateTime(item.boostUntil) }}（加急 ¥{{ money(item.boostPrice ?? boostUnitPrice) }}/本）</span>
         <span v-if="item.isbn" class="tag">ISBN {{ item.isbn }}</span>
         <span v-if="item.conditionLevel" class="tag">{{ conditionText(item.conditionLevel) }}</span>
         <span v-if="item.expireAt && item.status === 'OPEN'" class="tag warn">{{ expireText(item) }}</span>
@@ -76,7 +78,7 @@
         </template>
         <template v-else-if="tab === 'mine'">
           <template v-if="item.status === 'PENDING_PAY'">
-            <van-button size="small" type="primary" round @click="continuePay(item)">去支付 ¥{{ money(item.fee) }}</van-button>
+            <van-button size="small" type="primary" round @click="continuePay(item)">继续支付 ¥{{ money(item.fee) }}</van-button>
             <van-button size="small" plain round @click="closeWant(item)">取消发布</van-button>
           </template>
           <template v-else>
@@ -141,8 +143,25 @@
           <div class="upload-label">展示视频<span class="opt">（选填）</span></div>
           <DemoUploader v-model="form.videoUrl" label="上传视频" kind="video" file-key="want-video" />
         </div>
+        <div class="boost-block">
+          <van-checkbox v-model="form.boost" icon-size="16px" checked-color="#1f5c43">
+            加急置顶（{{ money(boostUnitPrice) }} 元/本，置顶 3 天）
+          </van-checkbox>
+          <p class="boost-tip">
+            <template v-if="form.boost">
+              加急费用 ¥{{ wantFee }}（{{ money(boostUnitPrice) }} 元/本 × {{ Math.max(1, Number(form.quantity) || 1) }} 本），支付成功后发布并置顶 3 天；未支付不会展示在广场。
+            </template>
+            <template v-else>不加急免费发布，提交后立即展示在广场。</template>
+          </p>
+          <p v-if="form.boost && payMethodsLoaded && !anyChannelUsable" class="boost-warn">
+            当前支付渠道不可用，暂时无法加急置顶，可取消勾选免费发布。
+          </p>
+        </div>
         <div class="fee-line">
-          发布费用 <b>¥{{ wantFee }}</b> <span>（2 元 / 本，支付成功后才会展示给同学）</span>
+          <template v-if="form.boost">
+            加急置顶费用 <b>¥{{ wantFee }}</b> <span>（{{ money(boostUnitPrice) }} 元 / 本，支付成功后发布并置顶 3 天）</span>
+          </template>
+          <template v-else>发布费用 <b>免费</b> <span>（不加急免费发布，提交后立即展示给同学）</span></template>
         </div>
         <van-button type="primary" block round :loading="submitting" @click="submitPublish">确认发布</van-button>
       </div>
@@ -151,7 +170,7 @@
     <van-popup v-model:show="showChannel" position="bottom" round :close-on-click-overlay="false">
       <div class="sheet channel-sheet">
         <div class="sheet-title">选择支付渠道</div>
-        <p class="channel-amount">发布费用 <b>¥{{ pendingFee }}</b><span>（2 元 / 本）</span></p>
+        <p class="channel-amount">加急置顶费用 <b>¥{{ pendingFee }}</b><span>（{{ money(boostUnitPrice) }} 元 / 本）</span></p>
         <button class="channel-item" type="button" :disabled="submitting || !wechatAvailable" @click="payWithChannel('WECHAT')">
           <span class="ch-name">微信支付</span>
           <span class="ch-desc">{{ wechatAvailable ? '支付到账后才发布求购' : '暂未开通：商户验签材料未就绪，暂时不能发布求购' }}</span>
@@ -282,11 +301,15 @@ const pendingFee = ref('0.00')
 /** 微信扫码是否可用（后端探测：凭证齐全且 SDK 能初始化）；不可用时暂不能发布求购 */
 const wechatAvailable = ref(false)
 const wechatHint = ref('')
+const payMethodsLoaded = ref(false)
 /** 支付宝手机网站支付：仅移动端可用（PC 端只出微信二维码） */
 const alipayAvailable = ref(false)
 const alipayWap = ref(false)
 const alipayHint = ref('')
 const alipayUsable = computed(() => isMobile() && alipayAvailable.value && alipayWap.value)
+const anyChannelUsable = computed(() => wechatAvailable.value || alipayUsable.value)
+/** 加急置顶每册单价：优先取后端 view 里的 boostPrice，取不到按 2 元/本 */
+const boostUnitPrice = ref(2)
 const showVideo = ref(false)
 const videoSrc = ref('')
 const activeWant = ref(null)
@@ -305,7 +328,9 @@ const form = reactive({
   quantity: '1',
   expireDate: '',
   note: '',
-  videoUrl: ''
+  videoUrl: '',
+  /** 加急置顶：默认不勾选（免费发布） */
+  boost: false
 })
 const replyForm = reactive({ listingId: null, price: '', message: '' })
 
@@ -325,13 +350,24 @@ const payInfo = reactive({
 let payTimer = null
 const wantFee = computed(() => {
   const n = Math.max(1, Number(form.quantity) || 1)
-  return (2 * n).toFixed(2)
+  return (boostUnitPrice.value * n).toFixed(2)
 })
 const conditionColumns = CONDITION_OPTIONS.map((c) => ({ text: c.text, value: c.value }))
 const current = computed(() => (tab.value === 'square' ? square.value : tab.value === 'mine' ? mineList.value : replyList.value))
 
 function money(v) {
   return Number(v || 0).toFixed(2)
+}
+/** 后端时间转 YYYY-MM-DD HH:mm（兼容 ISO 与空格分隔） */
+function formatDateTime(v) {
+  if (!v) return ''
+  const s = String(v).trim().replace('T', ' ')
+  return s.slice(0, 16)
+}
+function syncBoostPrice(list) {
+  if (!Array.isArray(list)) return
+  const hit = list.find((x) => x && x.boostPrice != null && Number(x.boostPrice) > 0)
+  if (hit) boostUnitPrice.value = Number(hit.boostPrice)
 }
 function statusText(item) {
   if (item.status === 'OPEN' && item.expired) return '已到期'
@@ -376,6 +412,7 @@ async function loadSquare() {
       size: 20
     })
     square.value = res.records || []
+    syncBoostPrice(square.value)
   } finally {
     loading.value = false
   }
@@ -391,6 +428,7 @@ function resetFilter() {
 async function loadMine() {
   const res = await wantApi.mine({ page: 1, size: 20 })
   mineList.value = res.records || []
+  syncBoostPrice(mineList.value)
 }
 async function loadReplies() {
   const res = await wantApi.myReplies({ page: 1, size: 20 })
@@ -409,6 +447,7 @@ function resetPublishForm() {
   form.expireDate = ''
   form.note = ''
   form.videoUrl = ''
+  form.boost = false
   imageList.value = []
   republishFrom.value = null
 }
@@ -522,7 +561,7 @@ async function submitPublish() {
     showToast('图片还在上传，请稍候')
     return
   }
-  pendingPayload.value = {
+  const payload = {
     textbookId: form.textbookId || undefined,
     isbn: form.isbn.trim() || undefined,
     title: form.title.trim(),
@@ -536,6 +575,25 @@ async function submitPublish() {
     images: uploadedImages(),
     schoolId: school.id || undefined
   }
+  if (!form.boost) {
+    // 未勾选加急：免费发布，不需要 channel、不弹支付渠道
+    submitting.value = true
+    try {
+      await wantApi.publish({ ...payload, boost: false })
+      showSuccessToast('求购已发布')
+      showPublish.value = false
+      pendingPayload.value = null
+      resetPublishForm()
+      await Promise.all([loadSquare(), loadMine()])
+    } catch {
+      // 请求层已提示，保留表单可重试
+    } finally {
+      submitting.value = false
+    }
+    return
+  }
+  // 勾选加急：保留选支付渠道 → 支付到账才发布并置顶的流程
+  pendingPayload.value = { ...payload, boost: true }
   pendingFee.value = wantFee.value
   showChannel.value = true
 }
@@ -575,12 +633,10 @@ async function payWithChannel(channel) {
       await openPay(res)
       return
     }
-    const demandId = res?.demand?.id || res?.demandId
-    if (!demandId) {
-      showToast('支付失败，求购发布未成功')
-      return
-    }
-    const paid = await verifyPaid(demandId)
+    // 兼容两种返回：view 直接带 id/demandStatus，或旧结构 demand.id
+    const demandId = res?.demand?.id || res?.demandId || res?.id
+    const status = res?.demandStatus || res?.demand?.status
+    const paid = status === 'OPEN' || (demandId ? await verifyPaid(demandId) : false)
     if (!paid) {
       showToast('支付失败，求购未发布')
       await loadMine()
@@ -608,6 +664,10 @@ async function verifyPaid(demandId) {
   }
 }
 
+function demandStatusOf(s) {
+  return s?.demandStatus || s?.demand?.status || ''
+}
+
 // --------------------------------------------------------------- 发布费扫码支付
 
 /** 支付成功后刷新广场与我的求购；未支付的需求只有自己能看到 */
@@ -617,8 +677,8 @@ async function refreshAfterPay() {
 
 async function openPay(data) {
   const demand = data?.demand || {}
-  payInfo.demandId = demand.id || data?.demandId || null
-  payInfo.amount = Number(data?.fee ?? demand.fee ?? 0).toFixed(2)
+  payInfo.demandId = demand.id || data?.demandId || data?.id || null
+  payInfo.amount = Number(data?.fee ?? data?.amount ?? demand.fee ?? 0).toFixed(2)
   payInfo.payNo = data?.payNo || ''
   payInfo.qrImage = data?.qrImage || ''
   payInfo.payMode = data?.payMode || ''
@@ -650,7 +710,7 @@ async function resumePendingWantPay() {
   if (!pending || pending.type !== 'want' || !pending.id) return
   try {
     const s = await wantApi.payStatus(pending.id)
-    if (s?.demandStatus === 'OPEN') {
+    if (demandStatusOf(s) === 'OPEN') {
       showSuccessToast('支付成功，求购已发布')
       await refreshAfterPay()
     } else {
@@ -677,17 +737,18 @@ async function checkPayOnce() {
   if (!payInfo.demandId) return
   try {
     const s = await wantApi.payStatus(payInfo.demandId)
-    if (s.demandStatus === 'OPEN') {
+    const demandStatus = demandStatusOf(s)
+    if (demandStatus === 'OPEN') {
       stopPayPolling()
       showPay.value = false
       showSuccessToast('支付成功，求购已发布')
       await refreshAfterPay()
-    } else if (s.demandStatus === 'CLOSED') {
+    } else if (demandStatus === 'CLOSED') {
       stopPayPolling()
       showPay.value = false
       showToast('求购已关闭，本次未完成支付')
       await loadMine()
-    } else if (s.payStatus === 'FAILED') {
+    } else if (s?.payStatus === 'FAILED') {
       stopPayPolling()
       payInfo.qrImage = ''
       payInfo.expired = true
@@ -747,16 +808,21 @@ function closePay() {
   stopPayPolling()
 }
 
-/** 「我的求购」里待支付的草稿：继续支付（默认微信，PC 扫码 / 移动端跳转收银台） */
+/** 「我的求购」里待支付的加急草稿：继续支付 / 重新获取二维码（有微信优先微信，移动端可回落支付宝） */
 async function continuePay(item) {
-  if (!wechatAvailable.value) {
-    showToast('微信支付未开通，暂时无法完成支付')
+  const channel = wechatAvailable.value ? 'WECHAT' : alipayUsable.value ? 'ALIPAY' : ''
+  if (!channel) {
+    showToast('支付暂不可用，暂时无法完成支付')
+    return
+  }
+  if (channel === 'ALIPAY' && isWechatBrowser()) {
+    showToast('微信内打不开支付宝收银台，请换浏览器后再支付')
     return
   }
   try {
-    const res = await wantApi.pay(item.id, 'WECHAT', clientTag())
+    const res = await wantApi.pay(item.id, channel, clientTag())
     if (res?.needPay) {
-      await openPay({ ...res, demand: { ...item, fee: item.fee } })
+      await openPay({ ...res, demand: { ...item, fee: item.fee }, fee: res?.fee ?? item.fee })
     } else {
       showSuccessToast('支付成功，求购已发布')
       await refreshAfterPay()
@@ -854,9 +920,11 @@ async function loadPayMethods() {
     alipayHint.value = res?.alipayHint || ''
   } catch (e) {
     wechatAvailable.value = false
-    wechatHint.value = '微信支付暂不可用，暂时不能发布求购'
+    wechatHint.value = '微信支付暂不可用，暂时不能加急置顶'
     alipayAvailable.value = false
     alipayWap.value = false
+  } finally {
+    payMethodsLoaded.value = true
   }
 }
 
@@ -893,6 +961,8 @@ onBeforeUnmount(() => {
 .want-tags { display: flex; flex-wrap: wrap; gap: 6px; margin-top: 6px; }
 .tag { font-size: 10px; color: #4a6b58; background: #f2f7f3; border-radius: 999px; padding: 2px 8px; }
 .tag.warn { color: #b26a00; background: #fff3e0; }
+.tag.boost { color: #fff; background: linear-gradient(135deg, #f5222d, #ff4d4f); font-weight: 600; }
+.tag.boost-until { color: #cf1322; background: #fff1f0; border: 1px solid #ffccc7; }
 .want-images { display: flex; gap: 6px; margin-top: 8px; align-items: center; }
 .want-images img { width: 56px; height: 56px; object-fit: cover; border-radius: 6px; background: #f4f5f4; }
 .want-images .more { font-size: 11px; color: #9aa39e; }
@@ -912,6 +982,30 @@ onBeforeUnmount(() => {
 .fee-line { margin: 12px 0; font-size: 12px; color: #5c6b64; }
 .fee-line b { color: #b3452f; font-size: 15px; }
 .fee-line span { color: #9aa39e; }
+.boost-block {
+  margin: 12px 0 4px;
+  padding: 10px 12px;
+  border-radius: 10px;
+  background: #f6f9f7;
+  border: 1px solid #e4efe8;
+}
+.boost-block :deep(.van-checkbox__label) {
+  font-size: 13px;
+  color: #1c2621;
+  font-weight: 600;
+}
+.boost-tip {
+  margin: 6px 0 0;
+  font-size: 11px;
+  line-height: 1.5;
+  color: #7d8a83;
+}
+.boost-warn {
+  margin: 6px 0 0;
+  font-size: 11px;
+  line-height: 1.5;
+  color: #cf1322;
+}
 .match-tip { font-size: 11px; color: #8a948f; margin-bottom: 8px; }
 .match-row { display: flex; align-items: center; gap: 10px; padding: 8px; border-radius: 10px; border: 1px solid #eef2ee; margin-bottom: 8px; }
 .match-row.on { border-color: #1f5c43; background: #f4f9f5; }

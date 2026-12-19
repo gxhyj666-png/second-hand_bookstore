@@ -1965,7 +1965,7 @@ section('16 P3 求购 / 加急 / 榜单 / 内容审核 / 封禁');
 
 let p3DemandId = null;
 
-await step('求购发布（2 元/本）并出现在本校广场', async () => {
+await step('求购免费发布（v1.4 直接 OPEN，不需扫码支付）并出现在本校广场', async () => {
   // 应征要求「卖家有匹配的在售书」，所以求购带上卖家在售教材的 ISBN
   const sMine = await api('GET', '/v1/listings/mine?page=1&size=20', { token: p2Seller3Token });
   const sRow = (sMine.records || []).find((x) => x.status === 'ON_SALE' && Number(x.textbookId) > 0);
@@ -1975,15 +1975,48 @@ await step('求购发布（2 元/本）并出现在本校广场', async () => {
   const demandTitle = `流程求购-${uniq()}`;
   const r = await api('POST', '/v1/wants', {
     token: buyerToken,
-    body: { isbn, title: demandTitle, priceMin: 5, priceMax: 12, quantity: 2, note: '需无笔记', channel: 'MOCK' },
+    body: { isbn, title: demandTitle, priceMin: 5, priceMax: 12, quantity: 2, note: '需无笔记' },
   });
   const demand = r.demand;
   if (!demand?.id) throw new Error(`求购发布返回异常：${JSON.stringify(r)}`);
-  if (Number(r.fee) !== 4) throw new Error(`2 本求购费用应为 4 元：${r.fee}`);
+  if (demand.status !== 'OPEN' || r.demandStatus !== 'OPEN' || r.needPay !== false) {
+    throw new Error(`免费发布应直接 OPEN 且不调支付：${JSON.stringify(r)}`);
+  }
   p3DemandId = demand.id;
   const list = await api('GET', '/v1/wants?schoolId=1&page=1&size=50', { token: buyerToken });
   if (!(list.records || []).some((x) => x.id === demand.id)) throw new Error('本校求购广场看不到刚发布的需求');
-  return `demand=${demand.id} fee=${r.fee} isbn=${isbn || '无'}`;
+  return `demand=${demand.id} status=OPEN isbn=${isbn || '无'}`;
+});
+
+await step('求购加急置顶（2 元/本 × 册数，mock 直接支付）→ OPEN + boostUntil 且列表置顶', async () => {
+  const r = await api('POST', '/v1/wants', {
+    token: buyerToken,
+    body: {
+      title: `流程求购-加急-${uniq()}`,
+      priceMin: 5,
+      priceMax: 12,
+      quantity: 2,
+      boost: true,
+      channel: 'MOCK',
+    },
+  });
+  const demand = r.demand;
+  if (!demand?.id) throw new Error(`加急求购发布返回异常：${JSON.stringify(r)}`);
+  if (Number(r.fee) !== 4) throw new Error(`2 本加急求购应付 4 元：${r.fee}`);
+  if (r.needPay !== false) throw new Error(`mock 通道加急应当场支付成功：${JSON.stringify(r)}`);
+  if (demand.status !== 'OPEN') throw new Error(`加急支付成功后应 OPEN：${demand.status}`);
+  if (demand.boosted !== true || !demand.boostUntil) throw new Error(`加急未生效：${JSON.stringify(demand)}`);
+  if (Number(demand.boostPrice) !== 2) throw new Error(`加急单价应为 2 元：${demand.boostPrice}`);
+  const list = await api('GET', '/v1/wants?schoolId=1&page=1&size=50', { token: buyerToken });
+  const rows = list.records || [];
+  const boostedIdx = rows.findIndex((x) => x.id === demand.id);
+  const normalIdx = rows.findIndex((x) => x.id === p3DemandId);
+  if (boostedIdx < 0) throw new Error('广场看不到加急求购');
+  if (normalIdx >= 0 && boostedIdx > normalIdx) {
+    throw new Error(`处于加急期的求购应排最前：boostedIdx=${boostedIdx} normalIdx=${normalIdx}`);
+  }
+  await api('POST', `/v1/wants/${demand.id}/close`, { token: buyerToken });
+  return `boostedDemand=${demand.id} fee=${r.fee} boostUntil=${demand.boostUntil} boostedIdx=${boostedIdx}`;
 });
 
 await step('卖家应征 → 买家选中（MATCHED），重复应征 40900', async () => {
@@ -2106,19 +2139,18 @@ await step('求购发布带 ISBN / 成色 / 视频 / 截止时间，图片 8 张
       videoUrl: '/api/v1/files/202612/want-r2.mp4',
       expireAt: `${r2Expire}T23:59:59`,
       images: r2Photos,
-      channel: 'MOCK',
     },
   });
   const d = r.demand;
   if (!d?.id) throw new Error(`求购发布失败：${JSON.stringify(r)}`);
+  if (d.status !== 'OPEN' || r.needPay !== false) throw new Error(`免费发布应直接 OPEN：${JSON.stringify(r)}`);
   if (d.isbn !== matchIsbn) throw new Error(`ISBN 未落库：${d.isbn}`);
   if (d.conditionLevel !== 'LIKE_NEW') throw new Error(`成色未落库：${d.conditionLevel}`);
   if (d.videoUrl !== '/api/v1/files/202612/want-r2.mp4') throw new Error(`视频未落库：${d.videoUrl}`);
   if (!d.expireAt) throw new Error('截止时间未落库');
   if ((d.images || []).length !== 8) throw new Error(`图片应不限张数（8 张），实际 ${(d.images || []).length}`);
-  if (Number(r.fee) !== 4) throw new Error(`2 本求购费用应为 4 元：${r.fee}`);
   r2DemandId = d.id;
-  return `demand=${d.id} isbn=${matchIsbn} images=8`;
+  return `demand=${d.id} status=OPEN isbn=${matchIsbn} images=8`;
 });
 
 await step('广场按 ISBN 精准筛选，卖家视角带「我能卖」匹配数', async () => {

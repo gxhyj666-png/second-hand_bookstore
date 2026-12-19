@@ -25,6 +25,9 @@ CREATE TABLE sys_school (
     level        VARCHAR(16)  NOT NULL DEFAULT 'UNDERGRADUATE' COMMENT '办学层次 UNDERGRADUATE/JUNIOR',
     tags         VARCHAR(64)  NOT NULL DEFAULT '' COMMENT '学校标签，逗号分隔 985/211/双一流',
     student_num  INT          NOT NULL DEFAULT 0 COMMENT '在校生规模（用于渗透率测算）',
+    intro        VARCHAR(1000) NOT NULL DEFAULT '' COMMENT '学校介绍',
+    president    VARCHAR(64)  NOT NULL DEFAULT '' COMMENT '校长',
+    address      VARCHAR(255) NOT NULL DEFAULT '' COMMENT '详细地址',
     status       VARCHAR(16)  NOT NULL DEFAULT 'ENABLED' COMMENT 'ENABLED/DISABLED',
     created_at   DATETIME     NOT NULL DEFAULT CURRENT_TIMESTAMP,
     updated_at   DATETIME     NOT NULL DEFAULT CURRENT_TIMESTAMP ON UPDATE CURRENT_TIMESTAMP,
@@ -64,6 +67,37 @@ CREATE TABLE sys_school_major (
 ) ENGINE=InnoDB DEFAULT CHARSET=utf8mb4 COMMENT='学校专业';
 
 -- -----------------------------------------------------------------------------
+-- 1.2 图书类别字典（v1.4：发布页分类下拉，平台端维护）
+-- -----------------------------------------------------------------------------
+CREATE TABLE sys_category (
+    id         BIGINT      NOT NULL AUTO_INCREMENT,
+    name       VARCHAR(32) NOT NULL COMMENT '类别名称',
+    sort       INT         NOT NULL DEFAULT 0 COMMENT '排序号（越小越靠前）',
+    status     VARCHAR(16) NOT NULL DEFAULT 'ENABLED' COMMENT 'ENABLED/DISABLED',
+    created_at DATETIME    NOT NULL DEFAULT CURRENT_TIMESTAMP,
+    updated_at DATETIME    NOT NULL DEFAULT CURRENT_TIMESTAMP ON UPDATE CURRENT_TIMESTAMP,
+    deleted    TINYINT     NOT NULL DEFAULT 0,
+    PRIMARY KEY (id),
+    KEY idx_sort (sort)
+) ENGINE=InnoDB DEFAULT CHARSET=utf8mb4 COMMENT='图书类别';
+
+-- -----------------------------------------------------------------------------
+-- 1.3 年级字典（v1.4：school_id=0 为平台通用，>0 为某校教务维护）
+-- -----------------------------------------------------------------------------
+CREATE TABLE sys_grade (
+    id         BIGINT      NOT NULL AUTO_INCREMENT,
+    school_id  BIGINT      NOT NULL DEFAULT 0 COMMENT '学校 ID，0=平台通用',
+    name       VARCHAR(32) NOT NULL COMMENT '年级名称',
+    sort       INT         NOT NULL DEFAULT 0 COMMENT '排序号（越小越靠前）',
+    status     VARCHAR(16) NOT NULL DEFAULT 'ENABLED' COMMENT 'ENABLED/DISABLED',
+    created_at DATETIME    NOT NULL DEFAULT CURRENT_TIMESTAMP,
+    updated_at DATETIME    NOT NULL DEFAULT CURRENT_TIMESTAMP ON UPDATE CURRENT_TIMESTAMP,
+    deleted    TINYINT     NOT NULL DEFAULT 0,
+    PRIMARY KEY (id),
+    KEY idx_school (school_id, sort)
+) ENGINE=InnoDB DEFAULT CHARSET=utf8mb4 COMMENT='年级';
+
+-- -----------------------------------------------------------------------------
 -- 2. 用户（学生 / 团长 / 自提点店员 / 管理员 四角色共表）
 -- -----------------------------------------------------------------------------
 CREATE TABLE sys_user (
@@ -98,6 +132,9 @@ CREATE TABLE sys_user (
     pay_alipay_qr VARCHAR(255) NOT NULL DEFAULT '' COMMENT '支付宝收款码图片（卖家上传）',
     verify_state VARCHAR(16)  NOT NULL DEFAULT 'UNVERIFIED' COMMENT 'UNVERIFIED/PENDING/VERIFIED/REJECTED',
     status       VARCHAR(16)  NOT NULL DEFAULT 'NORMAL' COMMENT 'NORMAL/FROZEN',
+    risk_flag    TINYINT      NOT NULL DEFAULT 0 COMMENT '逃单嫌疑（私信风控标记）：0 否 1 是',
+    risk_reason  VARCHAR(255) NOT NULL DEFAULT '' COMMENT '风控标记原因',
+    risk_at      DATETIME     NULL COMMENT '风控标记时间',
     last_login   DATETIME     NULL COMMENT '最后登录时间',
     created_at   DATETIME     NOT NULL DEFAULT CURRENT_TIMESTAMP,
     updated_at   DATETIME     NOT NULL DEFAULT CURRENT_TIMESTAMP ON UPDATE CURRENT_TIMESTAMP,
@@ -767,6 +804,8 @@ CREATE TABLE biz_message (
     msg_type        VARCHAR(16)  NOT NULL DEFAULT 'TEXT' COMMENT 'TEXT/MEET_CARD/REFUND_CARD/SIGN_CARD',
     content         VARCHAR(1000) NOT NULL DEFAULT '',
     ref_id          BIGINT       NOT NULL DEFAULT 0 COMMENT '关联的 meet/refund 主键',
+    risk_level      VARCHAR(16)  NOT NULL DEFAULT 'LOW' COMMENT '私信风控等级 LOW/MID/HIGH',
+    risk_type       VARCHAR(32)  NOT NULL DEFAULT '' COMMENT '风险类型 PHONE/WECHAT/QQ/DOUYIN/CONTACT',
     read_flag       TINYINT      NOT NULL DEFAULT 0,
     created_at      DATETIME     NOT NULL DEFAULT CURRENT_TIMESTAMP,
     PRIMARY KEY (id),
@@ -802,6 +841,9 @@ CREATE TABLE biz_promotion (
     invitee_id  BIGINT       NOT NULL COMMENT '被推广用户 ID',
     promo_code  VARCHAR(16)  NOT NULL,
     source      VARCHAR(16)  NOT NULL DEFAULT 'CODE' COMMENT 'CODE/LINK/QR',
+    review_status VARCHAR(16)  NOT NULL DEFAULT 'PENDING' COMMENT '下线审核状态 PENDING/APPROVED/REJECTED',
+    review_remark VARCHAR(255) NOT NULL DEFAULT '' COMMENT '下线审核备注',
+    reviewed_at  DATETIME     NULL COMMENT '下线审核时间',
     bound_at    DATETIME     NOT NULL DEFAULT CURRENT_TIMESTAMP,
     PRIMARY KEY (id),
     UNIQUE KEY uk_invitee (invitee_id),
@@ -1068,7 +1110,8 @@ CREATE TABLE biz_want_demand (
     quantity    INT           NOT NULL DEFAULT 1 COMMENT '求购册数（服务费按册计）',
     condition_level VARCHAR(16) NOT NULL DEFAULT 'GOOD' COMMENT '期望成色',
     video_url   VARCHAR(255)  NOT NULL DEFAULT '' COMMENT '求购展示视频',
-    status      VARCHAR(16)   NOT NULL DEFAULT 'OPEN' COMMENT 'PENDING_PAY 待支付发布费 / OPEN/MATCHED/CLOSED',
+    boost_until DATETIME      NULL COMMENT '加急置顶到期时间（加急发布支付成功后写入）',
+    status      VARCHAR(16)   NOT NULL DEFAULT 'OPEN' COMMENT 'PENDING_PAY 待支付加急费 / OPEN/MATCHED/CLOSED',
     note        VARCHAR(300)  NOT NULL DEFAULT '',
     expire_at   DATETIME      NULL COMMENT '截止时间，到期自动关闭',
     remind_at   DATETIME      NULL COMMENT '到期提醒时间，为空表示到期前 24 小时',
@@ -1080,7 +1123,8 @@ CREATE TABLE biz_want_demand (
     KEY idx_school_status (school_id, status),
     KEY idx_buyer (buyer_id, status),
     KEY idx_isbn (isbn),
-    KEY idx_expire (status, expire_at)
+    KEY idx_expire (status, expire_at),
+    KEY idx_want_boost (status, boost_until)
 ) ENGINE=InnoDB DEFAULT CHARSET=utf8mb4 COMMENT='求购需求';
 
 -- -----------------------------------------------------------------------------

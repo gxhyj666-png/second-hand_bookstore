@@ -9,6 +9,7 @@ import com.textbook.loop.domain.BizListing;
 import com.textbook.loop.domain.BizOrders;
 import com.textbook.loop.domain.SysCourse;
 import com.textbook.loop.domain.SysCourseTextbook;
+import com.textbook.loop.domain.SysGrade;
 import com.textbook.loop.domain.SysSchool;
 import com.textbook.loop.domain.SysSchoolCollege;
 import com.textbook.loop.domain.SysSchoolMajor;
@@ -19,6 +20,7 @@ import com.textbook.loop.mapper.BizListingMapper;
 import com.textbook.loop.mapper.BizOrdersMapper;
 import com.textbook.loop.mapper.SysCourseMapper;
 import com.textbook.loop.mapper.SysCourseTextbookMapper;
+import com.textbook.loop.mapper.SysGradeMapper;
 import com.textbook.loop.mapper.SysSchoolCollegeMapper;
 import com.textbook.loop.mapper.SysSchoolMajorMapper;
 import com.textbook.loop.mapper.SysSchoolMapper;
@@ -63,6 +65,7 @@ public class AcademicService {
     private final UserRoleService userRoleService;
     private final AdminService adminService;
     private final CatalogService catalogService;
+    private final SysGradeMapper gradeMapper;
 
     public AcademicService(SysUserMapper userMapper, SysVerifyRecordMapper verifyMapper,
                            SysSchoolMapper schoolMapper, SysSchoolCollegeMapper collegeMapper,
@@ -70,7 +73,8 @@ public class AcademicService {
                            SysCourseTextbookMapper mappingMapper, SysTextbookMapper textbookMapper,
                            BizListingMapper listingMapper, BizOrdersMapper ordersMapper,
                            UserRoleService userRoleService, AdminService adminService,
-                           CatalogService catalogService) {
+                           CatalogService catalogService, SysGradeMapper gradeMapper) {
+        this.gradeMapper = gradeMapper;
         this.userMapper = userMapper;
         this.verifyMapper = verifyMapper;
         this.schoolMapper = schoolMapper;
@@ -99,7 +103,16 @@ public class AcademicService {
             }
             return user.getSchoolId();
         }
-        return requested != null && requested > 0 ? requested : defaultSchoolId();
+        if (requested != null && requested <= 0) {
+            throw BizException.badRequest("schoolId 必须大于 0");
+        }
+        if (requested != null) {
+            return requested;
+        }
+        if (user.getSchoolId() != null && user.getSchoolId() > 0) {
+            return user.getSchoolId();
+        }
+        return defaultSchoolId();
     }
 
     private long defaultSchoolId() {
@@ -533,6 +546,291 @@ public class AcademicService {
             rows.add(row);
         }
         return new PageResult<>(rows, result.getTotal(), result.getCurrent(), result.getSize());
+    }
+
+    // ------------------------------------------------------------------ v1.4 学校 / 年级 / 财务
+
+    private SysSchool requireSchool(long schoolId) {
+        SysSchool school = schoolMapper.selectById(schoolId);
+        if (school == null) {
+            throw BizException.notFound("学校不存在");
+        }
+        return school;
+    }
+
+    /** v1.4 获取本校学校信息（含 intro/president/address/studentNum）。 */
+    public Map<String, Object> school(Long userId, Long requestedSchoolId) {
+        long schoolId = schoolIdOf(userId, requestedSchoolId);
+        return schoolView(requireSchool(schoolId));
+    }
+
+    private Map<String, Object> schoolView(SysSchool s) {
+        Map<String, Object> row = new LinkedHashMap<>();
+        row.put("id", s.getId());
+        row.put("name", s.getName());
+        row.put("province", s.getProvince());
+        row.put("city", s.getCity());
+        row.put("district", s.getDistrict());
+        row.put("level", s.getLevel());
+        row.put("batch", s.getBatch());
+        row.put("tags", s.getTags());
+        row.put("latitude", s.getLatitude());
+        row.put("longitude", s.getLongitude());
+        row.put("studentNum", s.getStudentNum());
+        row.put("status", s.getStatus());
+        row.put("intro", s.getIntro() == null ? "" : s.getIntro());
+        row.put("president", s.getPresident() == null ? "" : s.getPresident());
+        row.put("address", s.getAddress() == null ? "" : s.getAddress());
+        return row;
+    }
+
+    /** v1.4 更新本校学校信息（null 或空串保持原值）。 */
+    @Transactional
+    public Map<String, Object> updateSchool(Long userId, Long requestedSchoolId, String intro, String president,
+                                            Integer studentNum, String address) {
+        long schoolId = schoolIdOf(userId, requestedSchoolId);
+        SysSchool s = requireSchool(schoolId);
+        if (intro != null && !intro.isBlank()) {
+            if (intro.length() > 1000) {
+                throw BizException.badRequest("学校介绍不能超过1000字");
+            }
+            s.setIntro(intro.trim());
+        }
+        if (president != null && !president.isBlank()) {
+            if (president.length() > 64) {
+                throw BizException.badRequest("校长姓名不能超过64个字符");
+            }
+            s.setPresident(president.trim());
+        }
+        if (studentNum != null) {
+            if (studentNum < 0) {
+                throw BizException.badRequest("学生人数不能为负数");
+            }
+            s.setStudentNum(studentNum);
+        }
+        if (address != null && !address.isBlank()) {
+            if (address.length() > 255) {
+                throw BizException.badRequest("详细地址不能超过255个字符");
+            }
+            s.setAddress(address.trim());
+        }
+        s.setUpdatedAt(LocalDateTime.now());
+        schoolMapper.updateById(s);
+        return schoolView(s);
+    }
+
+    /** v1.4 本校年级 + 平台通用年级。 */
+    public List<Map<String, Object>> grades(Long userId, Long requestedSchoolId) {
+        long schoolId = schoolIdOf(userId, requestedSchoolId);
+        List<SysGrade> list = gradeMapper.selectList(new LambdaQueryWrapper<SysGrade>()
+                .in(SysGrade::getSchoolId, 0L, schoolId)
+                .orderByAsc(SysGrade::getSort)
+                .orderByAsc(SysGrade::getId));
+        List<Map<String, Object>> rows = new ArrayList<>();
+        for (SysGrade g : list) {
+            long sid = g.getSchoolId() == null ? 0L : g.getSchoolId();
+            Map<String, Object> row = new LinkedHashMap<>();
+            row.put("id", g.getId());
+            row.put("schoolId", sid);
+            row.put("name", g.getName());
+            row.put("sort", g.getSort() == null ? 0 : g.getSort());
+            row.put("status", g.getStatus());
+            row.put("own", sid == schoolId);
+            rows.add(row);
+        }
+        return rows;
+    }
+
+    @Transactional
+    public Map<String, Object> addGrade(Long userId, Long requestedSchoolId, String name, Integer sort) {
+        long schoolId = schoolIdOf(userId, requestedSchoolId);
+        requireSchool(schoolId);
+        String n = requireName(name, "年级名称不能为空");
+        if (n.length() > 32) {
+            throw BizException.badRequest("年级名称不能超过32个字符");
+        }
+        long dup = gradeMapper.selectCount(new LambdaQueryWrapper<SysGrade>()
+                .eq(SysGrade::getSchoolId, schoolId).eq(SysGrade::getName, n));
+        if (dup > 0) {
+            throw BizException.conflict("年级已存在");
+        }
+        SysGrade g = new SysGrade();
+        g.setSchoolId(schoolId);
+        g.setName(n);
+        g.setSort(sort == null ? 0 : sort);
+        g.setStatus("ENABLED");
+        gradeMapper.insert(g);
+        Map<String, Object> row = new LinkedHashMap<>();
+        row.put("id", g.getId());
+        row.put("schoolId", schoolId);
+        row.put("name", g.getName());
+        row.put("sort", g.getSort());
+        row.put("status", g.getStatus());
+        row.put("own", true);
+        return row;
+    }
+
+    @Transactional
+    public Map<String, Object> updateGrade(Long userId, Long requestedSchoolId, Long id, String name,
+                                           Integer sort, String status) {
+        long schoolId = schoolIdOf(userId, requestedSchoolId);
+        SysGrade g = id == null ? null : gradeMapper.selectById(id);
+        if (g == null) {
+            throw BizException.notFound("年级不存在");
+        }
+        long owner = g.getSchoolId() == null ? 0L : g.getSchoolId();
+        if (owner <= 0) {
+            throw BizException.forbidden("平台通用年级不可修改");
+        }
+        if (owner != schoolId) {
+            throw BizException.forbidden("只能修改本校年级");
+        }
+        if (name != null) {
+            String n = name.trim();
+            if (n.isEmpty()) {
+                throw BizException.badRequest("年级名称不能为空");
+            }
+            if (n.length() > 32) {
+                throw BizException.badRequest("年级名称不能超过32个字符");
+            }
+            long dup = gradeMapper.selectCount(new LambdaQueryWrapper<SysGrade>()
+                    .eq(SysGrade::getSchoolId, schoolId).eq(SysGrade::getName, n).ne(SysGrade::getId, id));
+            if (dup > 0) {
+                throw BizException.conflict("年级已存在");
+            }
+            g.setName(n);
+        }
+        if (sort != null) {
+            g.setSort(sort);
+        }
+        if (status != null && !status.isBlank()) {
+            String st = status.trim().toUpperCase();
+            if (!"ENABLED".equals(st) && !"DISABLED".equals(st)) {
+                throw BizException.badRequest("年级状态只能是 ENABLED 或 DISABLED");
+            }
+            g.setStatus(st);
+        }
+        g.setUpdatedAt(LocalDateTime.now());
+        gradeMapper.updateById(g);
+        Map<String, Object> row = new LinkedHashMap<>();
+        row.put("id", g.getId());
+        row.put("schoolId", owner);
+        row.put("name", g.getName());
+        row.put("sort", g.getSort() == null ? 0 : g.getSort());
+        row.put("status", g.getStatus());
+        row.put("own", true);
+        return row;
+    }
+
+    @Transactional
+    public void deleteGrade(Long userId, Long requestedSchoolId, Long id) {
+        long schoolId = schoolIdOf(userId, requestedSchoolId);
+        SysGrade g = id == null ? null : gradeMapper.selectById(id);
+        if (g == null) {
+            throw BizException.notFound("年级不存在");
+        }
+        long owner = g.getSchoolId() == null ? 0L : g.getSchoolId();
+        if (owner <= 0) {
+            throw BizException.forbidden("平台通用年级不可删除");
+        }
+        if (owner != schoolId) {
+            throw BizException.forbidden("只能删除本校年级");
+        }
+        gradeMapper.deleteById(id);
+    }
+
+    /** v1.4 本校财务聚合（全部在 Java 内按月分桶）。 */
+    public Map<String, Object> finance(Long userId, Long requestedSchoolId, Integer months) {
+        long schoolId = schoolIdOf(userId, requestedSchoolId);
+        SysSchool school = requireSchool(schoolId);
+        int n = months == null || months <= 0 ? 6 : Math.min(months, 12);
+        java.time.YearMonth thisMonth = java.time.YearMonth.now();
+        java.time.YearMonth firstMonth = thisMonth.minusMonths(n - 1);
+        LocalDateTime from = firstMonth.atDay(1).atStartOfDay();
+        LocalDateTime to = thisMonth.plusMonths(1).atDay(1).atStartOfDay();
+
+        List<String> validStatus = List.of("MEET_PENDING", "WAIT_VERIFY", "WAIT_CONFIRM", "COMPLETED",
+                "REFUNDING", "REFUND_AGREED", "REFUNDED", "ARBITRATING");
+        List<Long> listingIds = listingsOf(schoolId);
+        List<BizOrders> orders = new ArrayList<>();
+        if (!listingIds.isEmpty()) {
+            orders = ordersMapper.selectList(new LambdaQueryWrapper<BizOrders>()
+                    .in(BizOrders::getListingId, listingIds)
+                    .in(BizOrders::getStatus, validStatus)
+                    .ge(BizOrders::getCreatedAt, from)
+                    .lt(BizOrders::getCreatedAt, to));
+        }
+
+        Map<java.time.YearMonth, Map<String, Object>> buckets = new LinkedHashMap<>();
+        for (int i = 0; i < n; i++) {
+            java.time.YearMonth ym = firstMonth.plusMonths(i);
+            Map<String, Object> b = new LinkedHashMap<>();
+            b.put("key", ym.toString());
+            b.put("label", ym.getYear() + "年" + ym.getMonthValue() + "月");
+            b.put("orderCount", 0);
+            b.put("gmv", BigDecimal.ZERO);
+            b.put("commission", BigDecimal.ZERO);
+            b.put("refundAmount", BigDecimal.ZERO);
+            b.put("net", BigDecimal.ZERO);
+            buckets.put(ym, b);
+        }
+
+        int orderCount = 0;
+        int paidOrderCount = 0;
+        BigDecimal gmv = BigDecimal.ZERO;
+        BigDecimal commission = BigDecimal.ZERO;
+        BigDecimal refundAmount = BigDecimal.ZERO;
+
+        for (BizOrders o : orders) {
+            if (o.getCreatedAt() == null) {
+                continue;
+            }
+            java.time.YearMonth ym = java.time.YearMonth.from(o.getCreatedAt());
+            Map<String, Object> b = buckets.get(ym);
+            if (b == null) {
+                continue;
+            }
+            BigDecimal amount = o.getAmount() == null ? BigDecimal.ZERO : o.getAmount();
+            boolean paid = "PAID".equals(o.getFeeStatus());
+            BigDecimal comm = paid && o.getCommission() != null ? o.getCommission() : BigDecimal.ZERO;
+            boolean refunded = "REFUNDED".equals(o.getStatus());
+            BigDecimal refund = refunded ? amount : BigDecimal.ZERO;
+
+            orderCount++;
+            gmv = gmv.add(amount);
+            commission = commission.add(comm);
+            refundAmount = refundAmount.add(refund);
+            if (paid) {
+                paidOrderCount++;
+            }
+            b.put("orderCount", ((Integer) b.get("orderCount")) + 1);
+            b.put("gmv", ((BigDecimal) b.get("gmv")).add(amount));
+            b.put("commission", ((BigDecimal) b.get("commission")).add(comm));
+            b.put("refundAmount", ((BigDecimal) b.get("refundAmount")).add(refund));
+            b.put("net", ((BigDecimal) b.get("gmv")).subtract((BigDecimal) b.get("refundAmount")));
+        }
+
+        for (Map<String, Object> b : buckets.values()) {
+            b.put("gmv", ((BigDecimal) b.get("gmv")).setScale(2, RoundingMode.HALF_UP));
+            b.put("commission", ((BigDecimal) b.get("commission")).setScale(2, RoundingMode.HALF_UP));
+            b.put("refundAmount", ((BigDecimal) b.get("refundAmount")).setScale(2, RoundingMode.HALF_UP));
+            b.put("net", ((BigDecimal) b.get("net")).setScale(2, RoundingMode.HALF_UP));
+        }
+
+        Map<String, Object> totals = new LinkedHashMap<>();
+        totals.put("orderCount", orderCount);
+        totals.put("paidOrderCount", paidOrderCount);
+        totals.put("gmv", gmv.setScale(2, RoundingMode.HALF_UP));
+        totals.put("commission", commission.setScale(2, RoundingMode.HALF_UP));
+        totals.put("refundAmount", refundAmount.setScale(2, RoundingMode.HALF_UP));
+        totals.put("net", gmv.subtract(refundAmount).setScale(2, RoundingMode.HALF_UP));
+
+        Map<String, Object> out = new LinkedHashMap<>();
+        out.put("schoolId", schoolId);
+        out.put("schoolName", school.getName());
+        out.put("totals", totals);
+        out.put("buckets", new ArrayList<>(buckets.values()));
+        return out;
     }
 
     private static long clampSize(long size) {

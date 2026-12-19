@@ -7,7 +7,9 @@ import com.textbook.loop.common.BizException;
 import com.textbook.loop.common.PageResult;
 import com.textbook.loop.domain.BizCommission;
 import com.textbook.loop.domain.BizGroupBuy;
+import com.textbook.loop.domain.BizConversation;
 import com.textbook.loop.domain.BizListing;
+import com.textbook.loop.domain.BizMessage;
 import com.textbook.loop.domain.BizOrders;
 import com.textbook.loop.domain.BizReview;
 import com.textbook.loop.domain.BizSettlement;
@@ -20,7 +22,9 @@ import com.textbook.loop.domain.SysTextbook;
 import com.textbook.loop.domain.SysUser;
 import com.textbook.loop.mapper.BizCommissionMapper;
 import com.textbook.loop.mapper.BizGroupBuyMapper;
+import com.textbook.loop.mapper.BizConversationMapper;
 import com.textbook.loop.mapper.BizListingMapper;
+import com.textbook.loop.mapper.BizMessageMapper;
 import com.textbook.loop.mapper.BizOrdersMapper;
 import com.textbook.loop.mapper.BizReviewMapper;
 import com.textbook.loop.mapper.BizSettlementMapper;
@@ -73,6 +77,9 @@ public class AdminService {
     private final SysContentAuditMapper auditMapper;
     private final SysUserBanMapper banMapper;
     private final AiContentService aiContentService;
+    private final BizMessageMapper messageMapper;
+    private final BizConversationMapper conversationMapper;
+    private final NoticeService noticeService;
 
     public AdminService(SysUserMapper userMapper, BizListingMapper listingMapper, BizOrdersMapper ordersMapper,
                         SysTextbookMapper textbookMapper, BizTicketMapper ticketMapper,
@@ -82,7 +89,9 @@ public class AdminService {
                         SysCourseMapper courseMapper, BizSettlementMapper settlementMapper,
                         BizCommissionMapper commissionMapper,
                         SysContentAuditMapper auditMapper, SysUserBanMapper banMapper,
-                        AiContentService aiContentService) {
+                        AiContentService aiContentService,
+                        BizMessageMapper messageMapper, BizConversationMapper conversationMapper,
+                        NoticeService noticeService) {
         this.userMapper = userMapper;
         this.listingMapper = listingMapper;
         this.ordersMapper = ordersMapper;
@@ -100,6 +109,9 @@ public class AdminService {
         this.auditMapper = auditMapper;
         this.banMapper = banMapper;
         this.aiContentService = aiContentService;
+        this.messageMapper = messageMapper;
+        this.conversationMapper = conversationMapper;
+        this.noticeService = noticeService;
     }
 
     public Map<String, Object> dashboard() {
@@ -438,12 +450,178 @@ public class AdminService {
     // ------------------------------------------------------------------
 
     public PageResult<SysContentAudit> audits(String status, long page, long size) {
-        return aiContentService.list(status, page, size);
+        return audits(status, null, page, size);
+    }
+
+    /** v1.4：支持按 bizType 筛选（含 MESSAGE） */
+    public PageResult<SysContentAudit> audits(String status, String bizType, long page, long size) {
+        if (bizType == null || bizType.isBlank()) {
+            return aiContentService.list(status, page, size);
+        }
+        var q = new LambdaQueryWrapper<SysContentAudit>()
+                .eq(status != null && !status.isBlank(), SysContentAudit::getStatus, status)
+                .eq(SysContentAudit::getBizType, bizType.trim().toUpperCase())
+                .orderByDesc(SysContentAudit::getId);
+        var p = auditMapper.selectPage(new Page<>(page, size), q);
+        return new PageResult<>(p.getRecords(), p.getTotal(), page, size);
     }
 
     public void reviewAudit(Long adminId, Long id, boolean approved, String reason) {
+        SysContentAudit a = auditMapper.selectById(id);
+        if (a != null && "MESSAGE".equals(a.getBizType())) {
+            reviewMessageAudit(adminId, a, approved, reason);
+            return;
+        }
         aiContentService.review(adminId, id, approved, reason);
         log(adminId, approved ? "AUDIT_APPROVE" : "AUDIT_REJECT", "AUDIT:" + id, approved ? "" : reason);
+    }
+
+    /** v1.4 私信审核：驳回即标记发送者为逃单嫌疑、通知会话双方并记日志 */
+    private void reviewMessageAudit(Long adminId, SysContentAudit a, boolean approved, String reason) {
+        String r = reason == null ? "" : reason.trim();
+        a.setStatus(approved ? "PASS" : "REJECT");
+        a.setReason(approved ? "" : truncate(r, 200));
+        auditMapper.updateById(a);
+        if (!approved) {
+            LocalDateTime now = LocalDateTime.now();
+            if (a.getUserId() != null && a.getUserId() > 0) {
+                SysUser sender = userMapper.selectById(a.getUserId());
+                if (sender != null) {
+                    sender.setRiskFlag(1);
+                    sender.setRiskReason(truncate("私信引流/私下交易：" + r, 255));
+                    sender.setRiskAt(now);
+                    userMapper.updateById(sender);
+                }
+            }
+            notifyMessageParties(a, "私下交易风险提示",
+                    "已标记逃单嫌疑，私下交易无维权凭据，平台不承担纠纷责任。");
+        }
+        log(adminId, approved ? "AUDIT_APPROVE" : "AUDIT_REJECT", "MESSAGE_AUDIT:" + a.getId(),
+                approved ? "" : r);
+    }
+
+    private void notifyMessageParties(SysContentAudit a, String title, String content) {
+        if (a.getBizId() == null || a.getBizId() <= 0) {
+            return;
+        }
+        BizMessage msg = messageMapper.selectById(a.getBizId());
+        if (msg == null || msg.getConversationId() == null) {
+            return;
+        }
+        BizConversation conv = conversationMapper.selectById(msg.getConversationId());
+        Set<Long> targets = new java.util.LinkedHashSet<>();
+        if (conv != null) {
+            if (conv.getBuyerId() != null) {
+                targets.add(conv.getBuyerId());
+            }
+            if (conv.getSellerId() != null) {
+                targets.add(conv.getSellerId());
+            }
+        }
+        if (msg.getSenderId() != null) {
+            targets.add(msg.getSenderId());
+        }
+        for (Long uid : targets) {
+            noticeService.push(uid, "RISK", title, content, "MESSAGE", a.getBizId());
+        }
+    }
+
+    // ------------------------------------------------------------------
+    // v1.4 风控总览 / 风险用户 / 标记
+    // ------------------------------------------------------------------
+
+    public Map<String, Object> riskOverview() {
+        long flaggedUsers = userMapper.selectCount(new LambdaQueryWrapper<SysUser>().eq(SysUser::getRiskFlag, 1));
+        long frozenUsers = userMapper.selectCount(new LambdaQueryWrapper<SysUser>().eq(SysUser::getStatus, "FROZEN"));
+        long pendingAudits = auditMapper.selectCount(new LambdaQueryWrapper<SysContentAudit>()
+                .eq(SysContentAudit::getStatus, "REVIEW"));
+        long pendingMessageAudits = auditMapper.selectCount(new LambdaQueryWrapper<SysContentAudit>()
+                .eq(SysContentAudit::getStatus, "REVIEW").eq(SysContentAudit::getBizType, "MESSAGE"));
+        Map<String, Object> m = new LinkedHashMap<>();
+        m.put("flaggedUsers", flaggedUsers);
+        m.put("frozenUsers", frozenUsers);
+        m.put("pendingAudits", pendingAudits);
+        m.put("pendingMessageAudits", pendingMessageAudits);
+        return m;
+    }
+
+    public PageResult<Map<String, Object>> riskUsers(String keyword, Boolean onlyFlagged, long page, long size) {
+        LambdaQueryWrapper<SysUser> q = new LambdaQueryWrapper<SysUser>()
+                .eq(Boolean.TRUE.equals(onlyFlagged), SysUser::getRiskFlag, 1)
+                .and(keyword != null && !keyword.isBlank(), w -> w
+                        .like(SysUser::getNickname, keyword.trim()).or().like(SysUser::getPhone, keyword.trim()))
+                .orderByDesc(SysUser::getId);
+        Page<SysUser> p = userMapper.selectPage(new Page<>(page, size), q);
+        List<Map<String, Object>> rows = new ArrayList<>();
+        for (SysUser u : p.getRecords()) {
+            Map<String, Object> row = new LinkedHashMap<>();
+            row.put("id", u.getId());
+            row.put("nickname", u.getNickname());
+            row.put("phone", u.getPhone());
+            row.put("role", u.getRole());
+            row.put("schoolId", u.getSchoolId());
+            row.put("creditScore", u.getCreditScore());
+            row.put("status", u.getStatus());
+            row.put("riskFlag", u.getRiskFlag() == null ? 0 : u.getRiskFlag());
+            row.put("riskReason", u.getRiskReason());
+            row.put("riskAt", u.getRiskAt());
+            row.put("createdAt", u.getCreatedAt());
+            rows.add(row);
+        }
+        return new PageResult<>(rows, p.getTotal(), page, size);
+    }
+
+    @Transactional
+    public Map<String, Object> flagRiskUser(Long adminId, Long userId, boolean flagged, String reason,
+                                            Boolean hideListings) {
+        SysUser user = userMapper.selectById(userId);
+        if (user == null) {
+            throw BizException.notFound("用户不存在");
+        }
+        LocalDateTime now = LocalDateTime.now();
+        String r = reason == null ? "" : reason.trim();
+        if (flagged) {
+            user.setRiskFlag(1);
+            user.setRiskReason(truncate(r, 255));
+            user.setRiskAt(now);
+        } else {
+            user.setRiskFlag(0);
+            user.setRiskReason("");
+            user.setRiskAt(null);
+        }
+        userMapper.updateById(user);
+        int hidden = 0;
+        if (flagged && Boolean.TRUE.equals(hideListings)) {
+            hidden = listingMapper.update(null, new com.baomidou.mybatisplus.core.conditions.update.LambdaUpdateWrapper<BizListing>()
+                    .eq(BizListing::getSellerId, userId)
+                    .eq(BizListing::getStatus, "ON_SALE")
+                    .set(BizListing::getStatus, "OFFLINE")
+                    .set(BizListing::getRejectReason, "风控隐藏：涉嫌私下交易"));
+        }
+        log(adminId, flagged ? "RISK_FLAG" : "RISK_UNFLAG", "USER:" + userId,
+                flagged ? (r + (hidden > 0 ? "（下架 " + hidden + " 件）" : "")) : "取消标记");
+        if (flagged) {
+            noticeService.push(userId, "RISK", "风险标记提醒",
+                    "您的账号已被标记为逃单嫌疑" + (r.isEmpty() ? "" : "：" + r)
+                            + "。请通过平台下单，私下交易无维权凭据。", "USER", userId);
+        } else {
+            noticeService.push(userId, "RISK", "风险解除提醒", "您的账号风险标记已解除。", "USER", userId);
+        }
+        Map<String, Object> m = new LinkedHashMap<>();
+        m.put("id", user.getId());
+        m.put("nickname", user.getNickname());
+        m.put("riskFlag", user.getRiskFlag());
+        m.put("riskReason", user.getRiskReason());
+        m.put("riskAt", user.getRiskAt());
+        m.put("hiddenListings", hidden);
+        return m;
+    }
+
+    private String truncate(String s, int max) {
+        if (s == null) {
+            return "";
+        }
+        return s.length() <= max ? s : s.substring(0, max);
     }
 
     public PageResult<SysUserBan> bans(String status, long page, long size) {

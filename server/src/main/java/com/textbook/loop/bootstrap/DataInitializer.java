@@ -55,6 +55,8 @@ public class DataInitializer implements CommandLineRunner {
             migratePaymentPayUrl();
             migrateMerchantOwnership();
             migrateRefundRejectReason();
+            migrateV14();
+            seedBaseData();
             return;
         }
         long schoolId = 1L;
@@ -199,6 +201,8 @@ public class DataInitializer implements CommandLineRunner {
         seedGrowthDemo(buyerId, sellerId, clerkId, operatorId);
         seedP3Demo(buyerId, sellerId);
         seedDemoAccountMatrix();
+        migrateV14();
+        seedBaseData();
 
         log.info("示例数据初始化完成：admin/13800000001 admin123；其余账号密码 123456；团长陈班长 13800000005，接龙码 JY2026");
     }
@@ -867,6 +871,97 @@ public class DataInitializer implements CommandLineRunner {
                     "alter table biz_orders add column collect_seller_at datetime null");
         } catch (RuntimeException e) {
             log.warn("订单收款确认字段迁移跳过：{}", e.getMessage());
+        }
+    }
+
+    /**
+     * v1.4 增量：新增 sys_category / sys_grade 两表，补学校介绍/校长/地址、用户风控、
+     * 求购置顶到期、私信风险等级、下线审核等列（幂等，H2 / MySQL 通用）。
+     */
+    private void migrateV14() {
+        try {
+            jdbc.execute("create table if not exists sys_category ("
+                    + "id bigint not null auto_increment, name varchar(32) not null, "
+                    + "sort int not null default 0, status varchar(16) not null default 'ENABLED', "
+                    + "created_at datetime not null default current_timestamp, "
+                    + "updated_at datetime not null default current_timestamp, "
+                    + "deleted tinyint not null default 0, primary key (id))");
+            jdbc.execute("create table if not exists sys_grade ("
+                    + "id bigint not null auto_increment, school_id bigint not null default 0, "
+                    + "name varchar(32) not null, sort int not null default 0, "
+                    + "status varchar(16) not null default 'ENABLED', "
+                    + "created_at datetime not null default current_timestamp, "
+                    + "updated_at datetime not null default current_timestamp, "
+                    + "deleted tinyint not null default 0, primary key (id))");
+        } catch (RuntimeException e) {
+            log.warn("v1.4 建表跳过：{}", e.getMessage());
+        }
+        try {
+            addColumnIfMissing("sys_school", "intro",
+                    "alter table sys_school add column intro varchar(1000) not null default ''");
+            addColumnIfMissing("sys_school", "president",
+                    "alter table sys_school add column president varchar(64) not null default ''");
+            addColumnIfMissing("sys_school", "address",
+                    "alter table sys_school add column address varchar(255) not null default ''");
+            addColumnIfMissing("sys_user", "risk_flag",
+                    "alter table sys_user add column risk_flag tinyint not null default 0");
+            addColumnIfMissing("sys_user", "risk_reason",
+                    "alter table sys_user add column risk_reason varchar(255) not null default ''");
+            addColumnIfMissing("sys_user", "risk_at",
+                    "alter table sys_user add column risk_at datetime null");
+            addColumnIfMissing("biz_want_demand", "boost_until",
+                    "alter table biz_want_demand add column boost_until datetime null");
+            addColumnIfMissing("biz_message", "risk_level",
+                    "alter table biz_message add column risk_level varchar(16) not null default 'LOW'");
+            addColumnIfMissing("biz_message", "risk_type",
+                    "alter table biz_message add column risk_type varchar(32) not null default ''");
+            addColumnIfMissing("biz_promotion", "review_status",
+                    "alter table biz_promotion add column review_status varchar(16) not null default 'PENDING'");
+            addColumnIfMissing("biz_promotion", "review_remark",
+                    "alter table biz_promotion add column review_remark varchar(255) not null default ''");
+            addColumnIfMissing("biz_promotion", "reviewed_at",
+                    "alter table biz_promotion add column reviewed_at datetime null");
+        } catch (RuntimeException e) {
+            log.warn("v1.4 补列跳过：{}", e.getMessage());
+        }
+        createIndexQuietly("sys_category", "sys_category_idx_sort", "sort");
+        createIndexQuietly("sys_grade", "sys_grade_idx_school", "school_id, sort");
+        createIndexQuietly("biz_want_demand", "biz_want_demand_idx_want_boost", "status, boost_until");
+    }
+
+    /** 建索引失败（已存在 / MySQL 不支持 if not exists）不影响启动。 */
+    private void createIndexQuietly(String table, String index, String columns) {
+        try {
+            jdbc.execute("create index if not exists " + index + " on " + table + " (" + columns + ")");
+        } catch (RuntimeException ignored) {
+            // 索引非查询正确性关键；MySQL 的索引由 deploy/update-server.sh 负责
+        }
+    }
+
+    /** v1.4 首启种子：图书类别 6 条（表为空才插）、平台通用年级 5 条（无 school_id=0 行才插）。 */
+    private void seedBaseData() {
+        try {
+            Long cats = jdbc.queryForObject("select count(*) from sys_category", Long.class);
+            if (cats == null || cats == 0) {
+                String[] names = {"公共课教材", "专业课教材", "考研考证", "语言学习", "文学小说", "其他"};
+                for (int i = 0; i < names.length; i++) {
+                    jdbc.update("insert into sys_category (name, sort, status) values (?,?,?)",
+                            names[i], i + 1, "ENABLED");
+                }
+                log.info("v1.4 种子：图书类别 6 条");
+            }
+            Long grades = jdbc.queryForObject(
+                    "select count(*) from sys_grade where school_id=0 and deleted=0", Long.class);
+            if (grades == null || grades == 0) {
+                String[] names = {"大一", "大二", "大三", "大四", "研究生"};
+                for (int i = 0; i < names.length; i++) {
+                    jdbc.update("insert into sys_grade (school_id, name, sort, status) values (?,?,?,?)",
+                            0L, names[i], i + 1, "ENABLED");
+                }
+                log.info("v1.4 种子：平台通用年级 5 条");
+            }
+        } catch (RuntimeException e) {
+            log.warn("v1.4 种子跳过：{}", e.getMessage());
         }
     }
 

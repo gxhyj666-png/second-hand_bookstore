@@ -125,25 +125,65 @@
         <p class="muted popup-tip">
           {{ school.loc?.label === '当前位置' ? '已按你的位置排序' : `当前按「${school.loc?.label || '默认位置'}」计算距离` }}
         </p>
-        <div class="school-list">
+
+        <!-- 城市切换：按 province/city 归组，选中后只展示该城市的学校 -->
+        <div v-if="cityOptions.length" class="city-chips">
           <button
-            v-for="s in school.list"
-            :key="s.id"
             type="button"
+            class="city-chip"
+            :class="{ active: activeCity === '' }"
+            @click="pickCity('')"
+          >全部城市</button>
+          <button
+            v-for="c in cityOptions"
+            :key="c.key"
+            type="button"
+            class="city-chip"
+            :class="{ active: activeCity === c.key }"
+            @click="pickCity(c.key)"
+          >
+            {{ c.label }}<em v-if="c.count > 1">{{ c.count }}</em>
+          </button>
+        </div>
+        <p v-else-if="school.list.length" class="muted popup-tip">暂未维护城市信息，展示全部学校</p>
+
+        <div class="school-list">
+          <div
+            v-for="s in filteredSchools"
+            :key="s.id"
             class="school-item"
             :class="{ active: s.id === school.id }"
-            @click="chooseSchool(s)"
           >
-            <span class="school-main">
-              <strong>{{ s.name }}</strong>
-              <small class="muted">{{ [s.city, s.district].filter(Boolean).join(' · ') }}</small>
-            </span>
-            <span class="school-meta">
-              <em v-if="s.distanceKm != null">{{ s.distanceKm }} km</em>
-              <van-icon v-if="s.id === school.id" name="success" />
-            </span>
-          </button>
+            <div class="school-row">
+              <button type="button" class="school-main" @click="chooseSchool(s)">
+                <strong>{{ s.name }}</strong>
+                <small class="muted">{{ [s.province, s.city, s.district].filter(Boolean).join(' · ') }}</small>
+                <span v-if="s.batch || s.level || s.studentNum" class="school-badges">
+                  <em v-if="s.batch">{{ s.batch }}</em>
+                  <em v-if="s.level">{{ s.level }}</em>
+                  <em v-if="s.studentNum">学生 {{ formatStudentNum(s.studentNum) }} 人</em>
+                </span>
+                <span v-if="schoolTags(s).length" class="school-tags">
+                  <em v-for="t in schoolTags(s)" :key="t">{{ t }}</em>
+                </span>
+              </button>
+              <span class="school-meta">
+                <em v-if="s.distanceKm != null">{{ s.distanceKm }} km</em>
+                <van-icon v-if="s.id === school.id" name="success" />
+                <button type="button" class="detail-btn" @click="toggleDetail(s)">
+                  {{ expandedId === s.id ? '收起' : '详情' }}
+                </button>
+              </span>
+            </div>
+            <div v-if="expandedId === s.id" class="school-detail">
+              <p v-if="s.intro"><span>学校介绍</span>{{ s.intro }}</p>
+              <p v-if="s.president"><span>校长</span>{{ s.president }}</p>
+              <p v-if="s.address"><span>地址</span>{{ s.address }}</p>
+              <p v-if="!s.intro && !s.president && !s.address" class="muted">学校暂未补充介绍、校长与地址信息</p>
+            </div>
+          </div>
           <p v-if="!school.list.length" class="muted popup-tip">附近暂时没有入驻学校</p>
+          <p v-else-if="!filteredSchools.length" class="muted popup-tip">该城市暂时没有入驻学校</p>
         </div>
       </div>
     </van-popup>
@@ -151,7 +191,7 @@
 </template>
 
 <script setup>
-import { computed, onActivated, onMounted, ref } from 'vue'
+import { computed, onActivated, onMounted, ref, watch } from 'vue'
 import { useRouter } from 'vue-router'
 import { showToast } from 'vant'
 import { catalogApi, groupBuyApi } from '@/api'
@@ -168,9 +208,82 @@ const router = useRouter()
 const store = useUserStore()
 const school = useSchoolStore()
 const showSchools = ref(false)
+/** 城市筛选：'' 表示全部城市；key 为「省|市」，与后端 province/city 字段对齐 */
+const activeCity = ref('')
+/** 展开学校详情的学校 id */
+const expandedId = ref(null)
+
+const cityKeyOf = (s) => `${s?.province || ''}|${s?.city || ''}`
+
+// 按 province/city 归组，保留首次出现顺序；没有城市字段的学校归到「其他」
+const cityOptions = computed(() => {
+  const map = new Map()
+  for (const s of school.list || []) {
+    if (!s || !s.id) continue
+    const key = s.city || s.province ? cityKeyOf(s) : '__other__'
+    if (!map.has(key)) {
+      const label = s.city || s.province || '其他'
+      map.set(key, { key, label, count: 0 })
+    }
+    map.get(key).count += 1
+  }
+  return Array.from(map.values())
+})
+
+const filteredSchools = computed(() => {
+  const all = school.list || []
+  if (!activeCity.value) return all
+  if (activeCity.value === '__other__') return all.filter((s) => !(s.city || s.province))
+  return all.filter((s) => cityKeyOf(s) === activeCity.value)
+})
+
+// 学校列表加载后默认定位到当前学校所在城市；用户已手动选过城市则不覆盖
+watch(
+  () => school.list,
+  (list) => {
+    if (!Array.isArray(list) || !list.length) return
+    if (activeCity.value) return
+    const cur = list.find((s) => s.id === school.id) || list[0]
+    if (cur) activeCity.value = cur.city || cur.province ? cityKeyOf(cur) : ''
+  },
+  { immediate: true }
+)
+
+function pickCity(key) {
+  activeCity.value = key
+  expandedId.value = null
+}
+
+function toggleDetail(s) {
+  expandedId.value = expandedId.value === s.id ? null : s.id
+}
+
+/** 学校标签后端可能是字符串（逗号/顿号分隔）或数组，这里统一成数组 */
+function schoolTags(s) {
+  const raw = s?.tags
+  if (Array.isArray(raw)) return raw.map((t) => String(t).trim()).filter(Boolean)
+  if (typeof raw === 'string') {
+    return raw
+      .split(/[,，、;；\s]+/)
+      .map((t) => t.trim())
+      .filter(Boolean)
+  }
+  return []
+}
+
+function formatStudentNum(n) {
+  const num = Number(n)
+  if (!Number.isFinite(num) || num <= 0) return ''
+  if (num >= 10000) {
+    const w = (num / 10000).toFixed(1).replace(/\.0$/, '')
+    return `${w} 万`
+  }
+  return String(Math.round(num))
+}
 
 function openSchools() {
   showSchools.value = true
+  expandedId.value = null
   if (!school.list.length) school.load()
 }
 
@@ -680,33 +793,73 @@ onActivated(() => {
   margin: 6px 0 10px;
   font-size: 12px;
 }
+.city-chips {
+  display: flex;
+  gap: 6px;
+  overflow-x: auto;
+  padding: 2px 0 10px;
+  -webkit-overflow-scrolling: touch;
+}
+.city-chip {
+  flex: none;
+  border: 1px solid var(--line);
+  background: #fff;
+  color: var(--ink-2);
+  font-size: 12px;
+  padding: 4px 11px;
+  border-radius: 999px;
+  cursor: pointer;
+}
+.city-chip em {
+  font-style: normal;
+  margin-left: 3px;
+  font-size: 10px;
+  color: var(--muted);
+}
+.city-chip.active {
+  border-color: var(--brand);
+  color: var(--brand);
+  background: var(--brand-weak);
+  font-weight: 600;
+}
+.city-chip.active em {
+  color: var(--brand);
+}
 .school-list {
   display: flex;
   flex-direction: column;
   gap: 8px;
 }
 .school-item {
-  display: flex;
-  align-items: center;
-  justify-content: space-between;
-  gap: 10px;
-  width: 100%;
   padding: 12px;
   border-radius: 12px;
   border: 1px solid var(--line);
   background: #fff;
-  text-align: left;
-  cursor: pointer;
 }
 .school-item.active {
   border-color: var(--brand);
   background: var(--brand-weak);
 }
+.school-row {
+  display: flex;
+  align-items: flex-start;
+  justify-content: space-between;
+  gap: 10px;
+}
 .school-main {
+  flex: 1;
   display: flex;
   flex-direction: column;
-  gap: 2px;
+  align-items: flex-start;
+  gap: 3px;
   min-width: 0;
+  padding: 0;
+  border: 0;
+  background: none;
+  text-align: left;
+  cursor: pointer;
+  color: inherit;
+  font: inherit;
 }
 .school-main strong {
   font-size: 14px;
@@ -714,10 +867,36 @@ onActivated(() => {
 .school-main small {
   font-size: 12px;
 }
+.school-badges,
+.school-tags {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 4px;
+  margin-top: 2px;
+}
+.school-badges em {
+  font-style: normal;
+  font-size: 10px;
+  line-height: 1.6;
+  padding: 0 6px;
+  border-radius: 6px;
+  background: #f2f7f3;
+  color: #4a6b58;
+}
+.school-tags em {
+  font-style: normal;
+  font-size: 10px;
+  line-height: 1.6;
+  padding: 0 6px;
+  border-radius: 999px;
+  background: #eef3ff;
+  color: #3b6fd4;
+}
 .school-meta {
   display: flex;
-  align-items: center;
-  gap: 6px;
+  flex-direction: column;
+  align-items: flex-end;
+  gap: 4px;
   color: var(--brand);
   font-size: 12px;
   flex: none;
@@ -725,4 +904,36 @@ onActivated(() => {
 .school-meta em {
   font-style: normal;
   color: var(--muted);
+}
+.detail-btn {
+  border: 1px solid var(--line);
+  background: #fff;
+  color: var(--brand);
+  font-size: 11px;
+  padding: 2px 8px;
+  border-radius: 999px;
+  cursor: pointer;
+  white-space: nowrap;
+}
+.school-detail {
+  margin-top: 10px;
+  padding-top: 10px;
+  border-top: 1px dashed var(--line);
+  font-size: 12px;
+  line-height: 1.6;
+  color: var(--ink-2);
+  word-break: break-word;
+}
+.school-detail p {
+  margin: 0 0 6px;
+  white-space: pre-wrap;
+}
+.school-detail p:last-child {
+  margin-bottom: 0;
+}
+.school-detail p > span {
+  display: inline-block;
+  margin-right: 6px;
+  color: var(--muted);
+  font-size: 11px;
 }</style>

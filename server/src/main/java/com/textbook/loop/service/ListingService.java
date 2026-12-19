@@ -12,7 +12,12 @@ import org.springframework.transaction.annotation.Transactional;
 
 import java.math.BigDecimal;
 import java.time.LocalDateTime;
+import java.util.ArrayList;
+import java.util.HashMap;
+import java.util.LinkedHashSet;
 import java.util.List;
+import java.util.Map;
+import java.util.Set;
 
 /**
  * 商品发布、检索、收藏、埋点。
@@ -209,6 +214,19 @@ public class ListingService {
                                          String condition, String sort, Long sellerId,
                                          BigDecimal minPrice, BigDecimal maxPrice, Long schoolId,
                                          String scope, long page, long size) {
+        return search(currentUserId, textbookId, courseId, keyword, condition, sort, sellerId,
+                minPrice, maxPrice, schoolId, scope, null, null, page, size);
+    }
+
+    /**
+     * v1.4 带经纬度的检索：新增 sort=distance（按用户位置到商品所属学校的 Haversine 距离升序，
+     * 无坐标或无经纬度参数时退回默认排序）、sort=condition（成色 NEW→POOR）、sort=oldest（最早上架）。
+     * distance 在 Java 内排序并手动分页（与 SchoolService 口径一致，不写 SQL 日期/距离函数）。
+     */
+    public PageResult<BizListing> search(Long currentUserId, Long textbookId, Long courseId, String keyword,
+                                         String condition, String sort, Long sellerId,
+                                         BigDecimal minPrice, BigDecimal maxPrice, Long schoolId,
+                                         String scope, Double lat, Double lng, long page, long size) {
         List<Long> scopeSchoolIds = resolveScopeSchoolIds(schoolId, scope);
         LambdaQueryWrapper<BizListing> q = new LambdaQueryWrapper<BizListing>()
                 .eq(BizListing::getStatus, "ON_SALE")
@@ -222,16 +240,134 @@ public class ListingService {
                 .le(maxPrice != null, BizListing::getPrice, maxPrice)
                 .like(keyword != null && !keyword.isBlank(), BizListing::getTitle, keyword)
                 .ne(currentUserId != null, BizListing::getSellerId, currentUserId);
+        String s = sort == null ? "relevance" : sort.trim().toLowerCase();
+        boolean distanceSort = "distance".equals(s) && lat != null && lng != null
+                && lat >= -90 && lat <= 90 && lng >= -180 && lng <= 180;
+        if (distanceSort) {
+            List<BizListing> all = listingMapper.selectList(q);
+            Map<Long, double[]> coords = schoolCoords(all, schoolId);
+            boolean anyCoord = all.stream().anyMatch(l -> coordOf(coords, l.getSchoolId(), schoolId) != null);
+            if (!anyCoord) {
+                // 无任何学校坐标时退回默认排序（加急优先 → 最新 → id 倒序），同样手动分页
+                all.sort((a, b) -> {
+                    LocalDateTime ba = a.getBoostUntil();
+                    LocalDateTime bb = b.getBoostUntil();
+                    if (ba != null && bb == null) {
+                        return -1;
+                    }
+                    if (ba == null && bb != null) {
+                        return 1;
+                    }
+                    if (ba != null && bb != null && !ba.equals(bb)) {
+                        return bb.compareTo(ba);
+                    }
+                    LocalDateTime pa = a.getPublishedAt();
+                    LocalDateTime pb = b.getPublishedAt();
+                    if (pa != null && pb != null && !pa.equals(pb)) {
+                        return pb.compareTo(pa);
+                    }
+                    long ia = a.getId() == null ? 0 : a.getId();
+                    long ib = b.getId() == null ? 0 : b.getId();
+                    return Long.compare(ib, ia);
+                });
+                int p = (int) Math.max(1, page);
+                int sz = (int) Math.max(1, Math.min(size, 50));
+                int total = all.size();
+                int from = (int) Math.min((long) (p - 1) * sz, total);
+                int to = (int) Math.min((long) from + sz, total);
+                List<BizListing> records = from >= to ? new ArrayList<>() : new ArrayList<>(all.subList(from, to));
+                return new PageResult<>(records, total, p, sz);
+            }
+            double userLat = lat;
+            double userLng = lng;
+            all.sort((a, b) -> {
+                double da = distanceTo(userLat, userLng, coordOf(coords, a.getSchoolId(), schoolId));
+                double db = distanceTo(userLat, userLng, coordOf(coords, b.getSchoolId(), schoolId));
+                int c = Double.compare(da, db);
+                if (c != 0) {
+                    return c;
+                }
+                // 同距离时加急优先，再按最新
+                LocalDateTime ba = a.getBoostUntil();
+                LocalDateTime bb = b.getBoostUntil();
+                if (ba != null && bb == null) {
+                    return -1;
+                }
+                if (ba == null && bb != null) {
+                    return 1;
+                }
+                if (ba != null && bb != null && !ba.equals(bb)) {
+                    return bb.compareTo(ba);
+                }
+                long ia = a.getId() == null ? 0 : a.getId();
+                long ib = b.getId() == null ? 0 : b.getId();
+                return Long.compare(ib, ia);
+            });
+            int p = (int) Math.max(1, page);
+            int sz = (int) Math.max(1, size);
+            int total = all.size();
+            int from = (int) Math.min((long) (p - 1) * sz, total);
+            int to = (int) Math.min((long) from + sz, total);
+            List<BizListing> records = from >= to ? new ArrayList<>() : new ArrayList<>(all.subList(from, to));
+            return new PageResult<>(records, total, p, sz);
+        }
         applySort(q, sort);
         return PageResult.of(listingMapper.selectPage(Page.of(page, size), q));
     }
 
+    private Map<Long, double[]> schoolCoords(List<BizListing> all, Long schoolId) {
+        Set<Long> ids = new LinkedHashSet<>();
+        for (BizListing l : all) {
+            if (l.getSchoolId() != null) {
+                ids.add(l.getSchoolId());
+            }
+        }
+        if (schoolId != null && schoolId > 0) {
+            ids.add(schoolId);
+        }
+        Map<Long, double[]> map = new HashMap<>();
+        if (!ids.isEmpty()) {
+            for (SysSchool sc : schoolMapper.selectBatchIds(ids)) {
+                if (sc.getLatitude() != null && sc.getLongitude() != null) {
+                    map.put(sc.getId(), new double[]{sc.getLatitude().doubleValue(), sc.getLongitude().doubleValue()});
+                }
+            }
+        }
+        return map;
+    }
+
+    private static double[] coordOf(Map<Long, double[]> coords, Long listingSchoolId, Long currentSchoolId) {
+        double[] c = listingSchoolId == null ? null : coords.get(listingSchoolId);
+        if (c == null && currentSchoolId != null) {
+            c = coords.get(currentSchoolId);
+        }
+        return c;
+    }
+
+    private static double distanceTo(double lat, double lng, double[] target) {
+        if (target == null) {
+            return Double.MAX_VALUE;
+        }
+        return SchoolService.distanceKm(lat, lng, target[0], target[1]);
+    }
+
     private void applySort(LambdaQueryWrapper<BizListing> q, String sort) {
-        String s = sort == null ? "relevance" : sort;
-        // 加急只影响「综合/最新/最热」；价格排序必须严格按价格，否则用户按价格比价会被置顶商品打断
+        String s = sort == null ? "relevance" : sort.trim().toLowerCase();
+        // 加急只影响「综合/最新/最热」；价格/成色/时间/距离排序必须严格
         switch (s) {
             case "price_asc" -> q.orderByAsc(BizListing::getPrice);
             case "price_desc" -> q.orderByDesc(BizListing::getPrice);
+            case "oldest" -> {
+                q.orderByAsc(BizListing::getPublishedAt);
+                q.orderByAsc(BizListing::getId);
+                return;
+            }
+            case "condition" -> {
+                // 成色新→旧：NEW→LIKE_NEW→GOOD→FAIR→POOR（SQL CASE，H2/MySQL 通用）
+                q.last("ORDER BY CASE condition_level WHEN 'NEW' THEN 1 WHEN 'LIKE_NEW' THEN 2"
+                        + " WHEN 'GOOD' THEN 3 WHEN 'FAIR' THEN 4 WHEN 'POOR' THEN 5 ELSE 6 END ASC, id DESC");
+                return;
+            }
             case "hot" -> {
                 // 加急商品（boost_until 未过期）排最前；DESC 下 NULL 排最后，H2/MySQL 行为一致
                 q.orderByDesc(BizListing::getBoostUntil);
@@ -488,14 +624,22 @@ public class ListingService {
         if ("school".equals(s) || "本校".equals(s)) {
             return List.of(schoolId);
         }
+        boolean district = "district".equals(s) || "本区".equals(s);
         boolean city = "city".equals(s) || "全市".equals(s);
         boolean province = "province".equals(s) || "全省".equals(s);
-        if (!city && !province) {
+        if (!city && !province && !district) {
             return List.of(schoolId);
         }
         LambdaQueryWrapper<SysSchool> q = new LambdaQueryWrapper<SysSchool>()
                 .eq(SysSchool::getStatus, "ENABLED");
-        if (city) {
+        if (district) {
+            if (self.getDistrict() == null || self.getDistrict().isBlank()) {
+                return List.of(schoolId);
+            }
+            q.eq(SysSchool::getProvince, self.getProvince())
+                    .eq(SysSchool::getCity, self.getCity())
+                    .eq(SysSchool::getDistrict, self.getDistrict());
+        } else if (city) {
             q.eq(SysSchool::getCity, self.getCity());
         } else {
             q.eq(SysSchool::getProvince, self.getProvince());

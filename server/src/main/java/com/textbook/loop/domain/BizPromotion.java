@@ -30,5 +30,14 @@ public class BizPromotion implements Serializable {
     /** CODE/LINK/QR */
     private String source;
 
+    /** 下线审核状态 PENDING/APPROVED/REJECTED */
+    private String reviewStatus;
+
+    /** 下线审核备注 */
+    private String reviewRemark;
+
+    /** 下线审核时间 */
+    private LocalDateTime reviewedAt;
+
     private LocalDateTime boundAt;
 }

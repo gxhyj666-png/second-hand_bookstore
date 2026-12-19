@@ -26,6 +26,9 @@ CREATE TABLE IF NOT EXISTS sys_school (
     level        VARCHAR(16)  NOT NULL DEFAULT 'UNDERGRADUATE',
     tags         VARCHAR(64)  NOT NULL DEFAULT '',
     student_num  INT          NOT NULL DEFAULT 0,
+    intro        VARCHAR(1000) NOT NULL DEFAULT '',
+    president    VARCHAR(64)  NOT NULL DEFAULT '',
+    address      VARCHAR(255) NOT NULL DEFAULT '',
     status       VARCHAR(16)  NOT NULL DEFAULT 'ENABLED',
     created_at   DATETIME     NOT NULL DEFAULT CURRENT_TIMESTAMP,
     updated_at   DATETIME     NOT NULL DEFAULT CURRENT_TIMESTAMP,
@@ -53,6 +56,35 @@ CREATE TABLE IF NOT EXISTS sys_school_major (
     college_id BIGINT      NOT NULL,
     name       VARCHAR(64) NOT NULL,
     sort_no    INT         NOT NULL DEFAULT 0,
+    created_at DATETIME    NOT NULL DEFAULT CURRENT_TIMESTAMP,
+    updated_at DATETIME    NOT NULL DEFAULT CURRENT_TIMESTAMP,
+    deleted    TINYINT     NOT NULL DEFAULT 0,
+    PRIMARY KEY (id)
+);
+
+-- -----------------------------------------------------------------------------
+-- 1.2 图书类别字典（v1.4：发布页分类下拉，平台端维护）
+-- -----------------------------------------------------------------------------
+CREATE TABLE IF NOT EXISTS sys_category (
+    id         BIGINT      NOT NULL AUTO_INCREMENT,
+    name       VARCHAR(32) NOT NULL,
+    sort       INT         NOT NULL DEFAULT 0,
+    status     VARCHAR(16) NOT NULL DEFAULT 'ENABLED',
+    created_at DATETIME    NOT NULL DEFAULT CURRENT_TIMESTAMP,
+    updated_at DATETIME    NOT NULL DEFAULT CURRENT_TIMESTAMP,
+    deleted    TINYINT     NOT NULL DEFAULT 0,
+    PRIMARY KEY (id)
+);
+
+-- -----------------------------------------------------------------------------
+-- 1.3 年级字典（v1.4：school_id=0 为平台通用，>0 为某校教务维护）
+-- -----------------------------------------------------------------------------
+CREATE TABLE IF NOT EXISTS sys_grade (
+    id         BIGINT      NOT NULL AUTO_INCREMENT,
+    school_id  BIGINT      NOT NULL DEFAULT 0,
+    name       VARCHAR(32) NOT NULL,
+    sort       INT         NOT NULL DEFAULT 0,
+    status     VARCHAR(16) NOT NULL DEFAULT 'ENABLED',
     created_at DATETIME    NOT NULL DEFAULT CURRENT_TIMESTAMP,
     updated_at DATETIME    NOT NULL DEFAULT CURRENT_TIMESTAMP,
     deleted    TINYINT     NOT NULL DEFAULT 0,
@@ -94,6 +126,9 @@ CREATE TABLE IF NOT EXISTS sys_user (
     pay_alipay_qr VARCHAR(255) NOT NULL DEFAULT '',
     verify_state VARCHAR(16)  NOT NULL DEFAULT 'UNVERIFIED',
     status       VARCHAR(16)  NOT NULL DEFAULT 'NORMAL',
+    risk_flag    TINYINT      NOT NULL DEFAULT 0,
+    risk_reason  VARCHAR(255) NOT NULL DEFAULT '',
+    risk_at      DATETIME     NULL,
     last_login   DATETIME     NULL,
     created_at   DATETIME     NOT NULL DEFAULT CURRENT_TIMESTAMP,
     updated_at   DATETIME     NOT NULL DEFAULT CURRENT_TIMESTAMP,
@@ -710,6 +745,8 @@ CREATE TABLE IF NOT EXISTS biz_message (
     msg_type        VARCHAR(16)  NOT NULL DEFAULT 'TEXT',
     content         VARCHAR(1000) NOT NULL DEFAULT '',
     ref_id          BIGINT       NOT NULL DEFAULT 0,
+    risk_level      VARCHAR(16)  NOT NULL DEFAULT 'LOW',
+    risk_type       VARCHAR(32)  NOT NULL DEFAULT '',
     read_flag       TINYINT      NOT NULL DEFAULT 0,
     created_at      DATETIME     NOT NULL DEFAULT CURRENT_TIMESTAMP,
     PRIMARY KEY (id)
@@ -743,6 +780,9 @@ CREATE TABLE IF NOT EXISTS biz_promotion (
     invitee_id  BIGINT       NOT NULL,
     promo_code  VARCHAR(16)  NOT NULL,
     source      VARCHAR(16)  NOT NULL DEFAULT 'CODE',
+    review_status VARCHAR(16)  NOT NULL DEFAULT 'PENDING',
+    review_remark VARCHAR(255) NOT NULL DEFAULT '',
+    reviewed_at  DATETIME     NULL,
     bound_at    DATETIME     NOT NULL DEFAULT CURRENT_TIMESTAMP,
     PRIMARY KEY (id),
     CONSTRAINT biz_promotion_uk_invitee UNIQUE (invitee_id)
@@ -989,6 +1029,7 @@ CREATE TABLE IF NOT EXISTS biz_want_demand (
     quantity    INT           NOT NULL DEFAULT 1,
     condition_level VARCHAR(16) NOT NULL DEFAULT 'GOOD',
     video_url   VARCHAR(255)  NOT NULL DEFAULT '',
+    boost_until DATETIME      NULL,
     status      VARCHAR(16)   NOT NULL DEFAULT 'OPEN',
     note        VARCHAR(300)  NOT NULL DEFAULT '',
     expire_at   DATETIME      NULL,
@@ -1085,6 +1126,8 @@ CREATE INDEX IF NOT EXISTS sys_school_idx_status ON sys_school (status);
 CREATE INDEX IF NOT EXISTS sys_school_college_idx_school ON sys_school_college (school_id, sort_no);
 CREATE INDEX IF NOT EXISTS sys_school_major_idx_school ON sys_school_major (school_id, sort_no);
 CREATE INDEX IF NOT EXISTS sys_school_major_idx_college ON sys_school_major (college_id, sort_no);
+CREATE INDEX IF NOT EXISTS sys_category_idx_sort ON sys_category (sort);
+CREATE INDEX IF NOT EXISTS sys_grade_idx_school ON sys_grade (school_id, sort);
 CREATE INDEX IF NOT EXISTS sys_user_idx_phone ON sys_user (phone);
 CREATE INDEX IF NOT EXISTS sys_user_idx_student ON sys_user (school_id, student_no);
 CREATE INDEX IF NOT EXISTS sys_user_idx_role ON sys_user (role);
@@ -1165,6 +1208,8 @@ CREATE INDEX IF NOT EXISTS biz_want_demand_idx_school_status ON biz_want_demand 
 CREATE INDEX IF NOT EXISTS biz_want_demand_idx_buyer ON biz_want_demand (buyer_id, status);
 CREATE INDEX IF NOT EXISTS biz_want_demand_idx_isbn ON biz_want_demand (isbn);
 CREATE INDEX IF NOT EXISTS biz_want_demand_idx_expire ON biz_want_demand (status, expire_at);
+ALTER TABLE biz_want_demand ADD COLUMN IF NOT EXISTS boost_until DATETIME NULL;
+CREATE INDEX IF NOT EXISTS biz_want_demand_idx_want_boost ON biz_want_demand (status, boost_until);
 CREATE INDEX IF NOT EXISTS biz_want_reply_idx_demand ON biz_want_reply (demand_id, status);
 CREATE INDEX IF NOT EXISTS biz_listing_boost_idx_listing ON biz_listing_boost (listing_id, status);
 CREATE INDEX IF NOT EXISTS biz_listing_boost_idx_seller ON biz_listing_boost (seller_id, expire_at);

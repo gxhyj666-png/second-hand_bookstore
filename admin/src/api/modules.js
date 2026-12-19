@@ -212,3 +212,82 @@ export function unbanUser(id) {
 export function adminLogs(params) {
   return request.get('/v1/admin/logs', { params })
 }
+
+// ===== v1.4 教务端：学校信息 / 年级 / 财务 =====
+export function academicSchool() {
+  return request.get('/v1/academic/school')
+}
+
+export function updateAcademicSchool(data) {
+  return request.put('/v1/academic/school', data) // { intro, president, studentNum, address }
+}
+
+export function academicGrades(params) {
+  return request.get('/v1/academic/grades', { params })
+}
+
+export function addAcademicGrade(data) {
+  return request.post('/v1/academic/grades', data) // { name, sort }
+}
+
+export function updateAcademicGrade(id, data) {
+  return request.put(`/v1/academic/grades/${id}`, data) // { name, sort, status }
+}
+
+export function deleteAcademicGrade(id) {
+  return request.delete(`/v1/academic/grades/${id}`)
+}
+
+export function academicFinance(params) {
+  return request.get('/v1/academic/finance', { params }) // { months }
+}
+
+// ===== v1.4 平台端：基础数据（图书类别 / 学校 / 年级） =====
+export function adminCategories() {
+  return request.get('/v1/admin/categories')
+}
+
+export function saveAdminCategory(data) {
+  return request.post('/v1/admin/categories', data) // { id?, name, sort, status }
+}
+
+export function deleteAdminCategory(id) {
+  return request.delete(`/v1/admin/categories/${id}`)
+}
+
+export function adminSchools() {
+  return request.get('/v1/admin/schools')
+}
+
+export function saveAdminSchool(data) {
+  return request.post('/v1/admin/schools', data)
+}
+
+export function deleteAdminSchool(id) {
+  return request.delete(`/v1/admin/schools/${id}`)
+}
+
+export function adminGrades(params) {
+  return request.get('/v1/admin/grades', { params })
+}
+
+export function saveAdminGrade(data) {
+  return request.post('/v1/admin/grades', data) // { id?, schoolId, name, sort, status }
+}
+
+export function deleteAdminGrade(id) {
+  return request.delete(`/v1/admin/grades/${id}`)
+}
+
+// ===== v1.4 平台端：风控管理 =====
+export function riskOverview() {
+  return request.get('/v1/admin/risk/overview')
+}
+
+export function riskUsers(params) {
+  return request.get('/v1/admin/risk/users', { params }) // { keyword, onlyFlagged, page, size }
+}
+
+export function flagRiskUser(id, data) {
+  return request.post(`/v1/admin/risk/users/${id}/flag`, data) // { flagged, reason, hideListings }
+}

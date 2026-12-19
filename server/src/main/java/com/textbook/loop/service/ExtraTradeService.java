@@ -25,16 +25,24 @@ public class ExtraTradeService {
     private final BizMessageMapper messageMapper;
     private final SysUserMapper userMapper;
     private final BizOrdersMapper ordersMapper;
+    private final SysContentAuditMapper auditMapper;
+    private final NoticeService noticeService;
+    private final TradeRiskService tradeRiskService;
 
     public ExtraTradeService(BizListingMapper listingMapper, BizListingPhotoMapper photoMapper,
                              BizConversationMapper conversationMapper, BizMessageMapper messageMapper,
-                             SysUserMapper userMapper, BizOrdersMapper ordersMapper) {
+                             SysUserMapper userMapper, BizOrdersMapper ordersMapper,
+                             SysContentAuditMapper auditMapper, NoticeService noticeService,
+                             TradeRiskService tradeRiskService) {
         this.listingMapper = listingMapper;
         this.photoMapper = photoMapper;
         this.conversationMapper = conversationMapper;
         this.messageMapper = messageMapper;
         this.userMapper = userMapper;
         this.ordersMapper = ordersMapper;
+        this.auditMapper = auditMapper;
+        this.noticeService = noticeService;
+        this.tradeRiskService = tradeRiskService;
     }
 
     // ------------------------------------------------------------------ 照片
@@ -304,16 +312,53 @@ public class ExtraTradeService {
         if (!MESSAGE_TYPES.contains(t)) {
             throw BizException.badRequest("不支持的消息类型：" + type);
         }
+        String original = content.trim();
+        String stored = original;
+        String riskLevel = TradeRiskService.LEVEL_LOW;
+        String riskType = "";
+        String riskReason = null;
+        if ("TEXT".equals(t)) {
+            TradeRiskService.RiskResult rr = tradeRiskService.analyze(original);
+            stored = rr.content;
+            riskLevel = rr.riskLevel;
+            riskType = rr.riskType == null ? "" : rr.riskType;
+            riskReason = rr.reason;
+        }
         BizMessage msg = new BizMessage();
         msg.setConversationId(conversationId);
         msg.setSenderId(userId);
         msg.setMsgType(t);
-        msg.setContent(content.trim());
+        msg.setContent(stored);
         msg.setRefId(extractRef(extra));
+        msg.setRiskLevel(riskLevel);
+        msg.setRiskType(riskType);
         msg.setReadFlag(0);
         messageMapper.insert(msg);
 
-        conv.setLastMessage(content.trim());
+        if (!TradeRiskService.LEVEL_LOW.equals(riskLevel)) {
+            // 人工复核层：HIGH/MID 写审计（脱敏前原文 ≤500 字）
+            SysContentAudit audit = new SysContentAudit();
+            audit.setBizType("MESSAGE");
+            audit.setBizId(msg.getId());
+            audit.setUserId(userId);
+            audit.setContent(original.length() > 500 ? original.substring(0, 500) : original);
+            audit.setRiskLevel(riskLevel);
+            audit.setReason("私信风控触发：" + riskType + (riskReason == null ? "" : "（" + riskReason + "）"));
+            audit.setStatus("REVIEW");
+            auditMapper.insert(audit);
+            // 交易安全提醒：会话双方各通知一次
+            String notice = "检测到消息包含联系方式或私下交易引导，已对联系方式做脱敏处理，请通过平台下单，私下交易无维权凭据。";
+            Set<Long> targets = new LinkedHashSet<>();
+            targets.add(conv.getBuyerId());
+            targets.add(conv.getSellerId());
+            for (Long uid : targets) {
+                if (uid != null) {
+                    noticeService.push(uid, "RISK", "交易安全提醒", notice, "MESSAGE", msg.getId());
+                }
+            }
+        }
+
+        conv.setLastMessage(stored);
         conv.setLastAt(LocalDateTime.now());
         if (conv.getBuyerId().equals(userId)) {
             conv.setSellerUnread((conv.getSellerUnread() == null ? 0 : conv.getSellerUnread()) + 1);

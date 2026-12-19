@@ -28,6 +28,7 @@ import java.time.LocalDate;
 import java.time.LocalDateTime;
 import java.util.ArrayList;
 import java.util.HashMap;
+import java.util.HashSet;
 import java.util.LinkedHashMap;
 import java.util.List;
 import java.util.Map;
@@ -540,6 +541,120 @@ public class MerchantService {
         map.put("views", sumMetric(m.getId(), true));
         map.put("favorites", sumMetric(m.getId(), false));
         map.put("series", series);
+        // ------------------------------------------------------------------ v1.4 销售看板扩展（Java 内聚合）
+        // 有效订单范围：本商户订单，排除 PENDING_PAY / CLOSED
+        List<BizOrders> validOrders = ordersMapper.selectList(orderScope(m.getId())
+                .notIn(BizOrders::getStatus, "PENDING_PAY", "CLOSED"));
+        List<Map<String, Object>> salesByDay = new ArrayList<>();
+        LocalDate firstDay = today.minusDays(29);
+        Map<LocalDate, List<BizOrders>> byDay = new HashMap<>();
+        Map<Long, long[]> bookOrders = new HashMap<>();
+        Map<Long, BigDecimal> bookAmount = new HashMap<>();
+        BigDecimal fGmv = BigDecimal.ZERO;
+        BigDecimal fRefund = BigDecimal.ZERO;
+        BigDecimal fCommission = BigDecimal.ZERO;
+        long fTotal = 0;
+        long fCompleted = 0;
+        long fRefundOrders = 0;
+        Set<Long> bookIds = new HashSet<>();
+        for (BizOrders o : validOrders) {
+            LocalDate d = o.getCreatedAt() == null ? null : o.getCreatedAt().toLocalDate();
+            if (d != null && !d.isBefore(firstDay)) {
+                byDay.computeIfAbsent(d, k -> new ArrayList<>()).add(o);
+            }
+            BigDecimal amt = o.getAmount() == null ? BigDecimal.ZERO : o.getAmount();
+            boolean refunded = "REFUNDED".equals(o.getStatus());
+            fTotal++;
+            fGmv = fGmv.add(amt);
+            if (refunded) {
+                fRefund = fRefund.add(amt);
+                fRefundOrders++;
+            }
+            if ("COMPLETED".equals(o.getStatus())) {
+                fCompleted++;
+            }
+            if ("PAID".equals(o.getFeeStatus()) && o.getCommission() != null) {
+                fCommission = fCommission.add(o.getCommission());
+            }
+            if (o.getListingId() != null) {
+                bookIds.add(o.getListingId());
+                bookOrders.computeIfAbsent(o.getListingId(), k -> new long[1])[0]++;
+                bookAmount.merge(o.getListingId(), amt, BigDecimal::add);
+            }
+        }
+        Map<Long, String> bookTitles = listingTitles(bookIds);
+        for (int i = 29; i >= 0; i--) {
+            LocalDate d = today.minusDays(i);
+            List<BizOrders> dayOrders = byDay.getOrDefault(d, List.of());
+            long dayCount = dayOrders.size();
+            BigDecimal dayAmount = BigDecimal.ZERO;
+            BigDecimal dayCommission = BigDecimal.ZERO;
+            for (BizOrders o : dayOrders) {
+                dayAmount = dayAmount.add(o.getAmount() == null ? BigDecimal.ZERO : o.getAmount());
+                if ("PAID".equals(o.getFeeStatus()) && o.getCommission() != null) {
+                    dayCommission = dayCommission.add(o.getCommission());
+                }
+            }
+            Map<String, Object> row = new LinkedHashMap<>();
+            row.put("date", d.toString());
+            row.put("label", d.toString().substring(5));
+            row.put("orders", dayCount);
+            row.put("amount", dayAmount);
+            row.put("commission", dayCommission);
+            salesByDay.add(row);
+        }
+        List<Map<String, Object>> bookStats = new ArrayList<>();
+        for (Long id : bookIds) {
+            Map<String, Object> row = new LinkedHashMap<>();
+            row.put("listingId", id);
+            row.put("title", bookTitles.getOrDefault(id, ""));
+            row.put("orders", bookOrders.getOrDefault(id, new long[1])[0]);
+            row.put("amount", bookAmount.getOrDefault(id, BigDecimal.ZERO));
+            bookStats.add(row);
+        }
+        List<Map<String, Object>> salesByBook = bookStats.stream()
+                .sorted((a, b) -> ((BigDecimal) b.get("amount")).compareTo((BigDecimal) a.get("amount")))
+                .limit(10).collect(Collectors.toList());
+        List<Map<String, Object>> ranking = bookStats.stream()
+                .sorted((a, b) -> {
+                    int c = Long.compare((Long) b.get("orders"), (Long) a.get("orders"));
+                    if (c != 0) {
+                        return c;
+                    }
+                    return ((BigDecimal) b.get("amount")).compareTo((BigDecimal) a.get("amount"));
+                })
+                .limit(5).collect(Collectors.toList());
+
+        BigDecimal settledAmount = BigDecimal.ZERO;
+        BigDecimal pendingSettlement = BigDecimal.ZERO;
+        if (!bookIds.isEmpty() || fTotal > 0) {
+            List<Long> orderIds = validOrders.stream().map(BizOrders::getId)
+                    .filter(java.util.Objects::nonNull).collect(Collectors.toList());
+            if (!orderIds.isEmpty()) {
+                for (BizSettlement s : settlementMapper.selectList(new LambdaQueryWrapper<BizSettlement>()
+                        .in(BizSettlement::getOrderId, orderIds))) {
+                    BigDecimal amt = s.getAmount() == null ? BigDecimal.ZERO : s.getAmount();
+                    if ("DONE".equals(s.getStatus())) {
+                        settledAmount = settledAmount.add(amt);
+                    } else if (!"FAILED".equals(s.getStatus())) {
+                        pendingSettlement = pendingSettlement.add(amt);
+                    }
+                }
+            }
+        }
+        Map<String, Object> finance = new LinkedHashMap<>();
+        finance.put("gmv", fGmv.setScale(2, RoundingMode.HALF_UP));
+        finance.put("refundAmount", fRefund.setScale(2, RoundingMode.HALF_UP));
+        finance.put("commission", fCommission.setScale(2, RoundingMode.HALF_UP));
+        finance.put("settledAmount", settledAmount.setScale(2, RoundingMode.HALF_UP));
+        finance.put("pendingSettlement", pendingSettlement.setScale(2, RoundingMode.HALF_UP));
+        finance.put("totalOrders", fTotal);
+        finance.put("completedOrders", fCompleted);
+        finance.put("refundOrders", fRefundOrders);
+        map.put("salesByDay", salesByDay);
+        map.put("salesByBook", salesByBook);
+        map.put("ranking", ranking);
+        map.put("finance", finance);
         return map;
     }
 

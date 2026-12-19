@@ -25,11 +25,20 @@
           </template>
           <p v-else class="text">{{ m.content }}</p>
         </div>
+        <div
+          v-if="riskLevel(m)"
+          class="risk-tip"
+          :class="riskLevel(m) === 'HIGH' ? 'high' : 'mid'"
+        >
+          <van-icon name="warning-o" size="12" />
+          <span>{{ riskText(m) }}</span>
+        </div>
         <span class="msg-time">{{ relTime(m.createdAt) }}</span>
       </div>
     </div>
 
     <div class="composer">
+      <p class="composer-tip">请勿在聊天中留联系方式，平台会脱敏并提示风险</p>
       <div class="composer-inner">
         <van-field
           v-model="draft"
@@ -119,6 +128,17 @@ function cardIcon(m) {
   }[m.msgType] || 'card'
 }
 
+/** 私信风控级别：只对 MID/HIGH 显示风险提示（自己发的也展示，刷新后仍可见） */
+function riskLevel(m) {
+  const lv = String(m?.riskLevel || '').toUpperCase()
+  return lv === 'HIGH' ? 'HIGH' : lv === 'MID' ? 'MID' : ''
+}
+
+function riskText(m) {
+  const base = '平台已对联系方式做脱敏处理，请勿脱离平台交易，私下交易无维权凭据'
+  return riskLevel(m) === 'HIGH' ? `高风险提醒：${base}` : base
+}
+
 async function scrollToBottom() {
   await nextTick()
   const el = bodyRef.value
@@ -189,7 +209,7 @@ onBeforeUnmount(() => {
 <style scoped>
 .chat-page {
   background: var(--bg);
-  padding-bottom: 96px;
+  padding-bottom: 112px;
 }
 .chat-body {
   max-width: 1120px;
@@ -268,6 +288,32 @@ onBeforeUnmount(() => {
   color: var(--muted);
   margin-top: 3px;
 }
+.risk-tip {
+  display: flex;
+  align-items: flex-start;
+  gap: 4px;
+  max-width: 100%;
+  margin-top: 4px;
+  padding: 4px 8px;
+  border-radius: 8px;
+  font-size: 10px;
+  line-height: 1.45;
+  text-align: left;
+  word-break: break-word;
+  background: #fff7e6;
+  color: #b26a00;
+  border: 1px solid #ffe4b5;
+}
+.risk-tip :deep(.van-icon) {
+  flex: none;
+  margin-top: 1px;
+}
+.risk-tip.high {
+  background: #fff1f0;
+  color: #cf1322;
+  border-color: #ffccc7;
+  font-weight: 600;
+}
 .composer {
   position: fixed;
   left: 0;
@@ -277,6 +323,13 @@ onBeforeUnmount(() => {
   border-top: 1px solid var(--line);
   padding: 8px 12px calc(8px + env(safe-area-inset-bottom, 0px));
   z-index: 20;
+}
+.composer-tip {
+  max-width: 1120px;
+  margin: 0 auto 6px;
+  font-size: 11px;
+  line-height: 1.4;
+  color: var(--muted);
 }
 .composer-inner {
   max-width: 1120px;

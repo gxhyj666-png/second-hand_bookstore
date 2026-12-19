@@ -164,17 +164,20 @@
 <script setup>
 import { computed, onMounted, ref, watch } from 'vue'
 import { useRoute, useRouter } from 'vue-router'
-import { catalogApi, listingApi } from '@/api'
+import { catalogApi, listingApi, schoolApi } from '@/api'
 import { CONDITION_OPTIONS, conditionText } from '@/utils/format'
+import { useSchoolStore } from '@/store/school'
 import ListingCard from '@/components/ListingCard.vue'
 import EmptyState from '@/components/EmptyState.vue'
 
 const route = useRoute()
 const router = useRouter()
+const school = useSchoolStore()
 
 const PAGE_SIZE = 12
 const SCOPES = [
   { value: 'school', label: '校内' },
+  { value: 'district', label: '本区' },
   { value: 'city', label: '同城' },
   { value: 'province', label: '同省' },
   { value: 'nation', label: '全国' }
@@ -182,10 +185,15 @@ const SCOPES = [
 const SORTS = [
   { value: 'relevance', label: '综合' },
   { value: 'newest', label: '最新' },
+  { value: 'distance', label: '距离最近' },
+  { value: 'condition', label: '成色新→旧' },
+  { value: 'oldest', label: '最早上架' },
   { value: 'price_asc', label: '价格升' },
   { value: 'price_desc', label: '价格降' },
   { value: 'hot', label: '最热' }
 ]
+// 定位/学校坐标都拿不到时的兜底（与 school store 的默认定位一致）
+const DEFAULT_COORDS = { lat: 22.555, lng: 113.883 }
 
 const keyword = ref('')
 const courseId = ref(null)
@@ -222,6 +230,86 @@ const total = ref(0)
 // 每次重置自增；旧的请求回来时直接丢弃，避免筛选切换后串数据
 let gen = 0
 let skipWatch = false
+
+// 距离排序用到的坐标：优先浏览器定位，其次当前学校经纬度，最后默认坐标（缓存在本次页面会话内）
+const coords = ref(null)
+let coordsPromise = null
+
+/** 浏览器定位；不支持、拒绝或超时都静默返回 null，由上层降级 */
+function browserPosition() {
+  return new Promise((resolve) => {
+    if (!navigator.geolocation) {
+      resolve(null)
+      return
+    }
+    let settled = false
+    const finish = (value) => {
+      if (settled) return
+      settled = true
+      clearTimeout(timer)
+      resolve(value)
+    }
+    const timer = setTimeout(() => finish(null), 9000)
+    try {
+      navigator.geolocation.getCurrentPosition(
+        (pos) => {
+          const lat = Number(pos.coords.latitude.toFixed(6))
+          const lng = Number(pos.coords.longitude.toFixed(6))
+          finish(Number.isFinite(lat) && Number.isFinite(lng) ? { lat, lng } : null)
+        },
+        () => finish(null),
+        { timeout: 8000, maximumAge: 60000 }
+      )
+    } catch {
+      finish(null)
+    }
+  })
+}
+
+/** 从 school store 或 schoolApi.list 数据里按当前 schoolId 找学校经纬度 */
+async function schoolPosition() {
+  const sid = Number(school.id) || 0
+  if (!sid) return null
+  const pick = (s) =>
+    s &&
+    s.latitude != null &&
+    s.latitude !== '' &&
+    s.longitude != null &&
+    s.longitude !== '' &&
+    Number.isFinite(Number(s.latitude)) &&
+    Number.isFinite(Number(s.longitude))
+      ? { lat: Number(s.latitude), lng: Number(s.longitude) }
+      : null
+  const local = (school.list || []).find((s) => Number(s.id) === sid)
+  const localPos = pick(local)
+  if (localPos) return localPos
+  try {
+    const res = await schoolApi.list()
+    const arr = Array.isArray(res) ? res : res?.records || []
+    const hit = arr.find((s) => Number(s.id) === sid)
+    return pick(hit)
+  } catch {
+    return null
+  }
+}
+
+async function ensureCoords() {
+  if (coords.value) return coords.value
+  if (coordsPromise) return coordsPromise
+  coordsPromise = (async () => {
+    const browser = await browserPosition()
+    if (browser) {
+      coords.value = browser
+      return browser
+    }
+    const atSchool = await schoolPosition()
+    coords.value = atSchool || { ...DEFAULT_COORDS }
+    return coords.value
+  })().finally(() => {
+    coordsPromise = null
+  })
+  return coordsPromise
+}
 
 const conditionLabel = (value) => conditionText(value)
 
@@ -348,9 +436,11 @@ function pickScope(value) {
   reset()
 }
 
-function pickSort(value) {
+async function pickSort(value) {
   if (sort.value === value) return
   sort.value = value
+  // 距离排序先把坐标准备好（定位失败会降级到学校坐标/默认坐标），再发起搜索
+  if (value === 'distance') await ensureCoords()
   reset()
 }
 
@@ -389,7 +479,16 @@ async function loadPage() {
     if (mineMode.value) {
       res = await listingApi.mine({ page: currentPage, size: PAGE_SIZE })
     } else {
+      if (sort.value === 'distance') {
+        // 先确保坐标可用（定位 → 学校经纬度 → 默认坐标），再带 lat/lng 请求
+        await ensureCoords()
+        if (my !== gen) return
+      }
       const params = { page: currentPage, size: PAGE_SIZE, sort: sort.value, scope: scope.value }
+      if (sort.value === 'distance' && coords.value) {
+        params.lat = coords.value.lat
+        params.lng = coords.value.lng
+      }
       if (keyword.value.trim()) params.keyword = keyword.value.trim()
       if (courseId.value) params.courseId = courseId.value
       if (textbookId.value) params.textbookId = textbookId.value

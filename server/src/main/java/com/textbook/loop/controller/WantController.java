@@ -52,6 +52,8 @@ public class WantController {
         public String channel;
         /** 客户端类型：PC（出二维码）/ MOBILE / APP（跳转收银台），缺省按 PC */
         public String client;
+        /** v1.4：是否加急置顶（默认 false，免费发布直接 OPEN；true 时按册收费、需支付） */
+        public Boolean boost;
     }
 
     public static class ReplyReq {
@@ -70,7 +72,8 @@ public class WantController {
         return ApiResponse.ok(wantService.publish(userId, req.textbookId, req.isbn, req.title,
                 req.priceMin, req.priceMax, req.quantity, req.conditionLevel, req.note,
                 req.videoUrl, req.expireAt, req.images, req.channel, client,
-                request == null ? null : request.getRemoteAddr()));
+                request == null ? null : request.getRemoteAddr(),
+                Boolean.TRUE.equals(req.boost)));
     }
 
     /** 待支付求购的发布费二维码（base64 PNG）。 */

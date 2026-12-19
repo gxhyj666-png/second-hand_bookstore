@@ -687,6 +687,77 @@ if [ "$SIGN_COL" = "0" ]; then
     || fail E_SCHEMA "biz_orders 增加 v1.8 列失败"
 fi
 
+# v1.4：新增 sys_category / sys_grade 表，补学校/用户/求购/私信/推广增量列（幂等）
+docker exec -i tl-mysql mysql --default-character-set=utf8mb4 -uroot -proot textbook_loop >/dev/null 2>&1 <<'SQL' || fail E_DB_MIGRATE "v1.4 新表迁移失败"
+CREATE TABLE IF NOT EXISTS sys_category (
+  id BIGINT NOT NULL AUTO_INCREMENT,
+  name VARCHAR(32) NOT NULL,
+  sort INT NOT NULL DEFAULT 0,
+  status VARCHAR(16) NOT NULL DEFAULT 'ENABLED',
+  created_at DATETIME NOT NULL DEFAULT CURRENT_TIMESTAMP,
+  updated_at DATETIME NOT NULL DEFAULT CURRENT_TIMESTAMP ON UPDATE CURRENT_TIMESTAMP,
+  deleted TINYINT NOT NULL DEFAULT 0,
+  PRIMARY KEY (id),
+  KEY idx_sort (sort)
+) ENGINE=InnoDB DEFAULT CHARSET=utf8mb4 COMMENT='图书类别';
+CREATE TABLE IF NOT EXISTS sys_grade (
+  id BIGINT NOT NULL AUTO_INCREMENT,
+  school_id BIGINT NOT NULL DEFAULT 0,
+  name VARCHAR(32) NOT NULL,
+  sort INT NOT NULL DEFAULT 0,
+  status VARCHAR(16) NOT NULL DEFAULT 'ENABLED',
+  created_at DATETIME NOT NULL DEFAULT CURRENT_TIMESTAMP,
+  updated_at DATETIME NOT NULL DEFAULT CURRENT_TIMESTAMP ON UPDATE CURRENT_TIMESTAMP,
+  deleted TINYINT NOT NULL DEFAULT 0,
+  PRIMARY KEY (id),
+  KEY idx_school (school_id, sort)
+) ENGINE=InnoDB DEFAULT CHARSET=utf8mb4 COMMENT='年级';
+SQL
+
+V14_COL=$(docker exec tl-mysql mysql -uroot -proot textbook_loop -N -e "select count(*) from information_schema.COLUMNS where TABLE_SCHEMA='textbook_loop' and TABLE_NAME='sys_school' and COLUMN_NAME='intro'" 2>/dev/null)
+if [ "$V14_COL" = "0" ]; then
+  docker exec tl-mysql mysql --default-character-set=utf8mb4 -uroot -proot textbook_loop -e "
+    ALTER TABLE sys_school
+      ADD COLUMN intro VARCHAR(1000) NOT NULL DEFAULT '' COMMENT '学校介绍' AFTER student_num,
+      ADD COLUMN president VARCHAR(64) NOT NULL DEFAULT '' COMMENT '校长' AFTER intro,
+      ADD COLUMN address VARCHAR(255) NOT NULL DEFAULT '' COMMENT '详细地址' AFTER president" 2>/dev/null \
+    || fail E_SCHEMA "sys_school 增加 v1.4 列失败"
+fi
+V14_RISK_COL=$(docker exec tl-mysql mysql -uroot -proot textbook_loop -N -e "select count(*) from information_schema.COLUMNS where TABLE_SCHEMA='textbook_loop' and TABLE_NAME='sys_user' and COLUMN_NAME='risk_flag'" 2>/dev/null)
+if [ "$V14_RISK_COL" = "0" ]; then
+  docker exec tl-mysql mysql --default-character-set=utf8mb4 -uroot -proot textbook_loop -e "
+    ALTER TABLE sys_user
+      ADD COLUMN risk_flag TINYINT NOT NULL DEFAULT 0 COMMENT '逃单嫌疑（私信风控标记）：0 否 1 是' AFTER status,
+      ADD COLUMN risk_reason VARCHAR(255) NOT NULL DEFAULT '' COMMENT '风控标记原因' AFTER risk_flag,
+      ADD COLUMN risk_at DATETIME NULL COMMENT '风控标记时间' AFTER risk_reason" 2>/dev/null \
+    || fail E_SCHEMA "sys_user 增加 v1.4 风控列失败"
+fi
+V14_BOOST_COL=$(docker exec tl-mysql mysql -uroot -proot textbook_loop -N -e "select count(*) from information_schema.COLUMNS where TABLE_SCHEMA='textbook_loop' and TABLE_NAME='biz_want_demand' and COLUMN_NAME='boost_until'" 2>/dev/null)
+if [ "$V14_BOOST_COL" = "0" ]; then
+  docker exec tl-mysql mysql --default-character-set=utf8mb4 -uroot -proot textbook_loop -e "
+    ALTER TABLE biz_want_demand
+      ADD COLUMN boost_until DATETIME NULL COMMENT '加急置顶到期时间' AFTER video_url,
+      ADD KEY idx_want_boost (status, boost_until)" 2>/dev/null \
+    || fail E_SCHEMA "biz_want_demand 增加 boost_until 失败"
+fi
+V14_MSG_COL=$(docker exec tl-mysql mysql -uroot -proot textbook_loop -N -e "select count(*) from information_schema.COLUMNS where TABLE_SCHEMA='textbook_loop' and TABLE_NAME='biz_message' and COLUMN_NAME='risk_level'" 2>/dev/null)
+if [ "$V14_MSG_COL" = "0" ]; then
+  docker exec tl-mysql mysql --default-character-set=utf8mb4 -uroot -proot textbook_loop -e "
+    ALTER TABLE biz_message
+      ADD COLUMN risk_level VARCHAR(16) NOT NULL DEFAULT 'LOW' COMMENT '私信风控等级 LOW/MID/HIGH' AFTER ref_id,
+      ADD COLUMN risk_type VARCHAR(32) NOT NULL DEFAULT '' COMMENT '风险类型 PHONE/WECHAT/QQ/DOUYIN/CONTACT' AFTER risk_level" 2>/dev/null \
+    || fail E_SCHEMA "biz_message 增加风控列失败"
+fi
+V14_PROMO_COL=$(docker exec tl-mysql mysql -uroot -proot textbook_loop -N -e "select count(*) from information_schema.COLUMNS where TABLE_SCHEMA='textbook_loop' and TABLE_NAME='biz_promotion' and COLUMN_NAME='review_status'" 2>/dev/null)
+if [ "$V14_PROMO_COL" = "0" ]; then
+  docker exec tl-mysql mysql --default-character-set=utf8mb4 -uroot -proot textbook_loop -e "
+    ALTER TABLE biz_promotion
+      ADD COLUMN review_status VARCHAR(16) NOT NULL DEFAULT 'PENDING' COMMENT '下线审核状态' AFTER source,
+      ADD COLUMN review_remark VARCHAR(255) NOT NULL DEFAULT '' COMMENT '下线审核备注' AFTER review_status,
+      ADD COLUMN reviewed_at DATETIME NULL COMMENT '下线审核时间' AFTER review_remark" 2>/dev/null \
+    || fail E_SCHEMA "biz_promotion 增加审核列失败"
+fi
+
 echo "[5/8] 构建并启动容器（含前端，约 5-10 分钟）"
 # 上传的图片/视频挂在宿主机 /opt/uploads，容器重建不会丢
 mkdir -p /opt/uploads || fail E_BUILD "创建 /opt/uploads 失败"
@@ -702,7 +773,7 @@ done
 
 echo "[7/8] 校验表数量"
 TABLES=$(docker exec tl-mysql mysql -uroot -proot textbook_loop -N -e 'show tables' 2>/dev/null | wc -l | tr -d ' ')
-[ "$TABLES" = "57" ] || fail E_TABLES "表数量是 $TABLES，期望 57"
+[ "$TABLES" = "59" ] || fail E_TABLES "表数量是 $TABLES，期望 59"
 
 echo "[8/8] 校验前端与登录"
 WEB=$(curl -s -o /dev/null -w '%{http_code}' http://127.0.0.1/)

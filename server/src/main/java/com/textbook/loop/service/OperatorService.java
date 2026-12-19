@@ -12,7 +12,9 @@ import com.textbook.loop.domain.BizOrders;
 import com.textbook.loop.domain.BizPromotion;
 import com.textbook.loop.domain.BizPromotionReward;
 import com.textbook.loop.domain.BizTicket;
+import com.textbook.loop.domain.BizWithdraw;
 import com.textbook.loop.domain.SysUser;
+import com.textbook.loop.pay.QrCodeUtil;
 import com.textbook.loop.mapper.BizCommissionMapper;
 import com.textbook.loop.mapper.BizOfflineVerifyMapper;
 import com.textbook.loop.mapper.BizOrdersMapper;
@@ -56,13 +58,15 @@ public class OperatorService {
     private final UserRoleService roleService;
     private final AppProps props;
     private final WalletService walletService;
+    private final WithdrawService withdrawService;
 
     public OperatorService(BizPromotionMapper promotionMapper, BizCommissionMapper commissionMapper,
                            BizPromotionRewardMapper rewardMapper,
                            BizOrdersMapper ordersMapper, BizTicketMapper ticketMapper,
                            BizOfflineVerifyMapper offlineVerifyMapper, SysUserMapper userMapper,
                            NoticeService noticeService, UserRoleService roleService, AppProps props,
-                           WalletService walletService) {
+                           WalletService walletService, WithdrawService withdrawService) {
+        this.withdrawService = withdrawService;
         this.promotionMapper = promotionMapper;
         this.commissionMapper = commissionMapper;
         this.rewardMapper = rewardMapper;
@@ -137,6 +141,9 @@ public class OperatorService {
                 .in(BizTicket::getStatus, List.of("PENDING", "PROCESSING")));
         Long offlinePending = offlineVerifyMapper.selectCount(new LambdaQueryWrapper<BizOfflineVerify>()
                 .eq(BizOfflineVerify::getStatus, "PENDING"));
+        Long pendingInvitees = promotionMapper.selectCount(new LambdaQueryWrapper<BizPromotion>()
+                .eq(BizPromotion::getPromoterId, promoterId)
+                .eq(BizPromotion::getReviewStatus, "PENDING"));
 
         Map<String, Object> map = new LinkedHashMap<>();
         map.put("promoCode", promoter.getPromoCode());
@@ -155,7 +162,125 @@ public class OperatorService {
         map.put("earningsPending", pending.add(rewardPending));
         map.put("complaintPending", complaintPending);
         map.put("offlinePending", offlinePending);
+        map.put("pendingInvitees", pendingInvitees == null ? 0L : pendingInvitees);
         return map;
+    }
+
+    /** v1.4 推广二维码：推广链接生成 240×240 PNG data URI（仅运营角色且已生成推广码）。 */
+    public Map<String, Object> promoQr(Long userId) {
+        SysUser promoter = userMapper.selectById(userId);
+        if (promoter == null || !roleService.has(promoter, "OPERATOR")) {
+            throw BizException.forbidden("只有运营人员可以生成推广二维码");
+        }
+        String code = promoter.getPromoCode();
+        if (code == null || code.isBlank()) {
+            throw BizException.conflict("尚未生成推广码，请先完成运营进阶");
+        }
+        String base = props.getWebBaseUrl();
+        if (base == null || base.isBlank()) {
+            base = "https://114-55-1-139.sslip.io";
+        }
+        if (base.endsWith("/")) {
+            base = base.substring(0, base.length() - 1);
+        }
+        String link = base + "/#/login?promo=" + code;
+        Map<String, Object> map = new LinkedHashMap<>();
+        map.put("promoCode", code);
+        map.put("link", link);
+        map.put("qrImage", "data:image/png;base64," + QrCodeUtil.pngBase64(link, 240));
+        return map;
+    }
+
+    /** v1.4 下线审核：只能审核自己名下的下线，重复审核 40900，审核后通知下线用户。 */
+    @Transactional
+    public Map<String, Object> reviewInvitee(Long promoterId, Long inviteeId, boolean approved, String remark) {
+        BizPromotion p = promotionMapper.selectOne(new LambdaQueryWrapper<BizPromotion>()
+                .eq(BizPromotion::getPromoterId, promoterId)
+                .eq(BizPromotion::getInviteeId, inviteeId)
+                .last("limit 1"));
+        if (p == null) {
+            throw BizException.notFound("下线关系不存在或不属于你");
+        }
+        String current = p.getReviewStatus() == null ? "PENDING" : p.getReviewStatus();
+        if (!"PENDING".equals(current)) {
+            throw BizException.conflict("该下线已审核：" + current);
+        }
+        String r = remark == null ? "" : remark.trim();
+        if (r.length() > 255) {
+            r = r.substring(0, 255);
+        }
+        LocalDateTime now = LocalDateTime.now();
+        p.setReviewStatus(approved ? "APPROVED" : "REJECTED");
+        p.setReviewRemark(r);
+        p.setReviewedAt(now);
+        promotionMapper.updateById(p);
+        noticeService.push(inviteeId, "PROMOTION", "下线审核结果",
+                approved ? "你的推广下线资格审核已通过。" : "你的推广下线审核未通过" + (r.isEmpty() ? "。" : "：" + r + "。"),
+                "PROMOTION", p.getId());
+        SysUser u = userMapper.selectById(inviteeId);
+        return inviteeRow(p, u, 0, BigDecimal.ZERO);
+    }
+
+    // ------------------------------------------------------------------ v1.4 运营提现
+
+    public Map<String, Object> withdrawSettings(Long userId) {
+        SysUser user = userMapper.selectById(userId);
+        if (user == null) {
+            throw BizException.notFound("用户不存在");
+        }
+        return withdrawSettingsView(user.getPayWechatAccount(), user.getPayAlipayAccount());
+    }
+
+    @Transactional
+    public Map<String, Object> updateWithdrawSettings(Long userId, String wechat, String alipay) {
+        SysUser user = userMapper.selectById(userId);
+        if (user == null) {
+            throw BizException.notFound("用户不存在");
+        }
+        String w = normalizeAccount(wechat, "微信");
+        String a = normalizeAccount(alipay, "支付宝");
+        user.setPayWechatAccount(w);
+        user.setPayAlipayAccount(a);
+        userMapper.updateById(user);
+        return withdrawSettingsView(w, a);
+    }
+
+    private static Map<String, Object> withdrawSettingsView(String wechat, String alipay) {
+        String w = wechat == null ? "" : wechat.trim();
+        String a = alipay == null ? "" : alipay.trim();
+        String preferred = !w.isEmpty() ? "WECHAT" : (!a.isEmpty() ? "ALIPAY" : "");
+        Map<String, Object> map = new LinkedHashMap<>();
+        map.put("wechat", w);
+        map.put("alipay", a);
+        map.put("preferred", preferred);
+        return map;
+    }
+
+    private static String normalizeAccount(String raw, String label) {
+        if (raw == null) {
+            return "";
+        }
+        String v = raw.trim();
+        if (v.isEmpty()) {
+            return "";
+        }
+        if (v.length() > 64) {
+            throw BizException.badRequest(label + "账号不能超过64个字符");
+        }
+        if (v.chars().anyMatch(Character::isWhitespace)) {
+            throw BizException.badRequest(label + "账号不能包含空白字符");
+        }
+        return v;
+    }
+
+    public PageResult<BizWithdraw> withdrawals(Long userId, String status, long page, long size) {
+        return withdrawService.mine(userId, status, page, size);
+    }
+
+    @Transactional
+    public BizWithdraw createWithdrawal(Long userId, BigDecimal amount, String accountType,
+                                        String accountName, String accountNo) {
+        return withdrawService.create(userId, amount, accountType, accountName, accountNo);
     }
 
     /**
@@ -332,6 +457,8 @@ public class OperatorService {
         p.setInviteeId(inviteeId);
         p.setPromoCode(code);
         p.setSource("CODE");
+        p.setReviewStatus("PENDING");
+        p.setReviewRemark("");
         p.setBoundAt(LocalDateTime.now());
         promotionMapper.insert(p);
         rewardForSignup(promoter.getId(), inviteeId);
@@ -455,10 +582,18 @@ public class OperatorService {
 
     /** 下线列表：昵称、学校、注册时间、成交单数与成交额。 */
     public PageResult<Map<String, Object>> invitees(Long promoterId, long page, long size) {
-        Page<BizPromotion> p = promotionMapper.selectPage(Page.of(page, size),
-                new LambdaQueryWrapper<BizPromotion>()
-                        .eq(BizPromotion::getPromoterId, promoterId)
-                        .orderByDesc(BizPromotion::getBoundAt));
+        return invitees(promoterId, null, page, size);
+    }
+
+    /** v1.4 下线列表：支持按审核状态筛选，追加 reviewStatus/reviewRemark/reviewedAt。 */
+    public PageResult<Map<String, Object>> invitees(Long promoterId, String status, long page, long size) {
+        LambdaQueryWrapper<BizPromotion> q = new LambdaQueryWrapper<BizPromotion>()
+                .eq(BizPromotion::getPromoterId, promoterId);
+        if (status != null && !status.isBlank()) {
+            q.eq(BizPromotion::getReviewStatus, status.trim().toUpperCase());
+        }
+        q.orderByDesc(BizPromotion::getBoundAt);
+        Page<BizPromotion> p = promotionMapper.selectPage(Page.of(page, size), q);
         List<Long> ids = p.getRecords().stream().map(BizPromotion::getInviteeId).toList();
         Map<Long, SysUser> users = new HashMap<>();
         Map<Long, int[]> orderStats = new HashMap<>();
@@ -476,18 +611,28 @@ public class OperatorService {
         List<Map<String, Object>> rows = new ArrayList<>();
         for (BizPromotion promo : p.getRecords()) {
             SysUser u = users.get(promo.getInviteeId());
-            Map<String, Object> row = new LinkedHashMap<>();
-            row.put("userId", promo.getInviteeId());
-            row.put("nickname", u == null ? "已注销用户" : u.getNickname());
-            row.put("phone", u == null ? "" : maskPhone(u.getPhone()));
-            row.put("college", u == null ? "" : u.getCollege());
-            row.put("creditScore", u == null ? null : u.getCreditScore());
-            row.put("boundAt", promo.getBoundAt());
-            row.put("orderCount", orderStats.getOrDefault(promo.getInviteeId(), new int[1])[0]);
-            row.put("gmv", gmv.getOrDefault(promo.getInviteeId(), BigDecimal.ZERO));
+            Map<String, Object> row = inviteeRow(promo, u,
+                    orderStats.getOrDefault(promo.getInviteeId(), new int[1])[0],
+                    gmv.getOrDefault(promo.getInviteeId(), BigDecimal.ZERO));
             rows.add(row);
         }
         return new PageResult<>(rows, p.getTotal(), p.getCurrent(), p.getSize());
+    }
+
+    private Map<String, Object> inviteeRow(BizPromotion promo, SysUser u, int orderCount, BigDecimal gmv) {
+        Map<String, Object> row = new LinkedHashMap<>();
+        row.put("userId", promo.getInviteeId());
+        row.put("nickname", u == null ? "已注销用户" : u.getNickname());
+        row.put("phone", u == null ? "" : maskPhone(u.getPhone()));
+        row.put("college", u == null ? "" : u.getCollege());
+        row.put("creditScore", u == null ? null : u.getCreditScore());
+        row.put("boundAt", promo.getBoundAt());
+        row.put("orderCount", orderCount);
+        row.put("gmv", gmv);
+        row.put("reviewStatus", promo.getReviewStatus() == null ? "PENDING" : promo.getReviewStatus());
+        row.put("reviewRemark", promo.getReviewRemark() == null ? "" : promo.getReviewRemark());
+        row.put("reviewedAt", promo.getReviewedAt());
+        return row;
     }
 
     public PageResult<BizCommission> commissions(Long promoterId, String status, long page, long size) {

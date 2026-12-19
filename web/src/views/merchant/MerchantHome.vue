@@ -43,6 +43,101 @@
         <p class="tip">共 {{ data.weekOrders ?? 0 }} 单 · 成交 {{ money(data.weekGmv) }}</p>
       </section>
 
+      <section class="card">
+        <h2>财务仪表盘</h2>
+        <div class="fin-grid">
+          <div class="fin-cell">
+            <span>成交总额</span>
+            <strong>{{ money(finance.gmv) }}</strong>
+          </div>
+          <div class="fin-cell">
+            <span>退款金额</span>
+            <strong>{{ money(finance.refundAmount) }}</strong>
+          </div>
+          <div class="fin-cell">
+            <span>已付服务费</span>
+            <strong>{{ money(finance.commission) }}</strong>
+          </div>
+          <div class="fin-cell">
+            <span>已结算金额</span>
+            <strong>{{ money(finance.settledAmount) }}</strong>
+          </div>
+          <div class="fin-cell">
+            <span>待结算金额</span>
+            <strong class="warn-num">{{ money(finance.pendingSettlement) }}</strong>
+          </div>
+          <div class="fin-cell">
+            <span>有效订单</span>
+            <strong>{{ finance.totalOrders ?? 0 }}</strong>
+          </div>
+          <div class="fin-cell">
+            <span>已完成订单</span>
+            <strong>{{ finance.completedOrders ?? 0 }}</strong>
+          </div>
+          <div class="fin-cell">
+            <span>退款订单</span>
+            <strong>{{ finance.refundOrders ?? 0 }}</strong>
+          </div>
+        </div>
+      </section>
+
+      <section class="card">
+        <div class="card-head">
+          <h2>近 30 天成交</h2>
+          <span class="muted small">共 {{ trendSummary.orders }} 单 · {{ money(trendSummary.amount) }}</span>
+        </div>
+        <p v-if="!salesByDay.length" class="muted empty-line">近 30 天暂无成交数据。</p>
+        <template v-else>
+          <div v-if="activeDay" class="trend-readout">
+            <strong>{{ activeDay.label || activeDay.date }}</strong>
+            <span class="muted small">{{ activeDay.date }}</span>
+            <span class="trend-amount">{{ money(activeDay.amount) }}</span>
+            <span class="muted small">{{ activeDay.orders ?? 0 }} 单 · 佣金 {{ money(activeDay.commission) }}</span>
+          </div>
+          <div class="trend-chart">
+            <div
+              v-for="(d, i) in salesByDay"
+              :key="d.date || i"
+              class="trend-col"
+              :class="{ on: activeIndex === i }"
+              :title="`${d.date || d.label || ''} ¥${Number(d.amount || 0).toFixed(2)}（${d.orders || 0} 单）`"
+              @click="pickDay(i)"
+            >
+              <div class="trend-fill" :style="{ height: dayBarHeight(d.amount) }"></div>
+            </div>
+          </div>
+          <div class="trend-axis muted small">
+            <span>{{ salesByDay[0]?.label || salesByDay[0]?.date || '' }}</span>
+            <span>{{ salesByDay[Math.floor(salesByDay.length / 2)]?.label || salesByDay[Math.floor(salesByDay.length / 2)]?.date || '' }}</span>
+            <span>{{ salesByDay[salesByDay.length - 1]?.label || salesByDay[salesByDay.length - 1]?.date || '' }}</span>
+          </div>
+        </template>
+      </section>
+
+      <section class="card">
+        <h2>按书籍销售 Top10</h2>
+        <p v-if="!salesByBook.length" class="muted empty-line">暂无成交书籍数据。</p>
+        <div v-for="(b, i) in salesByBook" :key="b.listingId ?? i" class="book-row">
+          <div class="book-line">
+            <span class="book-title">{{ b.title || '未命名书籍' }}</span>
+            <span class="book-meta">{{ b.orders ?? 0 }} 单 · {{ money(b.amount) }}</span>
+          </div>
+          <div class="hbar-track">
+            <div class="hbar-fill" :style="{ width: bookBarWidth(b.amount) }"></div>
+          </div>
+        </div>
+      </section>
+
+      <section class="card">
+        <h2>成交量排行 Top5</h2>
+        <p v-if="!ranking.length" class="muted empty-line">暂无排行数据。</p>
+        <div v-for="(r, i) in ranking" :key="r.listingId ?? i" class="rank-row">
+          <span class="rank-no" :class="'rank-' + (i + 1)">{{ i + 1 }}</span>
+          <span class="rank-title">{{ r.title || '未命名书籍' }}</span>
+          <span class="rank-meta">{{ r.orders ?? 0 }} 单 · {{ money(r.amount) }}</span>
+        </div>
+      </section>
+
       <van-cell-group inset class="links">
         <van-cell title="商品管理（分页 / 上下架 / 批量改价）" icon="goods-collect-o" is-link @click="router.push('/merchant/listings')" />
         <van-cell title="商户订单（核销 / 售后）" icon="orders-o" is-link @click="router.push('/merchant/orders')" />
@@ -81,6 +176,48 @@ const verified = ref(true)
 
 const maxGmv = computed(() => Math.max(1, ...(data.series || []).map((s) => Number(s.gmv) || 0)))
 
+const salesByDay = computed(() => (Array.isArray(data.salesByDay) ? data.salesByDay : []))
+const salesByBook = computed(() => (Array.isArray(data.salesByBook) ? data.salesByBook : []))
+const ranking = computed(() => (Array.isArray(data.ranking) ? data.ranking : []))
+const finance = computed(() => data.finance || {})
+
+const trendSummary = computed(() => {
+  let orders = 0
+  let amount = 0
+  for (const d of salesByDay.value) {
+    orders += Number(d.orders || 0)
+    amount += Number(d.amount || 0)
+  }
+  return { orders, amount }
+})
+const maxDayAmount = computed(() => Math.max(1, ...salesByDay.value.map((d) => Number(d.amount) || 0)))
+const maxBookAmount = computed(() =>
+  Math.max(1, ...salesByBook.value.map((b) => Number(b.amount) || 0))
+)
+const trendIndex = ref(-1)
+const activeIndex = computed(() => {
+  const list = salesByDay.value
+  if (!list.length) return -1
+  return trendIndex.value >= 0 && trendIndex.value < list.length ? trendIndex.value : list.length - 1
+})
+const activeDay = computed(() => salesByDay.value[activeIndex.value] || null)
+
+function pickDay(index) {
+  trendIndex.value = index
+}
+
+function dayBarHeight(amount) {
+  const v = Number(amount) || 0
+  if (!v) return '2px'
+  return `${Math.max(6, Math.round((v / maxDayAmount.value) * 100))}%`
+}
+
+function bookBarWidth(amount) {
+  const v = Number(amount) || 0
+  if (!v) return '2px'
+  return `${Math.max(4, Math.round((v / maxBookAmount.value) * 100))}%`
+}
+
 function barHeight(gmv) {
   const v = Number(gmv) || 0
   if (!v) return '2px'
@@ -96,6 +233,7 @@ async function load() {
     const res = await merchantApi.dashboard()
     Object.keys(data).forEach((k) => delete data[k])
     Object.assign(data, res || {})
+    trendIndex.value = -1
   } catch (e) {
     if (e?.code === 40300) showToast('你还没有商户身份')
     else if (e?.code === 40900) showToast(e.message || '进入商户工作台需要先完成实名认证')
@@ -263,5 +401,198 @@ onMounted(load)
 .links :deep(.van-cell) {
   padding: 14px 16px;
   font-size: 14px;
+}
+
+.small {
+  font-size: 12px;
+}
+.card-head {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  flex-wrap: wrap;
+  gap: 4px 8px;
+  margin-bottom: 10px;
+}
+.card-head h2 {
+  margin: 0;
+}
+.empty-line {
+  margin: 4px 0 0;
+  font-size: 12px;
+}
+.fin-grid {
+  display: grid;
+  grid-template-columns: repeat(2, minmax(0, 1fr));
+  gap: 8px;
+}
+.fin-cell {
+  display: flex;
+  flex-direction: column;
+  gap: 4px;
+  padding: 10px;
+  border-radius: 12px;
+  background: var(--bg);
+  min-width: 0;
+}
+.fin-cell span {
+  font-size: 11px;
+  color: var(--muted);
+}
+.fin-cell strong {
+  font-size: 15px;
+  font-weight: 800;
+  color: var(--ink);
+  font-variant-numeric: tabular-nums;
+  overflow-wrap: anywhere;
+}
+.fin-cell strong.warn-num {
+  color: var(--accent);
+}
+@media (min-width: 600px) {
+  .fin-grid {
+    grid-template-columns: repeat(4, minmax(0, 1fr));
+  }
+}
+.trend-readout {
+  display: flex;
+  align-items: baseline;
+  flex-wrap: wrap;
+  gap: 4px 8px;
+  margin-bottom: 8px;
+}
+.trend-readout strong {
+  font-size: 13px;
+  color: var(--ink);
+}
+.trend-amount {
+  color: var(--brand);
+  font-weight: 800;
+  font-size: 15px;
+}
+.trend-chart {
+  display: flex;
+  align-items: flex-end;
+  gap: 2px;
+  height: 100px;
+  padding: 4px 0 0;
+}
+.trend-col {
+  flex: 1 1 0;
+  min-width: 0;
+  height: 100%;
+  display: flex;
+  flex-direction: column;
+  justify-content: flex-end;
+  cursor: pointer;
+}
+.trend-fill {
+  width: 100%;
+  min-height: 2px;
+  border-radius: 3px 3px 0 0;
+  background: linear-gradient(180deg, #7ec3a1, var(--brand));
+  opacity: 0.75;
+  transition: height 0.25s, opacity 0.2s;
+}
+.trend-col.on .trend-fill {
+  opacity: 1;
+  background: linear-gradient(180deg, #46a17a, var(--brand));
+}
+.trend-axis {
+  display: flex;
+  justify-content: space-between;
+  margin-top: 4px;
+  font-size: 10px;
+}
+.book-row {
+  margin-top: 10px;
+}
+.book-row:first-of-type {
+  margin-top: 0;
+}
+.book-line {
+  display: flex;
+  align-items: baseline;
+  justify-content: space-between;
+  gap: 8px;
+  margin-bottom: 4px;
+}
+.book-title {
+  flex: 1 1 auto;
+  min-width: 0;
+  font-size: 13px;
+  color: var(--ink);
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+.book-meta {
+  flex: 0 0 auto;
+  font-size: 12px;
+  color: var(--ink-2);
+  font-weight: 600;
+  white-space: nowrap;
+}
+.hbar-track {
+  height: 6px;
+  border-radius: 999px;
+  background: #eef2ef;
+  overflow: hidden;
+}
+.hbar-fill {
+  height: 100%;
+  border-radius: 999px;
+  background: var(--brand);
+  min-width: 2px;
+  transition: width 0.25s;
+}
+.rank-row {
+  display: flex;
+  align-items: center;
+  gap: 10px;
+  padding: 8px 0;
+  border-bottom: 1px solid var(--line);
+}
+.rank-row:last-child {
+  border-bottom: 0;
+}
+.rank-no {
+  flex: 0 0 22px;
+  width: 22px;
+  height: 22px;
+  line-height: 22px;
+  text-align: center;
+  border-radius: 50%;
+  background: #eef2ef;
+  color: var(--ink-2);
+  font-size: 12px;
+  font-weight: 700;
+}
+.rank-no.rank-1 {
+  background: #f6c343;
+  color: #6b4a00;
+}
+.rank-no.rank-2 {
+  background: #c9d1d9;
+  color: #3c4650;
+}
+.rank-no.rank-3 {
+  background: #e2b98f;
+  color: #6a3d12;
+}
+.rank-title {
+  flex: 1 1 auto;
+  min-width: 0;
+  font-size: 13px;
+  color: var(--ink);
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+.rank-meta {
+  flex: 0 0 auto;
+  font-size: 12px;
+  color: var(--ink-2);
+  white-space: nowrap;
 }
 </style>

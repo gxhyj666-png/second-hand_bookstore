@@ -73,7 +73,7 @@ class WantFlowTest {
     }
 
     @Test
-    @DisplayName("带图发布（mock 支付）：立即开放、图片落库、按册计费")
+    @DisplayName("免费发布（v1.4）：不调支付直接 OPEN，不产生支付流水，图片落库")
     void publishWithImages() {
         Map<String, Object> res = wantService.publish(BUYER, 0L, "单测求购-带图",
                 new BigDecimal("10"), new BigDecimal("20"), 3, "要无笔记", pics(2), "MOCK");
@@ -81,8 +81,11 @@ class WantFlowTest {
         long id = ((Number) demand.get("id")).longValue();
 
         assertEquals("OPEN", demand.get("status"));
-        assertEquals(new BigDecimal("6.00"), new BigDecimal(String.valueOf(res.get("fee"))));
-        assertFalse((Boolean) res.get("needPay"), "mock 通道下单即已支付，不该弹二维码");
+        assertEquals("OPEN", res.get("demandStatus"));
+        assertFalse((Boolean) res.get("needPay"), "免费发布不需要支付");
+        Long payCount = paymentMapper.selectCount(new LambdaQueryWrapper<BizPayment>()
+                .eq(BizPayment::getScene, "WANT").eq(BizPayment::getOrderId, id));
+        assertEquals(0L, payCount, "免费发布不应生成支付流水");
 
         List<BizWantImage> images = imageMapper.selectList(new LambdaQueryWrapper<BizWantImage>()
                 .eq(BizWantImage::getDemandId, id).orderByAsc(BizWantImage::getSortNo));
@@ -93,18 +96,90 @@ class WantFlowTest {
         Map<String, Object> view = wantService.list(BUYER, 1L, 1, 50).records().stream()
                 .filter(x -> ((Number) x.get("id")).longValue() == id).findFirst().orElse(null);
         assertNotNull(view, "本校广场应该能看到刚发布的求购");
-        assertEquals("PAID", view.get("payStatus"));
+        assertEquals(Boolean.FALSE, view.get("boosted"));
+        assertEquals(0, new BigDecimal(String.valueOf(view.get("boostPrice"))).compareTo(new BigDecimal("2.00")));
     }
 
     @Test
-    @DisplayName("不传图也能发布：图片字段为空数组，不报错")
+    @DisplayName("不传图也能免费发布：图片字段为空数组，不报错")
     void publishWithoutImages() {
         Map<String, Object> res = wantService.publish(BUYER, 0L, "单测求购-无图",
                 BigDecimal.ZERO, BigDecimal.ZERO, 1, "", null, "MOCK");
         Map<String, Object> demand = (Map<String, Object>) res.get("demand");
         assertEquals("OPEN", demand.get("status"));
         assertEquals(List.of(), demand.get("images"));
-        assertEquals(new BigDecimal("2.00"), new BigDecimal(String.valueOf(res.get("fee"))));
+        assertFalse((Boolean) res.get("needPay"));
+    }
+
+    @Test
+    @DisplayName("加急发布：fee=2×册数，mock 支付当场到账 → OPEN + boost_until=+3天")
+    void boostPublishOpensWithBoostUntil() {
+        Map<String, Object> res = wantService.publish(BUYER, 0L, null, "单测求购-加急",
+                new BigDecimal("10"), new BigDecimal("20"), 4, "LIKE_NEW", "加急", null, null,
+                pics(1), "MOCK", "PC", null, true);
+        Map<String, Object> demand = (Map<String, Object>) res.get("demand");
+        long id = ((Number) demand.get("id")).longValue();
+
+        assertEquals("OPEN", demand.get("status"));
+        assertEquals(Boolean.TRUE, res.get("boost"));
+        assertEquals(0, new BigDecimal(String.valueOf(res.get("fee"))).compareTo(new BigDecimal("8.00")));
+        assertFalse((Boolean) res.get("needPay"), "mock 通道加急单当场支付成功");
+        LocalDateTime boostUntil = (LocalDateTime) demand.get("boostUntil");
+        assertNotNull(boostUntil, "加急到账后应有 boost_until");
+        assertTrue(boostUntil.isAfter(LocalDateTime.now().plusDays(2))
+                && boostUntil.isBefore(LocalDateTime.now().plusDays(4)), "默认加急 3 天");
+        assertEquals(Boolean.TRUE, demand.get("boosted"));
+
+        BizPayment p = paymentMapper.selectOne(new LambdaQueryWrapper<BizPayment>()
+                .eq(BizPayment::getScene, "WANT").eq(BizPayment::getOrderId, id));
+        assertNotNull(p);
+        assertEquals("PAID", p.getStatus());
+        assertEquals(0, p.getAmount().compareTo(new BigDecimal("8.00")));
+    }
+
+    @Test
+    @DisplayName("加急发布必须选支付渠道")
+    void boostPublishRequiresChannel() {
+        BizException ex = assertThrows(BizException.class, () -> wantService.publish(BUYER, 0L, null,
+                "单测求购-加急无渠道", BigDecimal.ONE, BigDecimal.TEN, 1, "LIKE_NEW", "", null, null,
+                null, null, "PC", null, true));
+        assertEquals(40000, ex.getCode());
+    }
+
+    @Test
+    @DisplayName("求购广场排序：加急期内置顶（boost_until DESC），其余按 id DESC")
+    void listPutsBoostedFirst() {
+        BizWantDemand normal = new BizWantDemand();
+        normal.setBuyerId(BUYER);
+        normal.setSchoolId(1L);
+        normal.setTextbookId(0L);
+        normal.setTitle("单测求购-普通");
+        normal.setPriceMin(BigDecimal.ONE);
+        normal.setPriceMax(BigDecimal.TEN);
+        normal.setQuantity(1);
+        normal.setStatus("OPEN");
+        normal.setNote("");
+        demandMapper.insert(normal);
+
+        Map<String, Object> res = wantService.publish(BUYER, 0L, null, "单测求购-加急置顶",
+                new BigDecimal("1"), new BigDecimal("10"), 1, "LIKE_NEW", "", null, null,
+                null, "MOCK", "PC", null, true);
+        long boostedId = ((Number) ((Map<String, Object>) res.get("demand")).get("id")).longValue();
+
+        List<Map<String, Object>> records = wantService.list(BUYER, 1L, 1, 50).records();
+        int bi = -1;
+        int ni = -1;
+        for (int i = 0; i < records.size(); i++) {
+            long rid = ((Number) records.get(i).get("id")).longValue();
+            if (rid == boostedId) {
+                bi = i;
+            }
+            if (rid == normal.getId()) {
+                ni = i;
+            }
+        }
+        assertTrue(bi >= 0 && ni >= 0, "两条需求都应在列表中");
+        assertTrue(bi < ni, "加急需求应排在普通需求之前");
     }
 
     @Test

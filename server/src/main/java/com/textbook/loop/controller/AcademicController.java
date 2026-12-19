@@ -132,4 +132,62 @@ public class AcademicController {
         UserContext.requireAcademic();
         return ApiResponse.ok(academicService.orders(UserContext.requireUserId(), schoolId, page, size));
     }
+
+    // ------------------------------------------------------------------ v1.4 学校 / 年级 / 财务
+
+    public record SchoolUpdateReq(String intro, String president, Integer studentNum, String address) {
+    }
+
+    public record GradeReq(String name, Integer sort, String status) {
+    }
+
+    @GetMapping("/school")
+    public ApiResponse<Map<String, Object>> school(@RequestParam(required = false) Long schoolId) {
+        UserContext.requireAcademic();
+        return ApiResponse.ok(academicService.school(UserContext.requireUserId(), schoolId));
+    }
+
+    @PutMapping("/school")
+    public ApiResponse<Map<String, Object>> updateSchool(@RequestParam(required = false) Long schoolId,
+                                                         @RequestBody SchoolUpdateReq req) {
+        UserContext.requireAcademic();
+        return ApiResponse.ok(academicService.updateSchool(UserContext.requireUserId(), schoolId,
+                req.intro, req.president, req.studentNum, req.address));
+    }
+
+    @GetMapping("/grades")
+    public ApiResponse<List<Map<String, Object>>> grades(@RequestParam(required = false) Long schoolId) {
+        UserContext.requireAcademic();
+        return ApiResponse.ok(academicService.grades(UserContext.requireUserId(), schoolId));
+    }
+
+    @PostMapping("/grades")
+    public ApiResponse<Map<String, Object>> addGrade(@RequestBody GradeReq req,
+                                                     @RequestParam(required = false) Long schoolId) {
+        UserContext.requireAcademic();
+        return ApiResponse.ok(academicService.addGrade(UserContext.requireUserId(), schoolId, req.name(), req.sort()));
+    }
+
+    @PutMapping("/grades/{id}")
+    public ApiResponse<Map<String, Object>> updateGrade(@PathVariable Long id, @RequestBody GradeReq req,
+                                                        @RequestParam(required = false) Long schoolId) {
+        UserContext.requireAcademic();
+        return ApiResponse.ok(academicService.updateGrade(UserContext.requireUserId(), schoolId, id,
+                req.name(), req.sort(), req.status()));
+    }
+
+    @DeleteMapping("/grades/{id}")
+    public ApiResponse<Void> deleteGrade(@PathVariable Long id,
+                                         @RequestParam(required = false) Long schoolId) {
+        UserContext.requireAcademic();
+        academicService.deleteGrade(UserContext.requireUserId(), schoolId, id);
+        return ApiResponse.ok();
+    }
+
+    @GetMapping("/finance")
+    public ApiResponse<Map<String, Object>> finance(@RequestParam(required = false) Long schoolId,
+                                                    @RequestParam(required = false) Integer months) {
+        UserContext.requireAcademic();
+        return ApiResponse.ok(academicService.finance(UserContext.requireUserId(), schoolId, months));
+    }
 }

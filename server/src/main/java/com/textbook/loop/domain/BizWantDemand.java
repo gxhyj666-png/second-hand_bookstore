@@ -50,7 +50,10 @@ public class BizWantDemand implements Serializable {
     /** 求购展示视频 */
     private String videoUrl;
 
-    /** PENDING_PAY 待支付发布费 / OPEN/MATCHED/CLOSED */
+    /** 加急置顶到期时间（加急发布支付成功后写入） */
+    private LocalDateTime boostUntil;
+
+    /** PENDING_PAY 待支付加急费 / OPEN/MATCHED/CLOSED */
     private String status;
 
     private String note;

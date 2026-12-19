@@ -651,6 +651,7 @@ public class PaymentService {
                     .eq(BizWantDemand::getId, demand.getId())
                     .eq(BizWantDemand::getStatus, "PENDING_PAY")
                     .set(BizWantDemand::getStatus, "OPEN")
+                    .set(BizWantDemand::getBoostUntil, payTime.plusDays(props.getWantBoostDays()))
                     .set(BizWantDemand::getUpdatedAt, payTime));
             if (moved == 1) {
                 log.info("求购发布费到账，需求已开放 demandId={} payNo={}", demand.getId(), paid.getPayNo());

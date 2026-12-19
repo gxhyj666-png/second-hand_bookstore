@@ -97,8 +97,14 @@ public class AppProps {
     private String ossPublicBase = "";
     /** AI 能力通道：RULE（本地敏感词 + 规则推荐）/ LLM（接真实模型，需先实现 ApiAiProvider） */
     private String aiProvider = "RULE";
-    /** 求购需求服务费：元/本 */
+    /** 求购需求服务费：元/本（v1.4 起免费发布，仅保留配置键兼容） */
     private double wantPricePerCopy = 2.0;
+    /** 求购加急置顶单价：元/本（v1.4） */
+    private double wantBoostPrice = 2.0;
+    /** 求购加急置顶天数（v1.4） */
+    private int wantBoostDays = 3;
+    /** 线上 Web 基础地址（运营推广二维码链接用，v1.4） */
+    private String webBaseUrl = "https://114-55-1-139.sslip.io";
     /** 加急销售单价（元/周期） */
     private double boostPrice = 5.0;
     /** 加急周期天数 */
@@ -526,6 +532,30 @@ public class AppProps {
 
     public void setWantPricePerCopy(double wantPricePerCopy) {
         this.wantPricePerCopy = wantPricePerCopy;
+    }
+
+    public double getWantBoostPrice() {
+        return wantBoostPrice;
+    }
+
+    public void setWantBoostPrice(double wantBoostPrice) {
+        this.wantBoostPrice = wantBoostPrice;
+    }
+
+    public int getWantBoostDays() {
+        return wantBoostDays;
+    }
+
+    public void setWantBoostDays(int wantBoostDays) {
+        this.wantBoostDays = wantBoostDays;
+    }
+
+    public String getWebBaseUrl() {
+        return webBaseUrl;
+    }
+
+    public void setWebBaseUrl(String webBaseUrl) {
+        this.webBaseUrl = webBaseUrl;
     }
 
     public double getBoostPrice() {

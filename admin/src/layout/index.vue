@@ -195,7 +195,9 @@ const PLATFORM_MENUS = [
       { path: '/promo-notes', title: '手记审核', icon: 'Document' },
       { path: '/audits', title: '内容审核', icon: 'Warning' },
       { path: '/bans', title: '封禁管理', icon: 'Lock' },
-      { path: '/logs', title: '操作日志', icon: 'Tickets' }
+      { path: '/logs', title: '操作日志', icon: 'Tickets' },
+      { path: '/basedata', title: '基础数据', icon: 'Collection' },
+      { path: '/risk', title: '风控管理', icon: 'Warning' }
     ]
   }
 ]
@@ -206,6 +208,9 @@ const ACADEMIC_MENUS = [
     icon: 'School',
     children: [
       { path: '/academic/overview', title: '教务概览', icon: 'DataLine' },
+      { path: '/academic/school-info', title: '学校信息', icon: 'OfficeBuilding' },
+      { path: '/academic/grades', title: '年级管理', icon: 'Calendar' },
+      { path: '/academic/finance', title: '财务收益', icon: 'TrendCharts' },
       { path: '/academic/verifies', title: '学生认证审核', icon: 'Stamp' },
       { path: '/academic/colleges', title: '院系专业', icon: 'Collection' },
       { path: '/academic/textbooks', title: '教材与课程', icon: 'Notebook' },

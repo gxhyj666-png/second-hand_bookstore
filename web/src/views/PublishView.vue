@@ -113,7 +113,22 @@
         <van-field v-model="form.bookEdition" label="版次" maxlength="32" placeholder="选填，例如「第 3 版」" />
         <van-field v-model="form.bookPubDate" label="出版日期" maxlength="32" placeholder="选填，例如「2021-06」" />
         <van-field v-model="form.bookIsbn10" label="ISBN-10" maxlength="10" placeholder="选填，10 位，末位可为 X" />
-        <van-field v-model="form.bookCategory" label="分类" maxlength="32" placeholder="选填，例如「小学数学」" />
+        <van-field
+          v-if="categoryFallback"
+          v-model="form.bookCategory"
+          label="分类"
+          maxlength="32"
+          placeholder="选填，例如「小学数学」"
+        />
+        <van-field
+          v-else
+          :model-value="form.bookCategory"
+          label="分类"
+          readonly
+          is-link
+          placeholder="选填，请选择图书类别"
+          @click="openCategoryPicker"
+        />
         <van-field
           v-model="form.bookGist"
           label="内容简介"
@@ -355,6 +370,15 @@
       />
     </van-popup>
 
+    <van-popup v-model:show="categoryPopup" position="bottom" round>
+      <van-picker
+        title="选择图书类别"
+        :columns="categoryColumns"
+        @confirm="onCategoryConfirm"
+        @cancel="categoryPopup = false"
+      />
+    </van-popup>
+
     <van-popup v-model:show="pickupPopup" position="bottom" round>
       <van-picker
         title="选择取书地点"
@@ -463,6 +487,53 @@ const form = reactive({
   isSet: false,
   volumeCount: 3
 })
+
+/** 图书类别下拉：数据来自平台基础数据；接口不可用时降级为原文本输入 */
+const categories = ref([])
+const categoryPopup = ref(false)
+const categoryFallback = ref(false)
+const categoryColumns = computed(() => {
+  const opts = [{ text: '不选（选填）', value: '' }]
+  const names = []
+  for (const c of categories.value) {
+    const name = String(c?.name ?? '').trim()
+    if (!name || names.includes(name)) continue
+    names.push(name)
+    opts.push({ text: name, value: name })
+  }
+  // 编辑时原值不在类别列表里也要显示出来，避免一打开选择器就丢数据
+  const cur = String(form.bookCategory ?? '').trim()
+  if (cur && !names.includes(cur)) opts.unshift({ text: `${cur}（当前）`, value: cur })
+  return opts
+})
+
+async function loadCategories() {
+  try {
+    const res = await catalogApi.categories()
+    const rows = Array.isArray(res) ? res : res?.records || []
+    categories.value = rows
+      .filter((c) => c && c.name)
+      .sort((a, b) => (Number(a.sort) || 0) - (Number(b.sort) || 0) || (Number(a.id) || 0) - (Number(b.id) || 0))
+    categoryFallback.value = false
+  } catch {
+    // 接口失败降级为文本输入，不能因为基础数据不可用卡住发布
+    categories.value = []
+    categoryFallback.value = true
+    categoryPopup.value = false
+  }
+}
+
+function openCategoryPicker() {
+  if (!categories.value.length) loadCategories()
+  if (categoryFallback.value) return
+  categoryPopup.value = true
+}
+
+function onCategoryConfirm({ selectedOptions }) {
+  const opt = selectedOptions?.[0]
+  form.bookCategory = String(opt?.value ?? '')
+  categoryPopup.value = false
+}
 
 /** 打开成套出售时给个常用默认值（上中下三册），关掉时册数回归 1 册。 */
 function onSetChange(on) {
@@ -956,6 +1027,7 @@ async function submit() {
 
 onMounted(() => {
   loadMyPoints()
+  loadCategories()
   if (editingId.value) loadForEdit()
   else searchBooks()
 })

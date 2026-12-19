@@ -41,6 +41,7 @@ const indexStatements = [];
  */
 const INDEX_PRELUDES = {
   biz_pickup_point_idx_owner: 'ALTER TABLE biz_pickup_point ADD COLUMN IF NOT EXISTS owner_id BIGINT NOT NULL DEFAULT 0;',
+  biz_want_demand_idx_want_boost: 'ALTER TABLE biz_want_demand ADD COLUMN IF NOT EXISTS boost_until DATETIME NULL;',
 };
 const result = lines.map((raw) => {
   let line = raw;

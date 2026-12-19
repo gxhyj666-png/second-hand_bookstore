@@ -225,6 +225,9 @@ public class SchoolService {
                 ? List.of() : List.of(school.getTags().split(",")));
         row.put("studentNum", school.getStudentNum());
         row.put("status", school.getStatus());
+        row.put("intro", school.getIntro() == null ? "" : school.getIntro());
+        row.put("president", school.getPresident() == null ? "" : school.getPresident());
+        row.put("address", school.getAddress() == null ? "" : school.getAddress());
         return row;
     }
 

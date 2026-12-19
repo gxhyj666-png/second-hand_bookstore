@@ -100,13 +100,27 @@ public class WantService {
                 videoUrl, expireAt, images, channel, "PC", null);
     }
 
-    /** 同上，{@code client}=PC 只出微信二维码，MOBILE/APP 可走微信 H5 或支付宝跳转。 */
+    /** 同上（v1.4 默认免费发布，不加急）。 */
     @Transactional
     public Map<String, Object> publish(Long userId, Long textbookId, String isbn, String title,
                                        BigDecimal priceMin, BigDecimal priceMax, Integer quantity,
                                        String conditionLevel, String note, String videoUrl,
                                        LocalDateTime expireAt, List<String> images, String channel,
                                        String client, String clientIp) {
+        return publish(userId, textbookId, isbn, title, priceMin, priceMax, quantity, conditionLevel, note,
+                videoUrl, expireAt, images, channel, client, clientIp, false);
+    }
+
+    /**
+     * 同上；{@code boost=true} 走加急置顶（按册收费、需支付，到账后 OPEN + boost_until），
+     * 默认免费发布直接 OPEN、不调支付。
+     */
+    @Transactional
+    public Map<String, Object> publish(Long userId, Long textbookId, String isbn, String title,
+                                       BigDecimal priceMin, BigDecimal priceMax, Integer quantity,
+                                       String conditionLevel, String note, String videoUrl,
+                                       LocalDateTime expireAt, List<String> images, String channel,
+                                       String client, String clientIp, boolean boost) {
         identityService.requireTradePermission(userId);
         if (title == null || title.isBlank()) {
             throw BizException.badRequest("请填写求购书名");
@@ -141,11 +155,25 @@ public class WantService {
         d.setQuantity(qty);
         d.setConditionLevel(condition);
         d.setVideoUrl(video);
-        d.setStatus("PENDING_PAY");
         d.setNote(note == null ? "" : note.trim());
         d.setExpireAt(expire);
         d.setRemindAt(expire.minusHours(24));
         d.setReminded(0);
+        if (!boost) {
+            // v1.4：免费发布，直接 OPEN，不调支付
+            d.setStatus("OPEN");
+            demandMapper.insert(d);
+            saveImages(d.getId(), pics);
+            Map<String, Object> data = new LinkedHashMap<>(view(d, userId));
+            data.put("demandStatus", "OPEN");
+            data.put("needPay", false);
+            data.put("demand", view(d, userId));
+            return data;
+        }
+        if (channel == null || channel.isBlank()) {
+            throw BizException.badRequest("加急发布请选择支付渠道");
+        }
+        d.setStatus("PENDING_PAY");
         demandMapper.insert(d);
         saveImages(d.getId(), pics);
 
@@ -153,9 +181,11 @@ public class WantService {
         BizPayment pay = paymentService.chargeWant(userId, d.getId(), fee, channel, client, clientIp);
         if ("PAID".equals(pay.getStatus())) {
             d.setStatus("OPEN");
+            d.setBoostUntil(LocalDateTime.now().plusDays(props.getWantBoostDays()));
             demandMapper.updateById(d);
         }
         Map<String, Object> data = payView(pay, fee, d);
+        data.put("boost", true);
         data.put("demand", view(d, userId));
         return data;
     }
@@ -208,6 +238,7 @@ public class WantService {
         BizPayment p = paymentService.chargeWant(userId, demandId, fee, channel, client, clientIp);
         if ("PAID".equals(p.getStatus())) {
             d.setStatus("OPEN");
+            d.setBoostUntil(LocalDateTime.now().plusDays(props.getWantBoostDays()));
             demandMapper.updateById(d);
         }
         Map<String, Object> data = payView(p, fee, d);
@@ -230,7 +261,8 @@ public class WantService {
                 .eq(schoolId != null && schoolId > 0, BizWantDemand::getSchoolId, schoolId)
                 .eq(cleanIsbn != null && !cleanIsbn.isEmpty(), BizWantDemand::getIsbn, cleanIsbn)
                 .like(kw != null && !kw.isEmpty(), BizWantDemand::getTitle, kw)
-                .orderByDesc(BizWantDemand::getId);
+                .last("ORDER BY CASE WHEN boost_until IS NOT NULL AND boost_until > CURRENT_TIMESTAMP "
+                        + "THEN 0 ELSE 1 END ASC, boost_until DESC, id DESC");
         Page<BizWantDemand> p = demandMapper.selectPage(new Page<>(page, size), q);
         return new PageResult<>(views(p.getRecords(), userId), p.getTotal(), page, size);
     }
@@ -546,7 +578,8 @@ public class WantService {
 
     private BigDecimal feeOf(Integer quantity) {
         int qty = quantity == null || quantity < 1 ? 1 : quantity;
-        return BigDecimal.valueOf(props.getWantPricePerCopy())
+        // v1.4：加急置顶按 app.want-boost-price × 册数计费；旧 want-price-per-copy 仅保留兼容不再使用
+        return BigDecimal.valueOf(props.getWantBoostPrice())
                 .multiply(BigDecimal.valueOf(qty)).setScale(2, RoundingMode.HALF_UP);
     }
 
@@ -695,6 +728,12 @@ public class WantService {
         m.put("expired", d.getExpireAt() != null && d.getExpireAt().isBefore(LocalDateTime.now()));
         m.put("images", images == null ? List.of() : images);
         m.put("fee", feeOf(d.getQuantity()));
+        LocalDateTime now = LocalDateTime.now();
+        boolean boosted = "OPEN".equals(d.getStatus()) && d.getBoostUntil() != null
+                && d.getBoostUntil().isAfter(now);
+        m.put("boosted", boosted);
+        m.put("boostUntil", d.getBoostUntil());
+        m.put("boostPrice", props.getWantBoostPrice());
         m.put("payNo", pay == null ? "" : pay.getPayNo());
         m.put("payStatus", pay == null ? "" : pay.getStatus());
         m.put("schoolId", d.getSchoolId());

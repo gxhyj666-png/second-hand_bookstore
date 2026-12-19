@@ -122,10 +122,40 @@ const routes = [
         meta: { title: '操作日志', icon: 'Tickets', group: '平台管理' }
       },
       {
+        path: 'basedata',
+        name: 'BaseData',
+        component: () => import('@/views/basedata/Index.vue'),
+        meta: { title: '基础数据', icon: 'Collection', group: '平台管理' }
+      },
+      {
+        path: 'risk',
+        name: 'RiskControl',
+        component: () => import('@/views/risk/Index.vue'),
+        meta: { title: '风控管理', icon: 'Warning', group: '平台管理' }
+      },
+      {
         path: 'academic/overview',
         name: 'AcademicOverview',
         component: () => import('@/views/academic/Overview.vue'),
         meta: { title: '教务概览', icon: 'School', group: '教务端', academic: true }
+      },
+      {
+        path: 'academic/school-info',
+        name: 'AcademicSchoolInfo',
+        component: () => import('@/views/academic/SchoolInfo.vue'),
+        meta: { title: '学校信息', icon: 'OfficeBuilding', group: '教务端', academic: true }
+      },
+      {
+        path: 'academic/grades',
+        name: 'AcademicGrades',
+        component: () => import('@/views/academic/Grades.vue'),
+        meta: { title: '年级管理', icon: 'Calendar', group: '教务端', academic: true }
+      },
+      {
+        path: 'academic/finance',
+        name: 'AcademicFinance',
+        component: () => import('@/views/academic/FinanceView.vue'),
+        meta: { title: '财务收益', icon: 'TrendCharts', group: '教务端', academic: true }
       },
       {
         path: 'academic/verifies',

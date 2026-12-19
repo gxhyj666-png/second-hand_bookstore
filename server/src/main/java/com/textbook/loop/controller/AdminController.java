@@ -273,10 +273,42 @@ public class AdminController {
     @GetMapping("/audits")
     public ApiResponse<PageResult<com.textbook.loop.domain.SysContentAudit>> audits(
             @RequestParam(required = false) String status,
+            @RequestParam(required = false) String bizType,
             @RequestParam(defaultValue = "1") long page,
             @RequestParam(defaultValue = "20") long size) {
         UserContext.requireAdmin();
-        return ApiResponse.ok(adminService.audits(status, page, size));
+        return ApiResponse.ok(adminService.audits(status, bizType, page, size));
+    }
+
+    // ------------------------------------------------------------------ v1.4 风控
+
+    @GetMapping("/risk/overview")
+    public ApiResponse<java.util.Map<String, Object>> riskOverview() {
+        UserContext.requireAdmin();
+        return ApiResponse.ok(adminService.riskOverview());
+    }
+
+    @GetMapping("/risk/users")
+    public ApiResponse<PageResult<java.util.Map<String, Object>>> riskUsers(
+            @RequestParam(required = false) String keyword,
+            @RequestParam(required = false) Boolean onlyFlagged,
+            @RequestParam(defaultValue = "1") long page,
+            @RequestParam(defaultValue = "20") long size) {
+        UserContext.requireAdmin();
+        return ApiResponse.ok(adminService.riskUsers(keyword, onlyFlagged, page, size));
+    }
+
+    public record RiskFlagReq(Boolean flagged, String reason, Boolean hideListings) {
+    }
+
+    @PostMapping("/risk/users/{id}/flag")
+    public ApiResponse<java.util.Map<String, Object>> flagRiskUser(@PathVariable Long id,
+                                                                   @RequestBody RiskFlagReq req) {
+        UserContext.requireAdmin();
+        boolean flagged = req != null && Boolean.TRUE.equals(req.flagged());
+        String reason = req == null ? "" : req.reason();
+        Boolean hide = req == null ? null : req.hideListings();
+        return ApiResponse.ok(adminService.flagRiskUser(UserContext.requireUserId(), id, flagged, reason, hide));
     }
 
     @PostMapping("/audits/{id}/review")

@@ -6,17 +6,20 @@ import com.textbook.loop.domain.BizCommission;
 import com.textbook.loop.domain.BizOfflineVerify;
 import com.textbook.loop.domain.BizPromotionReward;
 import com.textbook.loop.domain.BizTicket;
+import com.textbook.loop.domain.BizWithdraw;
 import com.textbook.loop.security.LoginUser;
 import com.textbook.loop.security.UserContext;
 import com.textbook.loop.service.OperatorService;
 import org.springframework.web.bind.annotation.GetMapping;
 import org.springframework.web.bind.annotation.PathVariable;
 import org.springframework.web.bind.annotation.PostMapping;
+import org.springframework.web.bind.annotation.PutMapping;
 import org.springframework.web.bind.annotation.RequestBody;
 import org.springframework.web.bind.annotation.RequestMapping;
 import org.springframework.web.bind.annotation.RequestParam;
 import org.springframework.web.bind.annotation.RestController;
 
+import java.math.BigDecimal;
 import java.util.Map;
 
 /**
@@ -58,10 +61,58 @@ public class OperatorController {
 
     @GetMapping("/operator/invitees")
     public ApiResponse<PageResult<Map<String, Object>>> invitees(
+            @RequestParam(required = false) String status,
             @RequestParam(defaultValue = "1") long page,
             @RequestParam(defaultValue = "20") long size) {
         LoginUser user = requireOperator();
-        return ApiResponse.ok(operatorService.invitees(user.userId(), page, size));
+        return ApiResponse.ok(operatorService.invitees(user.userId(), status, page, size));
+    }
+
+    /** v1.4 推广二维码（240×240 PNG base64）。 */
+    @GetMapping("/operator/promo-qr")
+    public ApiResponse<Map<String, Object>> promoQr() {
+        LoginUser user = requireOperator();
+        return ApiResponse.ok(operatorService.promoQr(user.userId()));
+    }
+
+    /** v1.4 下线审核（只能审核自己名下）。 */
+    @PostMapping("/operator/invitees/{inviteeId}/review")
+    public ApiResponse<Map<String, Object>> reviewInvitee(@PathVariable Long inviteeId,
+                                                          @RequestBody ReviewInviteeReq req) {
+        LoginUser user = requireOperator();
+        return ApiResponse.ok(operatorService.reviewInvitee(user.userId(), inviteeId,
+                Boolean.TRUE.equals(req.approved()), req.remark()));
+    }
+
+    /** v1.4 运营提现收款设置。 */
+    @GetMapping("/operator/withdraw/settings")
+    public ApiResponse<Map<String, Object>> withdrawSettings() {
+        LoginUser user = requireOperator();
+        return ApiResponse.ok(operatorService.withdrawSettings(user.userId()));
+    }
+
+    @PutMapping("/operator/withdraw/settings")
+    public ApiResponse<Map<String, Object>> updateWithdrawSettings(@RequestBody WithdrawSettingsReq req) {
+        LoginUser user = requireOperator();
+        return ApiResponse.ok(operatorService.updateWithdrawSettings(user.userId(), req.wechat(), req.alipay()));
+    }
+
+    /** v1.4 运营提现记录（复用 biz_withdraw）。 */
+    @GetMapping("/operator/withdrawals")
+    public ApiResponse<PageResult<BizWithdraw>> withdrawals(
+            @RequestParam(required = false) String status,
+            @RequestParam(defaultValue = "1") long page,
+            @RequestParam(defaultValue = "20") long size) {
+        LoginUser user = requireOperator();
+        return ApiResponse.ok(operatorService.withdrawals(user.userId(), status, page, size));
+    }
+
+    /** v1.4 运营申请提现（复用 WithdrawService.create）。 */
+    @PostMapping("/operator/withdrawals")
+    public ApiResponse<BizWithdraw> createWithdrawal(@RequestBody OperatorWithdrawReq req) {
+        LoginUser user = requireOperator();
+        return ApiResponse.ok(operatorService.createWithdrawal(user.userId(), req.amount(),
+                req.accountType(), req.accountName(), req.accountNo()));
     }
 
     @GetMapping("/operator/commissions")
@@ -145,5 +196,14 @@ public class OperatorController {
     }
 
     public record OfflineReviewReq(boolean passed, String remark) {
+    }
+
+    public record ReviewInviteeReq(Boolean approved, String remark) {
+    }
+
+    public record WithdrawSettingsReq(String wechat, String alipay) {
+    }
+
+    public record OperatorWithdrawReq(BigDecimal amount, String accountType, String accountName, String accountNo) {
     }
 }
