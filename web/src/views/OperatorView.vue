@@ -67,35 +67,6 @@
         </div>
       </section>
 
-      <section class="card income-card">
-        <div class="income-head">
-          <strong>收入趋势</strong>
-          <div class="chips inline">
-            <span class="chip" :class="{ on: earningsGranularity === 'week' }" @click="pickGranularity('week')">按周</span>
-            <span class="chip" :class="{ on: earningsGranularity === 'month' }" @click="pickGranularity('month')">按月</span>
-          </div>
-        </div>
-        <p class="muted small income-sum">
-          近 {{ earnings.count || 0 }} {{ earningsGranularity === 'month' ? '个月' : '周' }}合计
-          <strong class="amount">{{ money(earnings.totals?.total || 0) }}</strong>
-          （提成 {{ money(earnings.totals?.commission || 0) }} + 拉新奖励 {{ money(earnings.totals?.reward || 0) }}），
-          新增下线 {{ earnings.totals?.invitees || 0 }} 人
-        </p>
-        <div class="bars">
-          <p v-if="!(earnings.buckets || []).length" class="muted empty">暂无收入记录，下线成交或有人通过你的链接登录后就会出现在这里。</p>
-          <div v-for="b in earnings.buckets || []" :key="b.key" class="bar-row">
-            <span class="bar-label muted small">{{ b.label }}</span>
-            <div class="bar-track">
-              <div class="bar-fill" :style="{ width: barWidth(b.total) }"></div>
-            </div>
-            <span class="bar-value">
-              {{ money(b.total) }}
-              <em class="muted small">提 {{ money(b.commission) }} · 奖 {{ money(b.reward) }} · 增 {{ b.invitees }}</em>
-            </span>
-          </div>
-        </div>
-      </section>
-
       <van-tabs v-model:active="tab" shrink @change="loadTab">
         <van-tab title="下线">
           <div class="chips">
@@ -309,6 +280,44 @@
           </section>
         </van-tab>
       </van-tabs>
+
+      <section class="card income-card">
+        <div class="income-head" @click="incomeExpanded = !incomeExpanded">
+          <div class="income-title">
+            <strong>收入趋势</strong>
+            <span v-if="!incomeExpanded" class="muted small">
+              近 {{ earnings.count || 0 }} {{ earningsGranularity === 'month' ? '个月' : '周' }}合计
+              <strong class="amount">{{ money(earnings.totals?.total || 0) }}</strong>
+            </span>
+          </div>
+          <span class="income-toggle muted small">{{ incomeExpanded ? '收起' : '展开' }} {{ incomeExpanded ? '▲' : '▼' }}</span>
+        </div>
+        <template v-if="incomeExpanded">
+          <div class="chips inline income-granularity">
+            <span class="chip" :class="{ on: earningsGranularity === 'week' }" @click="pickGranularity('week')">按周</span>
+            <span class="chip" :class="{ on: earningsGranularity === 'month' }" @click="pickGranularity('month')">按月</span>
+          </div>
+          <p class="muted small income-sum">
+            近 {{ earnings.count || 0 }} {{ earningsGranularity === 'month' ? '个月' : '周' }}合计
+            <strong class="amount">{{ money(earnings.totals?.total || 0) }}</strong>
+            （提成 {{ money(earnings.totals?.commission || 0) }} + 拉新奖励 {{ money(earnings.totals?.reward || 0) }}），
+            新增下线 {{ earnings.totals?.invitees || 0 }} 人
+          </p>
+          <div class="bars">
+            <p v-if="!(earnings.buckets || []).length" class="muted empty">暂无收入记录，下线成交或有人通过你的链接登录后就会出现在这里。</p>
+            <div v-for="b in earnings.buckets || []" :key="b.key" class="bar-row">
+              <span class="bar-label muted small">{{ b.label }}</span>
+              <div class="bar-track">
+                <div class="bar-fill" :style="{ width: barWidth(b.total) }"></div>
+              </div>
+              <span class="bar-value">
+                {{ money(b.total) }}
+                <em class="muted small">提 {{ money(b.commission) }} · 奖 {{ money(b.reward) }} · 增 {{ b.invitees }}</em>
+              </span>
+            </div>
+          </div>
+        </template>
+      </section>
       </template>
     </div>
 
@@ -404,6 +413,7 @@ const commissionStatus = ref('')
 const rewardStatus = ref('')
 const earnings = ref({})
 const earningsGranularity = ref('week')
+const incomeExpanded = ref(false)
 const maxBucket = computed(() =>
   Math.max(1, ...(earnings.value.buckets || []).map((b) => Number(b.total || 0)))
 )
@@ -813,6 +823,24 @@ onMounted(() => {
   align-items: center;
   justify-content: space-between;
   gap: 8px;
+  cursor: pointer;
+}
+.income-title {
+  display: flex;
+  flex-direction: column;
+  gap: 2px;
+  min-width: 0;
+}
+.income-toggle {
+  flex: 0 0 auto;
+  white-space: nowrap;
+}
+.income-granularity {
+  padding: 10px 0 0;
+}
+.income-sum {
+  margin: 8px 0 4px;
+  line-height: 1.6;
 }
 .chips.inline {
   padding: 0;
