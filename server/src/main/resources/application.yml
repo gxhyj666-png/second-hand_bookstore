@@ -8,6 +8,7 @@ spring:
     import:
       - optional:classpath:application-market-local.yml
       - optional:classpath:application-wechat-local.yml
+      - optional:classpath:application-alipay-local.yml
   application:
     name: textbook-loop
   profiles:

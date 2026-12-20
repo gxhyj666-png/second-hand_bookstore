@@ -58,6 +58,7 @@ services:
       # 移动端跳转支付（支付宝手机网站支付）；微信 Native/H5 的凭证走 application-wechat-local.yml
       # 不配支付宝时 /v1/pay/methods 返回 alipay=false，前端自动隐藏该渠道
       APP_ALIPAY_APP_ID: ${APP_ALIPAY_APP_ID:-}
+      APP_ALIPAY_GATEWAY: ${APP_ALIPAY_GATEWAY:-}
       APP_ALIPAY_PRIVATE_KEY_PATH: ${APP_ALIPAY_PRIVATE_KEY_PATH:-}
       APP_ALIPAY_PUBLIC_KEY_PATH: ${APP_ALIPAY_PUBLIC_KEY_PATH:-}
       APP_ALIPAY_NOTIFY_URL: ${APP_ALIPAY_NOTIFY_URL:-}
@@ -68,6 +69,7 @@ services:
       APP_UPLOAD_DIR: /data/uploads
     volumes:
       - /opt/uploads:/data/uploads
+      - /opt/alipay:/opt/alipay:ro
     ports:
       - "8088:8088"
     mem_limit: 768m

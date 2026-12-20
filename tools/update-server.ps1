@@ -81,6 +81,19 @@ if (Test-Path $envLocal) {
     if ($LASTEXITCODE -ne 0) { Fail "server.env 上传失败（scp 返回 $LASTEXITCODE）" }
 }
 
+# 3.6 支付宝钥匙（gitignored，不上仓库）：传到服务器 /opt/alipay，由 docker-compose 只读挂进容器
+$alipayDir = Join-Path $repo 'deploy\alipay'
+if (Test-Path (Join-Path $alipayDir 'app_private_key.pem')) {
+    & ssh @sshOpts "${User}@${Server}" 'mkdir -p /opt/alipay' 2>&1 | Out-Null
+    foreach ($f in @('app_private_key.pem', 'alipay_public_key.pem')) {
+        $src = Join-Path $alipayDir $f
+        if (Test-Path $src) {
+            & scp @sshOpts $src "${User}@${Server}:/opt/alipay/$f" 2>&1 | Out-Null
+            if ($LASTEXITCODE -ne 0) { Fail "支付宝密钥 $f 上传失败（scp 返回 $LASTEXITCODE）" }
+        }
+    }
+}
+
 # 4. 远端执行
 $remoteCmd = 'bash /opt/update-server.sh'
 if ($Fresh) { $remoteCmd = 'bash /opt/update-server.sh --fresh' }
