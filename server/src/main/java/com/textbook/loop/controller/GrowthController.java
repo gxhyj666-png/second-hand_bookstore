@@ -9,10 +9,12 @@ import com.textbook.loop.security.UserContext;
 import com.textbook.loop.service.MembershipService;
 import com.textbook.loop.service.ReferralService;
 import com.textbook.loop.service.WithdrawService;
+import jakarta.servlet.http.HttpServletRequest;
 import org.springframework.web.bind.annotation.GetMapping;
 import org.springframework.web.bind.annotation.PathVariable;
 import org.springframework.web.bind.annotation.PostMapping;
 import org.springframework.web.bind.annotation.RequestBody;
+import org.springframework.web.bind.annotation.RequestHeader;
 import org.springframework.web.bind.annotation.RequestMapping;
 import org.springframework.web.bind.annotation.RequestParam;
 import org.springframework.web.bind.annotation.RestController;
@@ -36,7 +38,7 @@ public class GrowthController {
         this.referralService = referralService;
     }
 
-    public record BuyReq(String plan, String channel) {
+    public record BuyReq(String plan, String channel, String client) {
     }
 
     public record RejectReq(String reason) {
@@ -48,8 +50,14 @@ public class GrowthController {
     }
 
     @PostMapping("/merchant/membership/buy")
-    public ApiResponse<Map<String, Object>> buy(@RequestBody BuyReq req) {
-        return ApiResponse.ok(membershipService.buy(UserContext.requireUserId(), req.plan(), req.channel()));
+    public ApiResponse<Map<String, Object>> buy(@RequestBody BuyReq req,
+                                                @RequestHeader(value = "X-Cloud-Client", required = false) String headerClient,
+                                                HttpServletRequest request) {
+        String client = req != null && req.client() != null && !req.client().isBlank()
+                ? req.client() : headerClient;
+        return ApiResponse.ok(membershipService.buy(UserContext.requireUserId(),
+                req == null ? null : req.plan(), req == null ? null : req.channel(), client,
+                request == null ? null : request.getRemoteAddr()));
     }
 
     @GetMapping("/admin/withdrawals")

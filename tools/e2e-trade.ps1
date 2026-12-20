@@ -71,8 +71,10 @@ function CompleteOrder($buyerToken, $sellerToken, $listingId) {
         code = $c.code; signPhotoUrl = 'demo/sign-e2e.jpg'
     }
     if ($done.status -ne 'WAIT_CONFIRM') { throw "核销后应为待确认完成：$($done.status)" }
+    $ld = Api 'GET' "/v1/listings/$listingId" $null $null
     $schools = Api 'GET' '/v1/schools?lat=22.555&lng=113.883' $null $null
-    $school = @($schools) | Where-Object { $_.id -eq 1 } | Select-Object -First 1
+    $school = @($schools) | Where-Object { $_.id -eq $ld.schoolId } | Select-Object -First 1
+    if (-not $school) { $school = @($schools) | Where-Object { $_.id -eq 1 } | Select-Object -First 1 }
     if (-not $school) { $school = @($schools)[0] }
     Api 'POST' "/v1/orders/$($order.orderNo)/buyer-sign" $buyerToken @{
         photoUrl = 'demo/sign-buyer.jpg'; lat = $school.latitude; lng = $school.longitude

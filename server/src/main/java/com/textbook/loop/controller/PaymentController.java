@@ -1,7 +1,10 @@
 package com.textbook.loop.controller;
 
 import com.textbook.loop.common.ApiResponse;
+import com.textbook.loop.common.BizException;
+import com.textbook.loop.security.UserContext;
 import com.textbook.loop.config.AppProps;
+import com.textbook.loop.domain.BizPayment;
 import com.textbook.loop.pay.AlipayGateway;
 import com.textbook.loop.pay.WechatPayGateway;
 import com.textbook.loop.service.PaymentService;
@@ -11,6 +14,7 @@ import org.slf4j.LoggerFactory;
 import org.springframework.http.HttpStatus;
 import org.springframework.http.ResponseEntity;
 import org.springframework.web.bind.annotation.GetMapping;
+import org.springframework.web.bind.annotation.PathVariable;
 import org.springframework.web.bind.annotation.PostMapping;
 import org.springframework.web.bind.annotation.RequestBody;
 import org.springframework.web.bind.annotation.RequestHeader;
@@ -62,6 +66,21 @@ public class PaymentController {
                 "alipayHint", !alipayOk
                         ? "支付宝未开通，缺少配置：" + alipay.missingConfigHint()
                         : (alipay.wapReady() ? "" : "支付宝手机网站支付缺配置：" + alipay.missingConfigHint())));
+    }
+
+    /** 通用支付单查单（会员 / 加急等独立场景）：仅本人可查，返回二维码或跳转链接与到账状态。 */
+    @GetMapping("/{payNo}/status")
+    public ApiResponse<Map<String, Object>> status(@PathVariable String payNo) {
+        Long userId = UserContext.requireUserId();
+        BizPayment p = paymentService.byNo(payNo);
+        if (p == null) {
+            throw BizException.notFound("支付单不存在：" + payNo);
+        }
+        if (p.getUserId() == null || !p.getUserId().equals(userId)) {
+            throw BizException.forbidden("只能查看自己的支付单");
+        }
+        p = paymentService.queryAndSync(payNo);
+        return ApiResponse.ok(paymentService.payView(p));
     }
 
     @PostMapping("/wechat/notify")

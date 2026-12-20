@@ -4,13 +4,20 @@ import com.baomidou.mybatisplus.core.conditions.query.LambdaQueryWrapper;
 import com.baomidou.mybatisplus.core.conditions.update.LambdaUpdateWrapper;
 import com.textbook.loop.common.BizException;
 import com.textbook.loop.config.AppProps;
+import com.textbook.loop.domain.BizListing;
+import com.textbook.loop.domain.BizListingBoost;
+import com.textbook.loop.domain.BizMerchantMembership;
 import com.textbook.loop.domain.BizOrders;
 import com.textbook.loop.domain.BizPayment;
 import com.textbook.loop.domain.BizWantDemand;
+import com.textbook.loop.mapper.BizListingBoostMapper;
+import com.textbook.loop.mapper.BizListingMapper;
+import com.textbook.loop.mapper.BizMerchantMembershipMapper;
 import com.textbook.loop.mapper.BizOrdersMapper;
 import com.textbook.loop.mapper.BizPaymentMapper;
 import com.textbook.loop.mapper.BizWantDemandMapper;
 import com.textbook.loop.pay.AlipayGateway;
+import com.textbook.loop.pay.QrCodeUtil;
 import com.textbook.loop.pay.WechatPayGateway;
 import com.wechat.pay.java.service.payments.model.Transaction;
 import com.wechat.pay.java.service.refund.model.Refund;
@@ -25,6 +32,7 @@ import java.math.RoundingMode;
 import java.time.LocalDateTime;
 import java.time.OffsetDateTime;
 import java.time.format.DateTimeFormatter;
+import java.util.LinkedHashMap;
 import java.util.List;
 import java.util.Locale;
 import java.util.Map;
@@ -46,10 +54,15 @@ public class PaymentService {
     private static final List<String> CHANNELS = List.of("MOCK", "WECHAT", "ALIPAY");
     /** 求购发布费二维码的有效窗口（分钟） */
     private static final int WANT_PREPAY_MINUTES = 20;
+    /** 会员/加急等场景预支付单复用窗口（分钟） */
+    private static final int SCENE_PREPAY_MINUTES = 20;
 
     private final BizPaymentMapper paymentMapper;
     private final BizOrdersMapper ordersMapper;
     private final BizWantDemandMapper wantDemandMapper;
+    private final BizMerchantMembershipMapper membershipMapper;
+    private final BizListingMapper listingMapper;
+    private final BizListingBoostMapper boostMapper;
     private final NoticeService noticeService;
     private final WechatPayGateway wechatPay;
     private final AlipayGateway alipay;
@@ -60,11 +73,17 @@ public class PaymentService {
             new java.util.concurrent.ConcurrentHashMap<>();
 
     public PaymentService(BizPaymentMapper paymentMapper, BizOrdersMapper ordersMapper,
-                          BizWantDemandMapper wantDemandMapper, NoticeService noticeService,
-                          WechatPayGateway wechatPay, AlipayGateway alipay, AppProps props) {
+                          BizWantDemandMapper wantDemandMapper,
+                          BizMerchantMembershipMapper membershipMapper,
+                          BizListingMapper listingMapper, BizListingBoostMapper boostMapper,
+                          NoticeService noticeService, WechatPayGateway wechatPay,
+                          AlipayGateway alipay, AppProps props) {
         this.paymentMapper = paymentMapper;
         this.ordersMapper = ordersMapper;
         this.wantDemandMapper = wantDemandMapper;
+        this.membershipMapper = membershipMapper;
+        this.listingMapper = listingMapper;
+        this.boostMapper = boostMapper;
         this.noticeService = noticeService;
         this.wechatPay = wechatPay;
         this.alipay = alipay;
@@ -188,6 +207,14 @@ public class PaymentService {
         BizPayment paid = byNo(payNo);
         if ("WANT".equals(paid.getScene())) {
             settleWantPayment(paid, payTime);
+            return paid;
+        }
+        if ("MEMBERSHIP".equals(paid.getScene())) {
+            settleMembershipPayment(paid, payTime);
+            return paid;
+        }
+        if ("BOOST".equals(paid.getScene())) {
+            settleBoostPayment(paid, payTime);
             return paid;
         }
         if (!"ORDER_FEE".equals(paid.getScene()) || paid.getOrderId() == null || paid.getOrderId() <= 0) {
@@ -441,20 +468,62 @@ public class PaymentService {
 
     // ------------------------------------------------------------------ 其他收费场景
 
-    /** 商户会员购买：独立流水场景 MEMBERSHIP（orderId=0），当前仅支持 mock。 */
+    /** 兼容老调用：PC 端，默认包年。 */
     public BizPayment chargeMembership(Long userId, Long merchantId, BigDecimal amount, String channel) {
-        return chargeScene(userId, "MEMBERSHIP", amount, channel);
+        return chargeMembership(userId, merchantId, amount, channel, "PC", null, "YEAR");
     }
 
-    /** 求购发布服务费与加急置顶费：独立场景流水，当前仅支持 mock。 */
+    /**
+     * 商户会员购买：独立流水场景 MEMBERSHIP（orderId=merchantId，orderNo=套餐代码 MONTH/YEAR）。
+     * mock 立即成功；微信/支付宝走预下单，到账后由 {@link #settleMembershipPayment} 写会员记录。
+     */
+    @Transactional
+    public BizPayment chargeMembership(Long userId, Long merchantId, BigDecimal amount, String channel,
+                                       String client, String clientIp, String plan) {
+        String p = plan == null || plan.isBlank() ? "YEAR" : plan.trim().toUpperCase(Locale.ROOT);
+        return chargeScene(userId, "MEMBERSHIP", amount, channel, client, clientIp,
+                "同窗书商户会员-" + ("MONTH".equals(p) ? "包月" : "包年"), merchantId, p);
+    }
+
+    /** 兼容老调用：PC 端，无关联单。 */
     public BizPayment chargeScene(Long userId, String scene, BigDecimal amount, String channel) {
-        String ch = normalize(channel, "MOCK");
+        return chargeScene(userId, scene, amount, channel, "PC", null, null, 0L, "");
+    }
+
+    /**
+     * 独立收费场景（会员 / 商品加急等）：mock 立即成功；微信/支付宝预下单后返回待支付流水，
+     * 支付成功由 markPaid 按 scene 分发结算（见 settleMembershipPayment / settleBoostPayment）。
+     *
+     * @param refId     场景关联主键（会员=merchantId，加急=listingId）
+     * @param refCode   场景附加代码（会员=套餐 MONTH/YEAR，加急=天数）
+     * @param subject   支付主题（支付宝/微信账单展示用）
+     */
+    @Transactional
+    public BizPayment chargeScene(Long userId, String scene, BigDecimal amount, String channel,
+                                  String client, String clientIp, String subject, Long refId, String refCode) {
+        if (amount == null || amount.compareTo(BigDecimal.ZERO) <= 0) {
+            throw BizException.conflict("支付金额异常：" + amount);
+        }
+        String ch = normalizeOrderChannel(channel);
         requireAvailable(ch);
+        String mode = resolveMode(ch, client);
+        String realSubject = isBlank(subject) ? ("同窗书-" + scene) : subject;
+        long ref = refId == null ? 0L : refId;
+        String code = refCode == null ? "" : refCode.trim();
+
+        // 微信/支付宝通道重复点击时复用未过期的预支付单，避免重复下单
+        if ("WECHAT".equals(ch) || "ALIPAY".equals(ch)) {
+            BizPayment reusable = findReusableScenePrepay(userId, scene, ref, code, ch, amount);
+            if (reusable != null) {
+                return reusable;
+            }
+        }
+
         LocalDateTime now = LocalDateTime.now();
         BizPayment p = new BizPayment();
         p.setPayNo(nextPayNo("PAY"));
-        p.setOrderId(0L);
-        p.setOrderNo("");
+        p.setOrderId(ref);
+        p.setOrderNo(code);
         p.setUserId(userId);
         p.setScene(scene);
         p.setChannel(ch);
@@ -468,6 +537,25 @@ public class PaymentService {
             p.setTradeNo("MOCK-" + p.getPayNo());
             p.setPaidAt(now);
             paymentMapper.updateById(p);
+            return p;
+        }
+
+        long fen = toFen(amount);
+        if (!WechatPayGateway.amountInRange(fen)) {
+            throw BizException.conflict("支付金额异常，无法发起支付：" + amount);
+        }
+        try {
+            String payUrl = createPrepay(p.getPayNo(), mode, realSubject, amount, fen, clientIp);
+            p.setPayUrl(payUrl);
+            paymentMapper.updateById(p);
+        } catch (WechatPayGateway.WechatPayException e) {
+            p.setStatus("FAILED");
+            paymentMapper.updateById(p);
+            throw BizException.conflict("微信支付下单失败：" + brief(e.getMessage()));
+        } catch (AlipayGateway.AlipayException e) {
+            p.setStatus("FAILED");
+            paymentMapper.updateById(p);
+            throw BizException.conflict("支付宝下单失败：" + brief(e.getMessage()));
         }
         return p;
     }
@@ -633,6 +721,120 @@ public class PaymentService {
                 .ge(BizPayment::getCreatedAt, since)
                 .orderByDesc(BizPayment::getId)
                 .last("limit 1"));
+    }
+
+    private BizPayment findReusableScenePrepay(Long userId, String scene, long refId, String refCode,
+                                               String channel, BigDecimal amount) {
+        LocalDateTime since = LocalDateTime.now().minusMinutes(SCENE_PREPAY_MINUTES);
+        return paymentMapper.selectOne(new LambdaQueryWrapper<BizPayment>()
+                .eq(BizPayment::getUserId, userId)
+                .eq(BizPayment::getScene, scene)
+                .eq(BizPayment::getOrderId, refId)
+                .eq(BizPayment::getOrderNo, refCode == null ? "" : refCode)
+                .eq(BizPayment::getChannel, channel)
+                .eq(BizPayment::getAmount, amount)
+                .eq(BizPayment::getStatus, "CREATED")
+                .isNotNull(BizPayment::getPayUrl)
+                .ne(BizPayment::getPayUrl, "")
+                .ge(BizPayment::getCreatedAt, since)
+                .orderByDesc(BizPayment::getId)
+                .last("limit 1"));
+    }
+
+    /** 会员费到账：按流水上的 merchantId(OrderId) + 套餐(OrderNo) 写会员记录（同一 payNo 幂等）。 */
+    private void settleMembershipPayment(BizPayment paid, LocalDateTime payTime) {
+        if (paid.getOrderId() == null || paid.getOrderId() <= 0) {
+            log.warn("会员支付到账但缺少商户 merchantId payNo={}", paid.getPayNo());
+            return;
+        }
+        Long exists = membershipMapper.selectCount(new LambdaQueryWrapper<BizMerchantMembership>()
+                .eq(BizMerchantMembership::getPayNo, paid.getPayNo()));
+        if (exists != null && exists > 0) {
+            return;
+        }
+        String plan = paid.getOrderNo() == null ? "" : paid.getOrderNo().trim().toUpperCase(Locale.ROOT);
+        int months;
+        int quota;
+        if ("MONTH".equals(plan)) {
+            months = 1;
+            quota = props.getMembershipMonthQuota();
+        } else if ("YEAR".equals(plan)) {
+            months = 12;
+            quota = props.getMembershipYearQuota();
+        } else {
+            log.warn("会员支付到账但套餐无法识别 plan={} payNo={}", plan, paid.getPayNo());
+            return;
+        }
+        membershipMapper.update(null, new LambdaUpdateWrapper<BizMerchantMembership>()
+                .eq(BizMerchantMembership::getMerchantId, paid.getOrderId())
+                .eq(BizMerchantMembership::getStatus, "ACTIVE")
+                .set(BizMerchantMembership::getStatus, "EXPIRED"));
+        BizMerchantMembership m = new BizMerchantMembership();
+        m.setMerchantId(paid.getOrderId());
+        m.setUserId(paid.getUserId());
+        m.setLevel("PRO");
+        m.setMonths(months);
+        m.setAmount(paid.getAmount());
+        m.setFreeQuota(quota);
+        m.setUsedQuota(0);
+        m.setStartAt(payTime);
+        m.setExpireAt(payTime.plusMonths(months));
+        m.setStatus("ACTIVE");
+        m.setPayNo(paid.getPayNo());
+        membershipMapper.insert(m);
+        noticeService.push(paid.getUserId(), "MEMBER", "商户会员已开通",
+                "商户会员已开通 " + months + " 个月，免服务费额度 " + quota + " 本。",
+                "MEMBERSHIP", m.getId());
+        log.info("会员费到账，会员已生效 merchantId={} payNo={}", paid.getOrderId(), paid.getPayNo());
+    }
+
+    /** 加急费到账：按流水上的 listingId(OrderId) + 天数(OrderNo) 延长 boost_until 并写加急记录（幂等）。 */
+    private void settleBoostPayment(BizPayment paid, LocalDateTime payTime) {
+        if (paid.getOrderId() == null || paid.getOrderId() <= 0) {
+            log.warn("加急支付到账但缺少商品 listingId payNo={}", paid.getPayNo());
+            return;
+        }
+        Long exists = boostMapper.selectCount(new LambdaQueryWrapper<BizListingBoost>()
+                .eq(BizListingBoost::getPayNo, paid.getPayNo()));
+        if (exists != null && exists > 0) {
+            return;
+        }
+        BizListing l = listingMapper.selectById(paid.getOrderId());
+        if (l == null) {
+            log.warn("加急支付到账但商品不存在 listingId={} payNo={}", paid.getOrderId(), paid.getPayNo());
+            return;
+        }
+        int days;
+        try {
+            days = Integer.parseInt(paid.getOrderNo() == null ? "" : paid.getOrderNo().trim());
+        } catch (Exception e) {
+            days = props.getBoostDays();
+        }
+        if (days < 1 || days > 30) {
+            days = props.getBoostDays();
+        }
+        LocalDateTime base = l.getBoostUntil() != null && l.getBoostUntil().isAfter(payTime)
+                ? l.getBoostUntil() : payTime;
+        LocalDateTime until = base.plusDays(days);
+        l.setBoostUntil(until);
+        listingMapper.updateById(l);
+
+        BizListingBoost b = new BizListingBoost();
+        b.setListingId(l.getId());
+        b.setSellerId(paid.getUserId());
+        b.setDays(days);
+        b.setAmount(paid.getAmount());
+        b.setPayNo(paid.getPayNo());
+        b.setStatus("ACTIVE");
+        b.setStartAt(payTime);
+        b.setExpireAt(until);
+        b.setCreatedAt(payTime);
+        boostMapper.insert(b);
+        noticeService.push(paid.getUserId(), "BOOST", "加急已生效",
+                "商品加急推广已生效 " + days + " 天，加急至 " + until.toLocalDate() + "。",
+                "LISTING", l.getId());
+        log.info("加急费到账，商品已加急 listingId={} days={} payNo={}",
+                l.getId(), days, paid.getPayNo());
     }
 
     /** 求购发布费到账：需求由 PENDING_PAY 转 OPEN；需求已关闭则原路退回，避免白收钱。 */
@@ -810,6 +1012,39 @@ public class PaymentService {
 
     public String redirectUrl(BizPayment p) {
         return p == null || "native".equals(payMode(p)) || isBlank(p.getPayUrl()) ? "" : p.getPayUrl();
+    }
+
+    /** 通用支付单视图（会员/加急/求购等独立场景）：通道、金额、支付状态与前端需要的二维码/跳转链接。 */
+    public Map<String, Object> payView(BizPayment p) {
+        Map<String, Object> m = new LinkedHashMap<>();
+        if (p == null) {
+            return m;
+        }
+        m.put("payNo", p.getPayNo());
+        m.put("scene", p.getScene());
+        m.put("channel", p.getChannel());
+        m.put("amount", p.getAmount());
+        m.put("payStatus", p.getStatus());
+        m.put("paid", "PAID".equals(p.getStatus()));
+        String mode = payMode(p);
+        m.put("payMode", mode);
+        String url = p.getPayUrl() == null ? "" : p.getPayUrl();
+        if ("native".equals(mode) && !isBlank(url)) {
+            m.put("codeUrl", url);
+            try {
+                m.put("qrImage", QrCodeUtil.pngBase64(url, 360));
+            } catch (Exception e) {
+                m.put("qrImage", "");
+            }
+            m.put("redirectUrl", "");
+        } else {
+            m.put("redirectUrl", url);
+            m.put("qrImage", "");
+        }
+        if (p.getPaidAt() != null) {
+            m.put("paidAt", p.getPaidAt());
+        }
+        return m;
     }
 
     /** 支付宝异步通知：验签 + 校验 app_id / out_trade_no / 金额，成功则落账。 */

@@ -14,6 +14,8 @@ import org.springframework.transaction.annotation.Transactional;
 import java.math.BigDecimal;
 import java.math.RoundingMode;
 import java.time.LocalDateTime;
+import java.util.LinkedHashMap;
+import java.util.Map;
 
 /**
  * 加急销售：卖家付费把商品置顶到检索结果前面（biz_listing.boost_until 排序优先）。
@@ -35,8 +37,18 @@ public class BoostService {
         this.props = props;
     }
 
+    /** 兼容老调用：PC 端。 */
+    public Map<String, Object> buy(Long userId, Long listingId, Integer days, String channel) {
+        return buy(userId, listingId, days, channel, "PC", null);
+    }
+
+    /**
+     * 加急购买：mock 立即生效；微信 / 支付宝走预下单，返回待支付信息（二维码或跳转链接），
+     * 到账后由支付回调 / 查单调用 PaymentService.settleBoostPayment 延长 boost_until。
+     */
     @Transactional
-    public BizListingBoost buy(Long userId, Long listingId, Integer days, String channel) {
+    public Map<String, Object> buy(Long userId, Long listingId, Integer days, String channel,
+                                   String client, String clientIp) {
         BizListing l = listingMapper.selectById(listingId);
         if (l == null) {
             throw BizException.notFound("商品不存在");
@@ -54,9 +66,17 @@ public class BoostService {
         int cycles = (int) Math.ceil(d * 1.0 / Math.max(1, props.getBoostDays()));
         BigDecimal amount = BigDecimal.valueOf(props.getBoostPrice())
                 .multiply(BigDecimal.valueOf(cycles)).setScale(2, RoundingMode.HALF_UP);
-        BizPayment pay = paymentService.chargeScene(userId, "BOOST", amount, channel);
+        BizPayment pay = paymentService.chargeScene(userId, "BOOST", amount, channel,
+                client, clientIp, "同窗书加急推广-" + listingId, listingId, String.valueOf(d));
+        Map<String, Object> map = new LinkedHashMap<>();
+        map.put("days", d);
+        map.put("amount", amount);
+        map.put("planDays", d);
         if (!"PAID".equals(pay.getStatus())) {
-            throw BizException.conflict("加急费未支付，请先完成支付");
+            map.put("paid", false);
+            map.put("payNo", pay.getPayNo());
+            map.putAll(paymentService.payView(pay));
+            return map;
         }
         LocalDateTime now = LocalDateTime.now();
         LocalDateTime base = l.getBoostUntil() != null && l.getBoostUntil().isAfter(now)
@@ -76,7 +96,14 @@ public class BoostService {
         b.setExpireAt(until);
         b.setCreatedAt(now);
         boostMapper.insert(b);
-        return b;
+        map.put("paid", true);
+        map.put("id", b.getId());
+        map.put("listingId", listingId);
+        map.put("payNo", pay.getPayNo());
+        map.put("status", "ACTIVE");
+        map.put("startAt", now);
+        map.put("expireAt", until);
+        return map;
     }
 
     public BizListingBoost active(Long userId, Long listingId) {

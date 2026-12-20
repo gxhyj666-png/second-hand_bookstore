@@ -81,6 +81,15 @@ public class MembershipService {
      */
     @Transactional
     public Map<String, Object> buy(Long userId, String planCode, String channel) {
+        return buy(userId, planCode, channel, "PC", null);
+    }
+
+    /**
+     * 购买会员（带客户端与 IP）：微信 / 支付宝通道走预下单，
+     * 返回待支付信息（二维码或跳转链接），到账后由支付回调 / 查单写会员记录。
+     */
+    @Transactional
+    public Map<String, Object> buy(Long userId, String planCode, String channel, String client, String clientIp) {
         SysMerchant merchant = requireMerchant(userId);
         String code = planCode == null ? "YEAR" : planCode.trim().toUpperCase();
         int months;
@@ -99,9 +108,17 @@ public class MembershipService {
             }
             default -> throw BizException.badRequest("不支持的会员档位：" + planCode);
         }
-        BizPayment payment = paymentService.chargeMembership(userId, merchant.getId(), amount, channel);
+        BizPayment payment = paymentService.chargeMembership(userId, merchant.getId(), amount, channel,
+                client, clientIp, code);
         if (!"PAID".equals(payment.getStatus())) {
-            throw BizException.conflict("支付未完成，请稍后重试");
+            Map<String, Object> pending = new LinkedHashMap<>();
+            pending.put("paid", false);
+            pending.put("plan", code);
+            pending.put("months", months);
+            pending.put("amount", amount);
+            pending.put("payNo", payment.getPayNo());
+            pending.putAll(paymentService.payView(payment));
+            return pending;
         }
         LocalDateTime now = LocalDateTime.now();
         membershipMapper.update(null, new LambdaUpdateWrapper<BizMerchantMembership>()
@@ -125,6 +142,7 @@ public class MembershipService {
         map.put("membership", m);
         map.put("payNo", payment.getPayNo());
         map.put("paid", true);
+        map.put("amount", amount);
         return map;
     }
 

@@ -431,19 +431,47 @@
       </div>
       <p class="boost-fee">应付 <b>¥{{ boostFee }}</b></p>
       <p v-if="boostUntil" class="muted sheet-sub">当前加急至 {{ boostUntil }}</p>
+      <div v-if="boostChannels.length" class="boost-channels">
+        <button
+          v-for="c in boostChannels"
+          :key="c.value"
+          type="button"
+          class="boost-opt"
+          :class="{ on: boostChannel === c.value }"
+          @click="boostChannel = c.value"
+        >
+          {{ c.name }}
+        </button>
+      </div>
+      <p v-else class="muted sheet-sub">{{ boostPayHint }}</p>
       <div class="popup-foot">
-        <van-button block round type="primary" :loading="boostBusy" @click="buyBoost">立即加急</van-button>
+        <van-button block round type="primary" :loading="boostBusy" :disabled="!boostChannels.length" @click="buyBoost">立即加急</van-button>
+      </div>
+    </div>
+  </van-popup>
+
+  <van-popup v-model:show="boostPayVisible" round position="bottom" :close-on-click-overlay="false">
+    <div class="sheet">
+      <p class="sheet-title">支付加急费</p>
+      <p class="boost-fee">应付 <b>¥{{ boostPayInfo.amount }}</b></p>
+      <img v-if="boostPayInfo.qrImage && !boostPayInfo.redirectUrl" :src="boostPayInfo.qrImage" class="boost-qr" alt="支付二维码" />
+      <van-button v-if="boostPayInfo.redirectUrl" block round type="primary" @click="openBoostPayUrl">去支付</van-button>
+      <p class="muted sheet-sub">支付完成后加急自动生效；如已完成付款但状态未刷新，可点「我已完成支付」。</p>
+      <div class="popup-foot boost-pay-foot">
+        <van-button round @click="closeBoostPay">取消</van-button>
+        <van-button round type="primary" :loading="boostChecking" @click="checkBoostPayNow">我已完成支付</van-button>
       </div>
     </div>
   </van-popup>
 </template>
 
 <script setup>
-import { computed, onMounted, ref } from 'vue'
+import { computed, onBeforeUnmount, onMounted, reactive, ref } from 'vue'
 import { useRoute, useRouter } from 'vue-router'
 import { showConfirmDialog, showImagePreview, showToast } from 'vant'
-import { boostApi, catalogApi, conversationApi, listingApi, orderApi, socialApi } from '@/api'
+import { boostApi, catalogApi, conversationApi, listingApi, orderApi, payApi, socialApi } from '@/api'
 import { useUserStore } from '@/store/user'
+import { clientTag, isMobile, isWechatBrowser, jumpToPay, takePendingPay } from '@/utils/client'
 import {
   conditionText,
   mediaUrl,
@@ -493,6 +521,12 @@ const showBoost = ref(false)
 const boostDays = ref(3)
 const boostBusy = ref(false)
 const boostUntil = ref('')
+const boostChannel = ref('')
+const boostPayVisible = ref(false)
+const boostChecking = ref(false)
+const boostPayMethods = reactive({ wechat: false, alipay: false, alipayWap: false })
+const boostPayInfo = reactive({ payNo: '', amount: '0.00', qrImage: '', redirectUrl: '', payMode: '' })
+let boostPayTimer = null
 
 const listing = computed(() => detail.value?.listing || null)
 
@@ -862,15 +896,146 @@ async function loadBoost() {
   }
 }
 
+const boostChannels = computed(() => {
+  const list = []
+  if (boostPayMethods.wechat) list.push({ name: '微信支付', value: 'WECHAT' })
+  if (boostPayMethods.alipay && boostPayMethods.alipayWap && isMobile()) list.push({ name: '支付宝', value: 'ALIPAY' })
+  if (!list.length && !boostPayMethods.wechat && !boostPayMethods.alipay) list.push({ name: '演示支付', value: 'MOCK' })
+  return list
+})
+const boostPayHint = computed(() => {
+  if (boostPayMethods.alipay && boostPayMethods.alipayWap && !isMobile()) {
+    return '支付宝加急费请在手机浏览器打开本页支付。'
+  }
+  return '支付通道暂不可用，请稍后再试。'
+})
+
+async function loadBoostPayMethods() {
+  try {
+    const m = await payApi.methods()
+    boostPayMethods.wechat = !!m?.wechat
+    boostPayMethods.alipay = !!m?.alipay
+    boostPayMethods.alipayWap = !!m?.alipayWap
+  } catch {
+    boostPayMethods.wechat = false
+    boostPayMethods.alipay = false
+    boostPayMethods.alipayWap = false
+  }
+  if (!boostChannels.value.some((c) => c.value === boostChannel.value)) {
+    boostChannel.value = boostChannels.value[0]?.value || ''
+  }
+}
+
+function applyBoostPayInfo(res) {
+  boostPayInfo.payNo = res?.payNo || ''
+  boostPayInfo.amount = Number(res?.amount || 0).toFixed(2)
+  boostPayInfo.qrImage = res?.qrImage || ''
+  boostPayInfo.redirectUrl = res?.redirectUrl || ''
+  boostPayInfo.payMode = res?.payMode || ''
+}
+
+function openBoostPayPopup(res, autoJump = true) {
+  applyBoostPayInfo(res)
+  boostPayVisible.value = true
+  if (boostPayInfo.redirectUrl && isMobile() && autoJump) {
+    if (isWechatBrowser() && boostPayInfo.payMode === 'alipay_wap') {
+      showToast('微信内打不开支付宝收银台，请点右上角「在浏览器打开」')
+    } else {
+      jumpToPay(boostPayInfo.redirectUrl, { type: 'boost', id: boostPayInfo.payNo })
+    }
+  }
+  startBoostPayPolling()
+}
+
+function openBoostPayUrl() {
+  if (!boostPayInfo.redirectUrl) return
+  jumpToPay(boostPayInfo.redirectUrl, { type: 'boost', id: boostPayInfo.payNo })
+}
+
+function stopBoostPayPolling() {
+  if (boostPayTimer) {
+    clearInterval(boostPayTimer)
+    boostPayTimer = null
+  }
+}
+
+function startBoostPayPolling() {
+  stopBoostPayPolling()
+  boostPayTimer = setInterval(checkBoostPayOnce, 3000)
+}
+
+async function checkBoostPayOnce(silent = true) {
+  try {
+    const s = await payApi.status(boostPayInfo.payNo)
+    if (s?.paid) {
+      stopBoostPayPolling()
+      boostPayVisible.value = false
+      showToast('加急已生效，检索排到最前')
+      await loadBoost()
+      await load()
+      return true
+    }
+    if (!silent && s?.payStatus && s.payStatus !== 'CREATED') {
+      showToast('支付未完成，请重试')
+    }
+  } catch (e) {
+    if (!silent) showToast(e?.message || '查询支付状态失败')
+  }
+  return false
+}
+
+async function checkBoostPayNow() {
+  if (boostChecking.value || !boostPayInfo.payNo) return
+  boostChecking.value = true
+  try {
+    await checkBoostPayOnce(false)
+  } finally {
+    boostChecking.value = false
+  }
+}
+
+function closeBoostPay() {
+  stopBoostPayPolling()
+  boostPayVisible.value = false
+}
+
+async function resumeBoostPay() {
+  const pending = takePendingPay()
+  if (!pending || pending.type !== 'boost' || !pending.id) return
+  try {
+    const s = await payApi.status(pending.id)
+    if (s?.paid) {
+      showToast('加急已生效，检索排到最前')
+      await loadBoost()
+      await load()
+      return
+    }
+    if (s?.payStatus === 'CREATED') {
+      openBoostPayPopup(s, false)
+    }
+  } catch {
+    // 查询失败时用户可重新下单
+  }
+}
+
 async function buyBoost() {
-  if (boostBusy.value) return
+  if (boostBusy.value || !boostChannel.value) return
   boostBusy.value = true
   try {
-    await boostApi.buy(id, { days: Number(boostDays.value), channel: 'MOCK' })
-    showToast('加急已生效，检索排到最前')
+    const res = await boostApi.buy(id, {
+      days: Number(boostDays.value),
+      channel: boostChannel.value,
+      client: clientTag()
+    })
+    if (res?.paid) {
+      showToast('加急已生效，检索排到最前')
+      showBoost.value = false
+      await loadBoost()
+      await load()
+      return
+    }
     showBoost.value = false
-    await loadBoost()
-    await load()
+    openBoostPayPopup(res)
   } catch {
     // 请求层已经提示
   } finally {
@@ -878,7 +1043,12 @@ async function buyBoost() {
   }
 }
 
-onMounted(load)
+onMounted(async () => {
+  await load()
+  await loadBoostPayMethods()
+  await resumeBoostPay()
+})
+onBeforeUnmount(stopBoostPayPolling)
 </script>
 
 <style scoped>
@@ -1716,6 +1886,9 @@ onMounted(load)
 .boost-opt.on { border-color: #b3452f; color: #b3452f; background: #fff6f2; font-weight: 600; }
 .boost-fee { font-size: 13px; color: #4b5751; }
 .boost-fee b { color: #b3452f; font-size: 18px; }
+.boost-channels { display: flex; gap: 8px; margin: 10px 0 4px; }
+.boost-qr { width: 200px; height: 200px; display: block; margin: 8px auto; border-radius: 12px; background: #fff; }
+.boost-pay-foot { display: flex; justify-content: flex-end; gap: 8px; }
 
 /* 手机端：卖家操作栏按钮多，隐藏说明文字并收窄按钮，避免文字被挤成竖排 */
 @media (max-width: 560px) {

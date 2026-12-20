@@ -328,7 +328,8 @@ export const wantApi = {
 
 /** 支付方式探测（微信扫码是否真的可用） */
 export const payApi = {
-  methods: () => request.get('/v1/pay/methods')
+  methods: () => request.get('/v1/pay/methods'),
+  status: (payNo) => request.get(`/v1/pay/${payNo}/status`)
 }
 
 /** 加急置顶 */
