@@ -126,26 +126,37 @@
           {{ school.loc?.label === '当前位置' ? '已按你的位置排序' : `当前按「${school.loc?.label || '默认位置'}」计算距离` }}
         </p>
 
-        <!-- 城市切换：按 province/city 归组，选中后只展示该城市的学校 -->
-        <div v-if="cityOptions.length" class="city-chips">
+        <!-- 地区筛选：全国 / 省份下拉 / 城市下拉（城市随省份联动，仅含平台已有学校的省市） -->
+        <div v-if="provinceOptions.length || cityOptions.length" class="region-filter">
           <button
             type="button"
-            class="city-chip"
-            :class="{ active: activeCity === '' }"
-            @click="pickCity('')"
-          >全部城市</button>
-          <button
-            v-for="c in cityOptions"
-            :key="c.key"
-            type="button"
-            class="city-chip"
-            :class="{ active: activeCity === c.key }"
-            @click="pickCity(c.key)"
+            class="region-chip"
+            :class="{ active: !activeProvince }"
+            @click="pickNational"
+          >全国</button>
+          <select
+            class="region-select"
+            :class="{ active: !!activeProvince }"
+            :value="activeProvince"
+            aria-label="选择省份"
+            @change="pickProvince($event.target.value)"
           >
-            {{ c.label }}<em v-if="c.count > 1">{{ c.count }}</em>
-          </button>
+            <option value="">省份</option>
+            <option v-for="p in provinceOptions" :key="p" :value="p">{{ p }}</option>
+          </select>
+          <select
+            class="region-select"
+            :class="{ active: !!activeCity }"
+            :value="activeCity"
+            aria-label="选择城市"
+            :disabled="!activeProvince && cityOptions.length > 0"
+            @change="pickCity($event.target.value)"
+          >
+            <option value="">{{ activeProvince ? '全部城市' : '城市' }}</option>
+            <option v-for="c in cityOptions" :key="c" :value="c">{{ c }}</option>
+          </select>
         </div>
-        <p v-else-if="school.list.length" class="muted popup-tip">暂未维护城市信息，展示全部学校</p>
+        <p v-else-if="school.list.length" class="muted popup-tip">暂未维护省份城市信息，展示全部学校</p>
 
         <div class="school-list">
           <div
@@ -187,7 +198,7 @@
             </div>
           </div>
           <p v-if="!school.list.length" class="muted popup-tip">附近暂时没有入驻学校</p>
-          <p v-else-if="!filteredSchools.length" class="muted popup-tip">该城市暂时没有入驻学校</p>
+          <p v-else-if="!filteredSchools.length" class="muted popup-tip">当前筛选条件下暂时没有入驻学校</p>
         </div>
       </div>
     </van-popup>
@@ -212,49 +223,80 @@ const router = useRouter()
 const store = useUserStore()
 const school = useSchoolStore()
 const showSchools = ref(false)
-/** 城市筛选：'' 表示全部城市；key 为「省|市」，与后端 province/city 字段对齐 */
+/** 地区筛选：activeProvince 为空表示全国；城市随省份联动（仅取平台已有学校的省市） */
+const activeProvince = ref('')
 const activeCity = ref('')
+/** 用户是否手动选过地区；手动选「全国」后不再被当前学校默认值覆盖 */
+const regionTouched = ref(false)
 /** 展开学校详情的学校 id */
 const expandedId = ref(null)
 
-const cityKeyOf = (s) => `${s?.province || ''}|${s?.city || ''}`
-
-// 按 province/city 归组，保留首次出现顺序；没有城市字段的学校归到「其他」
-const cityOptions = computed(() => {
-  const map = new Map()
+// 省份选项：按学校列表 province 去重，保留首次出现顺序
+const provinceOptions = computed(() => {
+  const list = []
   for (const s of school.list || []) {
-    if (!s || !s.id) continue
-    const key = s.city || s.province ? cityKeyOf(s) : '__other__'
-    if (!map.has(key)) {
-      const label = s.city || s.province || '其他'
-      map.set(key, { key, label, count: 0 })
-    }
-    map.get(key).count += 1
+    const p = (s?.province || '').trim()
+    if (p && !list.includes(p)) list.push(p)
   }
-  return Array.from(map.values())
+  return list
+})
+
+// 城市选项：仅当前选中省份下有学校的城市；未选省份时为空
+const cityOptions = computed(() => {
+  if (!activeProvince.value) return []
+  const list = []
+  for (const s of school.list || []) {
+    if ((s?.province || '').trim() !== activeProvince.value) continue
+    const c = (s?.city || '').trim()
+    if (c && !list.includes(c)) list.push(c)
+  }
+  return list
 })
 
 const filteredSchools = computed(() => {
   const all = school.list || []
-  if (!activeCity.value) return all
-  if (activeCity.value === '__other__') return all.filter((s) => !(s.city || s.province))
-  return all.filter((s) => cityKeyOf(s) === activeCity.value)
+  const p = activeProvince.value
+  const c = activeCity.value
+  if (!p) return all
+  return all.filter((s) => {
+    if ((s?.province || '').trim() !== p) return false
+    if (!c) return true
+    return (s?.city || '').trim() === c
+  })
 })
 
-// 学校列表加载后默认定位到当前学校所在城市；用户已手动选过城市则不覆盖
+// 学校列表加载后默认定位到当前学校所在省市；用户已手动选过则不覆盖
 watch(
   () => school.list,
   (list) => {
     if (!Array.isArray(list) || !list.length) return
-    if (activeCity.value) return
+    if (regionTouched.value) return
     const cur = list.find((s) => s.id === school.id) || list[0]
-    if (cur) activeCity.value = cur.city || cur.province ? cityKeyOf(cur) : ''
+    if (!cur) return
+    const curProvince = (cur.province || '').trim()
+    activeProvince.value = curProvince
+    activeCity.value = curProvince ? (cur.city || '').trim() : ''
   },
   { immediate: true }
 )
 
-function pickCity(key) {
-  activeCity.value = key
+function pickNational() {
+  regionTouched.value = true
+  activeProvince.value = ''
+  activeCity.value = ''
+  expandedId.value = null
+}
+
+function pickProvince(province) {
+  regionTouched.value = true
+  activeProvince.value = province || ''
+  activeCity.value = ''
+  expandedId.value = null
+}
+
+function pickCity(city) {
+  regionTouched.value = true
+  activeCity.value = city || ''
   expandedId.value = null
 }
 
@@ -797,37 +839,53 @@ onActivated(() => {
   margin: 6px 0 10px;
   font-size: 12px;
 }
-.city-chips {
+.region-filter {
   display: flex;
+  align-items: center;
   gap: 6px;
-  overflow-x: auto;
   padding: 2px 0 10px;
-  -webkit-overflow-scrolling: touch;
 }
-.city-chip {
+.region-chip {
   flex: none;
   border: 1px solid var(--line);
   background: #fff;
   color: var(--ink-2);
   font-size: 12px;
-  padding: 4px 11px;
+  padding: 5px 12px;
   border-radius: 999px;
   cursor: pointer;
 }
-.city-chip em {
-  font-style: normal;
-  margin-left: 3px;
-  font-size: 10px;
-  color: var(--muted);
-}
-.city-chip.active {
+.region-chip.active {
   border-color: var(--brand);
   color: var(--brand);
   background: var(--brand-weak);
   font-weight: 600;
 }
-.city-chip.active em {
+.region-select {
+  flex: 1;
+  min-width: 0;
+  height: 30px;
+  border: 1px solid var(--line);
+  border-radius: 999px;
+  background: #fff;
+  color: var(--ink-2);
+  font-size: 12px;
+  padding: 0 22px 0 10px;
+  appearance: none;
+  -webkit-appearance: none;
+  background-image: linear-gradient(45deg, transparent 50%, var(--muted) 50%), linear-gradient(135deg, var(--muted) 50%, transparent 50%);
+  background-position: calc(100% - 12px) 12px, calc(100% - 8px) 12px;
+  background-size: 4px 4px, 4px 4px;
+  background-repeat: no-repeat;
+}
+.region-select.active {
+  border-color: var(--brand);
   color: var(--brand);
+  background-color: var(--brand-weak);
+  font-weight: 600;
+}
+.region-select:disabled {
+  opacity: 0.55;
 }
 .school-list {
   display: flex;
