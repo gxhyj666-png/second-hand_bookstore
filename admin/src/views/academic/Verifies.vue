@@ -2,7 +2,7 @@
   <div>
     <div class="page-title">
       <div>
-        <h2>学生认证审核</h2>
+        <h2>{{ pageTitle }}</h2>
         <p>只显示本校学生/团长的认证记录；通过后账号可参与交易，驳回需填写理由</p>
       </div>
       <el-tag type="warning" effect="plain" round>待审核 {{ pendingTotal }}</el-tag>
@@ -92,6 +92,14 @@
 import { computed, onMounted, reactive, ref } from 'vue'
 import { ElMessage } from 'element-plus'
 import { academicVerifies, reviewAcademicVerify } from '@/api/modules'
+import { useAcademicContext } from '@/composables/useAcademicContext'
+
+const { context, ensure } = useAcademicContext()
+const pageTitle = computed(() =>
+  [context.value.schoolName || '', context.value.restricted ? context.value.collegeName : '', '学生认证审核']
+    .filter(Boolean)
+    .join(' · ')
+)
 
 const loading = ref(false)
 const rows = ref([])
@@ -156,7 +164,10 @@ async function reject() {
   }
 }
 
-onMounted(load)
+onMounted(async () => {
+  await ensure()
+  await load()
+})
 </script>
 
 <style scoped>

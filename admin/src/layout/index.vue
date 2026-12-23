@@ -197,7 +197,8 @@ const PLATFORM_MENUS = [
       { path: '/bans', title: '封禁管理', icon: 'Lock' },
       { path: '/logs', title: '操作日志', icon: 'Tickets' },
       { path: '/basedata', title: '基础数据', icon: 'Collection' },
-      { path: '/risk', title: '风控管理', icon: 'Warning' }
+      { path: '/risk', title: '风控管理', icon: 'Warning' },
+      { path: '/applies', title: '教务申请审批', icon: 'Stamp' }
     ]
   }
 ]

@@ -56,6 +56,7 @@ public class DataInitializer implements CommandLineRunner {
             migrateMerchantOwnership();
             migrateRefundRejectReason();
             migrateV14();
+            migrateV15();
             seedBaseData();
             return;
         }
@@ -202,6 +203,7 @@ public class DataInitializer implements CommandLineRunner {
         seedP3Demo(buyerId, sellerId);
         seedDemoAccountMatrix();
         migrateV14();
+        migrateV15();
         seedBaseData();
 
         log.info("示例数据初始化完成：admin/13800000001 admin123；其余账号密码 123456；团长陈班长 13800000005，接龙码 JY2026");
@@ -929,6 +931,73 @@ public class DataInitializer implements CommandLineRunner {
         createIndexQuietly("biz_want_demand", "biz_want_demand_idx_want_boost", "status, boost_until");
     }
 
+    /**
+     * v1.5 两级教务 + 课程适用年级：
+     * 建 sys_course_grade / sys_academic_apply，补 sys_user 教务级别列，扩学校标签/介绍列。
+     */
+    private void migrateV15() {
+        try {
+            jdbc.execute("create table if not exists sys_course_grade ("
+                    + "id bigint not null auto_increment, course_id bigint not null, grade_id bigint not null, "
+                    + "created_at datetime not null default current_timestamp, primary key (id), "
+                    + "constraint uk_course_grade unique (course_id, grade_id))");
+            jdbc.execute("create table if not exists sys_academic_apply ("
+                    + "id bigint not null auto_increment, user_id bigint not null, school_id bigint not null, "
+                    + "college_id bigint not null default 0, level varchar(16) not null default 'SCHOOL', "
+                    + "real_name varchar(32) not null default '', phone varchar(20) not null default '', "
+                    + "reason varchar(500) not null default '', status varchar(16) not null default 'PENDING', "
+                    + "review_remark varchar(255) not null default '', reviewed_by bigint null, reviewed_at datetime null, "
+                    + "created_at datetime not null default current_timestamp, "
+                    + "updated_at datetime not null default current_timestamp, deleted tinyint not null default 0, "
+                    + "primary key (id))");
+        } catch (RuntimeException e) {
+            log.warn("v1.5 建表跳过：{}", e.getMessage());
+        }
+        try {
+            addColumnIfMissing("sys_user", "academic_level",
+                    "alter table sys_user add column academic_level varchar(16) not null default 'SCHOOL'");
+            addColumnIfMissing("sys_user", "academic_college_id",
+                    "alter table sys_user add column academic_college_id bigint not null default 0");
+        } catch (RuntimeException e) {
+            log.warn("v1.5 补列跳过：{}", e.getMessage());
+        }
+        widenSchoolColumns();
+        createIndexQuietly("sys_course_grade", "sys_course_grade_idx_grade", "grade_id");
+        createIndexQuietly("sys_academic_apply", "sys_academic_apply_idx_user", "user_id, status");
+        createIndexQuietly("sys_academic_apply", "sys_academic_apply_idx_status", "status, created_at");
+    }
+
+    /** 学校标签扩到 255、学校介绍改大文本（富文本 HTML）：H2 用 alter column，MySQL 用 modify column。 */
+    private void widenSchoolColumns() {
+        try {
+            Integer len = jdbc.queryForObject("select character_maximum_length from information_schema.columns "
+                    + "where lower(table_name)='sys_school' and lower(column_name)='tags'", Integer.class);
+            if (len != null && len < 255) {
+                jdbc.execute("alter table sys_school alter column tags varchar(255)");
+            }
+        } catch (RuntimeException h2Fail) {
+            try {
+                jdbc.execute("alter table sys_school modify column tags varchar(255)");
+            } catch (RuntimeException e) {
+                log.warn("v1.5 学校标签列扩容跳过：{}", e.getMessage());
+            }
+        }
+        try {
+            String type = jdbc.queryForObject("select data_type from information_schema.columns "
+                    + "where lower(table_name)='sys_school' and lower(column_name)='intro'", String.class);
+            boolean wide = type != null && (type.toLowerCase().contains("clob") || type.toLowerCase().contains("text"));
+            if (!wide) {
+                try {
+                    jdbc.execute("alter table sys_school alter column intro clob");
+                } catch (RuntimeException h2Fail) {
+                    jdbc.execute("alter table sys_school modify column intro longtext");
+                }
+            }
+        } catch (RuntimeException e) {
+            log.warn("v1.5 学校介绍列扩容跳过：{}", e.getMessage());
+        }
+    }
+
     /** 建索引失败（已存在 / MySQL 不支持 if not exists）不影响启动。 */
     private void createIndexQuietly(String table, String index, String columns) {
         try {
@@ -952,13 +1021,35 @@ public class DataInitializer implements CommandLineRunner {
             }
             Long grades = jdbc.queryForObject(
                     "select count(*) from sys_grade where school_id=0 and deleted=0", Long.class);
+            String[] names = {"大一", "大二", "大三", "大四", "研一", "研二", "研三", "博士", "博士后"};
             if (grades == null || grades == 0) {
-                String[] names = {"大一", "大二", "大三", "大四", "研究生"};
                 for (int i = 0; i < names.length; i++) {
                     jdbc.update("insert into sys_grade (school_id, name, sort, status) values (?,?,?,?)",
                             0L, names[i], i + 1, "ENABLED");
                 }
-                log.info("v1.4 种子：平台通用年级 5 条");
+                log.info("v1.5 种子：平台通用年级 " + names.length + " 条");
+            } else {
+                for (int i = 0; i < names.length; i++) {
+                    Long exists = jdbc.queryForObject("select count(*) from sys_grade where school_id=0 and name=? and deleted=0",
+                            Long.class, names[i]);
+                    if (exists == null || exists == 0) {
+                        jdbc.update("insert into sys_grade (school_id, name, sort, status) values (?,?,?,?)",
+                                0L, names[i], i + 1, "ENABLED");
+                    }
+                }
+            }
+            // 课程适用年级：老库/新库没有任何映射时，给已有课程兜底绑定平台前两个年级，方便演示与选课。
+            Long cg = jdbc.queryForObject("select count(*) from sys_course_grade", Long.class);
+            if (cg == null || cg == 0) {
+                Long g1 = jdbc.queryForObject("select id from sys_grade where school_id=0 and name='大一' and deleted=0 order by sort limit 1", Long.class);
+                Long g2 = jdbc.queryForObject("select id from sys_grade where school_id=0 and name='大二' and deleted=0 order by sort limit 1", Long.class);
+                if (g1 != null) {
+                    jdbc.update("insert into sys_course_grade (course_id, grade_id) select id, ? from sys_course where deleted=0", g1);
+                }
+                if (g2 != null) {
+                    jdbc.update("insert into sys_course_grade (course_id, grade_id) select id, ? from sys_course where deleted=0", g2);
+                }
+                log.info("v1.5 种子：课程适用年级兜底（大一/大二）");
             }
         } catch (RuntimeException e) {
             log.warn("v1.4 种子跳过：{}", e.getMessage());

@@ -387,8 +387,19 @@ public class AdminService {
 
     @Transactional
     public void deleteTextbook(Long adminId, Long id) {
+        SysTextbook book = textbookMapper.selectById(id);
+        if (book == null) {
+            throw BizException.notFound("教材不存在");
+        }
+        long used = listingMapper.selectCount(new LambdaQueryWrapper<BizListing>()
+                .eq(BizListing::getTextbookId, id));
+        if (used > 0) {
+            throw BizException.conflict("该教材已被 " + used + " 件商品引用，无法删除");
+        }
+        // 无商品引用时先解绑课程，再删教材
+        courseTextbookMapper.hardDeleteByTextbookId(id);
         textbookMapper.deleteById(id);
-        log(adminId, "TEXTBOOK_DELETE", "TEXTBOOK:" + id, "");
+        log(adminId, "TEXTBOOK_DELETE", "TEXTBOOK:" + id, book.getTitle());
     }
 
     /** 教材关联的课程（后台教材库展开行）。 */

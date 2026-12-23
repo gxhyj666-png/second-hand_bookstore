@@ -2,7 +2,7 @@
   <div>
     <div class="page-title">
       <div>
-        <h2>本校成交明细</h2>
+        <h2>{{ pageTitle }}</h2>
         <p>本校商品产生的订单，用来核对成交规模与平台服务费；资金本身线下结算</p>
       </div>
       <el-tag type="info" effect="plain" round>共 {{ total }} 单</el-tag>
@@ -46,8 +46,16 @@
 </template>
 
 <script setup>
-import { onMounted, reactive, ref } from 'vue'
+import { computed, onMounted, reactive, ref } from 'vue'
 import { academicOrders } from '@/api/modules'
+import { useAcademicContext } from '@/composables/useAcademicContext'
+
+const { context, ensure } = useAcademicContext()
+const pageTitle = computed(() =>
+  [context.value.schoolName || '', context.value.restricted ? context.value.collegeName : '', '本校成交明细']
+    .filter(Boolean)
+    .join(' · ')
+)
 
 const loading = ref(false)
 const rows = ref([])
@@ -85,7 +93,10 @@ async function load() {
   }
 }
 
-onMounted(load)
+onMounted(async () => {
+  await ensure()
+  await load()
+})
 </script>
 
 <style scoped>

@@ -176,7 +176,11 @@
               </span>
             </div>
             <div v-if="expandedId === s.id" class="school-detail">
-              <p v-if="s.intro"><span>学校介绍</span>{{ s.intro }}</p>
+              <div v-if="s.intro" class="rich-intro">
+                <span>学校介绍</span>
+                <!-- 后端 RichTextSanitizer 已过滤脚本/事件属性，仅保留白名单标签 -->
+                <div class="rich-html" v-html="s.intro"></div>
+              </div>
               <p v-if="s.president"><span>校长</span>{{ s.president }}</p>
               <p v-if="s.address"><span>地址</span>{{ s.address }}</p>
               <p v-if="!s.intro && !s.president && !s.address" class="muted">学校暂未补充介绍、校长与地址信息</p>
@@ -936,4 +940,35 @@ onActivated(() => {
   margin-right: 6px;
   color: var(--muted);
   font-size: 11px;
+}
+.rich-intro {
+  margin: 0 0 6px;
+}
+.rich-intro > span {
+  display: inline-block;
+  margin-right: 6px;
+  color: var(--muted);
+  font-size: 11px;
+  vertical-align: top;
+}
+.rich-html {
+  display: inline-block;
+  max-width: 100%;
+  white-space: normal;
+  word-break: break-word;
+}
+.rich-html img {
+  display: block;
+  max-width: 100%;
+  height: auto;
+  border-radius: 8px;
+  margin: 6px 0;
+}
+.rich-html p {
+  margin: 0 0 4px;
+  white-space: pre-wrap;
+}
+.rich-html a {
+  color: var(--brand);
+  text-decoration: underline;
 }</style>

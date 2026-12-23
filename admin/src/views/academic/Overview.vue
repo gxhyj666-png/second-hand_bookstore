@@ -2,8 +2,8 @@
   <div>
     <div class="page-title">
       <div>
-        <h2>教务概览</h2>
-        <p>本校学生认证、在售商品与成交概况；数据范围钉在账号绑定的学校上</p>
+        <h2>{{ pageTitle }}</h2>
+        <p>本校学生认证、在售商品与成交概况；数据范围钉在账号绑定的学校{{ context.restricted ? '与学院' : '' }}上</p>
       </div>
       <el-tag type="success" effect="plain" round>{{ data.schoolName || '本校' }}</el-tag>
     </div>
@@ -27,7 +27,7 @@
       </el-col>
       <el-col :xs="12" :sm="8" :md="6">
         <el-card shadow="never" class="stat-card">
-          <span class="stat-label">院系 / 专业</span>
+          <span class="stat-label">{{ context.restricted ? '本学院' : '院系 / 专业' }}</span>
           <strong class="stat-value">{{ data.collegeCount ?? 0 }}</strong>
           <small class="muted">
             <router-link to="/academic/colleges">维护字典</router-link>
@@ -71,8 +71,16 @@
 </template>
 
 <script setup>
-import { onMounted, reactive, ref } from 'vue'
+import { computed, onMounted, reactive, ref } from 'vue'
 import { academicOverview } from '@/api/modules'
+import { useAcademicContext } from '@/composables/useAcademicContext'
+
+const { context, ensure } = useAcademicContext()
+const pageTitle = computed(() =>
+  [context.value.schoolName || '', context.value.restricted ? context.value.collegeName : '', '教务概览']
+    .filter(Boolean)
+    .join(' · ')
+)
 
 const loading = ref(false)
 const data = reactive({})
@@ -88,7 +96,10 @@ async function load() {
   }
 }
 
-onMounted(load)
+onMounted(async () => {
+  await ensure()
+  await load()
+})
 </script>
 
 <style scoped>

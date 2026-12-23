@@ -85,8 +85,14 @@ public class SysUser implements Serializable {
     /** 信用分，默认 100 */
     private Integer creditScore;
 
-    /** STUDENT/LEADER/MERCHANT/OPERATOR/ADMIN */
+    /** STUDENT/LEADER/MERCHANT/OPERATOR/ADMIN/ACADEMIC */
     private String role;
+
+    /** 教务级别：SCHOOL 校级 / COLLEGE 院级 */
+    private String academicLevel;
+
+    /** 院级教务所属二级学院 ID，0 表示校级 */
+    private Long academicCollegeId;
 
     /** 运营推广码（仅 OPERATOR 有，唯一，NULL 不占唯一位） */
     private String promoCode;
@@ -100,10 +106,10 @@ public class SysUser implements Serializable {
     /** 绑定的支付宝收款账号（线下收款信息，平台不代收货款） */
     private String payAlipayAccount;
 
-    /** 微信收款码图片地址（卖家上传，买家扫码/长按识别付款） */
+    /** 微信收款码图片（卖家上传，买家可扫码/长按识别付款） */
     private String payWechatQr;
 
-    /** 支付宝收款码图片地址 */
+    /** 支付宝收款码图片（卖家上传） */
     private String payAlipayQr;
 
     /** UNVERIFIED/PENDING/VERIFIED/REJECTED */

@@ -140,6 +140,7 @@ const MENU = computed(() => {
     { text: '绑定交易账户', path: '/pay-accounts', icon: 'balance-o' },
     { text: '分销中心', path: '/distribution', icon: 'share-o' },
     { text: '绑定运营推广码', path: '/promo-bind', icon: 'coupon-o' },
+    { text: '教务申请', path: '/academic-apply', icon: 'manager-o' },
     { text: '校园收书', path: '/recycle', icon: 'shop-collect-o' },
     { text: '推广手记', path: '/notes', icon: 'newspaper-o' },
     { text: '求购广场', path: '/wants', icon: 'gift-o' },

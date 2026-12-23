@@ -332,6 +332,13 @@ export const payApi = {
   status: (payNo) => request.get(`/v1/pay/${payNo}/status`)
 }
 
+/** 教务申请：选择学校 + 校级/院级 + 二级学院，提交平台审核 */
+export const academicApplyApi = {
+  options: () => request.get('/v1/academic-applies/options'),
+  submit: (data) => request.post('/v1/academic-applies', data),
+  mine: () => request.get('/v1/academic-applies/mine')
+}
+
 /** 加急置顶 */
 export const boostApi = {
   buy: (listingId, data) => request.post(`/v1/listings/${listingId}/boost`, data),

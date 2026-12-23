@@ -134,6 +134,12 @@ const routes = [
         meta: { title: '风控管理', icon: 'Warning', group: '平台管理' }
       },
       {
+        path: 'applies',
+        name: 'AcademicApplies',
+        component: () => import('@/views/applies/Index.vue'),
+        meta: { title: '教务申请审批', icon: 'Stamp', group: '平台管理' }
+      },
+      {
         path: 'academic/overview',
         name: 'AcademicOverview',
         component: () => import('@/views/academic/Overview.vue'),

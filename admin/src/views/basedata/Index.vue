@@ -253,7 +253,18 @@
           </el-col>
           <el-col :xs="24" :sm="12">
             <el-form-item label="学校标签" prop="tags">
-              <el-input v-model="schoolForm.tags" maxlength="64" placeholder="逗号分隔：985,211,双一流" />
+              <el-select
+                v-model="schoolForm.tagList"
+                multiple
+                filterable
+                allow-create
+                default-first-option
+                clearable
+                placeholder="选择或输入标签，如 985、211、双一流"
+                style="width: 100%"
+              >
+                <el-option v-for="t in SCHOOL_TAG_OPTIONS" :key="t" :label="t" :value="t" />
+              </el-select>
             </el-form-item>
           </el-col>
           <el-col :xs="24" :sm="12">
@@ -268,7 +279,7 @@
           </el-col>
           <el-col :span="24">
             <el-form-item label="学校介绍" prop="intro">
-              <el-input v-model="schoolForm.intro" type="textarea" :rows="3" maxlength="1000" placeholder="学校简介、办学特色等" />
+              <RichTextEditor v-model="schoolForm.intro" :min-height="180" placeholder="学校简介、办学特色等" />
             </el-form-item>
           </el-col>
         </el-row>
@@ -317,6 +328,7 @@
 <script setup>
 import { onMounted, reactive, ref } from 'vue'
 import { ElMessage, ElMessageBox } from 'element-plus'
+import RichTextEditor from '@/components/RichTextEditor.vue'
 import {
   adminCategories,
   adminGrades,
@@ -452,6 +464,14 @@ async function removeCategory(row) {
 }
 
 // ================= 学校 =================
+const SCHOOL_TAG_OPTIONS = ['985', '211', '双一流', '省属重点', '公办', '民办', '本科', '专科', '综合', '理工', '师范', '财经', '医科', '农林', '政法', '艺术', '语言']
+const splitTags = (value) => {
+  if (Array.isArray(value)) return value.filter(Boolean)
+  return String(value || '')
+    .split(/[,，、;；\s]+/)
+    .map((s) => s.trim())
+    .filter(Boolean)
+}
 const schoolFormRef = ref(null)
 const schoolDialog = reactive({ visible: false, submitting: false })
 const emptySchool = () => ({
@@ -465,6 +485,7 @@ const emptySchool = () => ({
   batch: '',
   level: 'UNDERGRADUATE',
   tags: '',
+  tagList: [],
   studentNum: null,
   status: 'ENABLED',
   intro: '',
@@ -504,6 +525,7 @@ function openSchoolDialog(row) {
       batch: row.batch || '',
       level: row.level || 'UNDERGRADUATE',
       tags: row.tags || '',
+      tagList: splitTags(row.tags),
       studentNum: toNumberOrNull(row.studentNum),
       status: row.status || 'ENABLED',
       intro: row.intro || '',
@@ -526,7 +548,7 @@ async function submitSchool() {
     longitude: toNumberOrNull(schoolForm.longitude),
     batch: (schoolForm.batch || '').trim(),
     level: schoolForm.level || 'UNDERGRADUATE',
-    tags: (schoolForm.tags || '').trim(),
+    tags: splitTags(schoolForm.tagList).join(','),
     studentNum: toNumberOrNull(schoolForm.studentNum),
     status: schoolForm.status || 'ENABLED',
     intro: (schoolForm.intro || '').trim(),

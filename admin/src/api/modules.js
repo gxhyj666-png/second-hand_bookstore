@@ -153,6 +153,60 @@ export function importAcademicTextbooks(data, params) {
   return request.post('/v1/academic/textbooks/import', data, { params }) // { csv }
 }
 
+// ===== v1.5 教务端：身份上下文 / 教材—课程绑定 / 教务申请审批 =====
+export function academicContext(params) {
+  return request.get('/v1/academic/context', { params }) // { schoolId, schoolName, level, collegeId, collegeName, colleges }
+}
+
+export function academicBindings(params) {
+  return request.get('/v1/academic/bindings', { params }) // { collegeId, gradeId, keyword, page, size }
+}
+
+export function addAcademicBinding(data, params) {
+  return request.post('/v1/academic/bindings', data, { params })
+}
+
+export function updateAcademicBinding(id, data, params) {
+  return request.put(`/v1/academic/bindings/${id}`, data, { params })
+}
+
+export function deleteAcademicBinding(id, params) {
+  return request.delete(`/v1/academic/bindings/${id}`, { params })
+}
+
+export function academicBindingTemplate() {
+  return request.get('/v1/academic/bindings/import-template')
+}
+
+export function importAcademicBindings(data, params) {
+  return request.post('/v1/academic/bindings/import', data, { params }) // { fileName, contentBase64 }
+}
+
+export function academicCourseOptions(params) {
+  return request.get('/v1/academic/courses', { params })
+}
+
+export function academicTextbookOptions(params) {
+  return request.get('/v1/academic/textbook-options', { params })
+}
+
+export function adminAcademicApplies(params) {
+  return request.get('/v1/admin/academic-applies', { params }) // { status, keyword, page, size }
+}
+
+export function reviewAdminAcademicApply(id, data) {
+  return request.post(`/v1/admin/academic-applies/${id}/review`, data) // { approved, remark }
+}
+
+/** 通用文件上传（富文本插图等）：返回 { url, ... } */
+export function uploadFile(file, kind = 'image') {
+  const form = new FormData()
+  form.append('file', file)
+  return request.post(`/v1/files/upload?kind=${encodeURIComponent(kind)}`, form, {
+    headers: { 'Content-Type': 'multipart/form-data' }
+  })
+}
+
 export function academicOrders(params) {
   return request.get('/v1/academic/orders', { params })
 }
@@ -214,12 +268,12 @@ export function adminLogs(params) {
 }
 
 // ===== v1.4 教务端：学校信息 / 年级 / 财务 =====
-export function academicSchool() {
-  return request.get('/v1/academic/school')
+export function academicSchool(params) {
+  return request.get('/v1/academic/school', { params })
 }
 
-export function updateAcademicSchool(data) {
-  return request.put('/v1/academic/school', data) // { intro, president, studentNum, address }
+export function updateAcademicSchool(data, params) {
+  return request.put('/v1/academic/school', data, { params }) // { intro, president, studentNum, address, tags }
 }
 
 export function academicGrades(params) {

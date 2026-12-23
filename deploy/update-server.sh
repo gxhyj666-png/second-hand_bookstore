@@ -758,6 +758,65 @@ if [ "$V14_PROMO_COL" = "0" ]; then
     || fail E_SCHEMA "biz_promotion 增加审核列失败"
 fi
 
+# v1.5：两级教务（sys_academic_apply + sys_user 教务级别列）、课程适用年级表（sys_course_grade）、学校标签/介绍扩容（幂等）
+docker exec -i tl-mysql mysql --default-character-set=utf8mb4 -uroot -proot textbook_loop >/dev/null 2>&1 <<'SQL' || fail E_DB_MIGRATE "v1.5 新表迁移失败"
+CREATE TABLE IF NOT EXISTS sys_course_grade (
+  id BIGINT NOT NULL AUTO_INCREMENT,
+  course_id BIGINT NOT NULL,
+  grade_id BIGINT NOT NULL,
+  created_at DATETIME NOT NULL DEFAULT CURRENT_TIMESTAMP,
+  PRIMARY KEY (id),
+  UNIQUE KEY uk_course_grade (course_id, grade_id),
+  KEY idx_grade (grade_id)
+) ENGINE=InnoDB DEFAULT CHARSET=utf8mb4 COMMENT='课程适用年级';
+CREATE TABLE IF NOT EXISTS sys_academic_apply (
+  id BIGINT NOT NULL AUTO_INCREMENT,
+  user_id BIGINT NOT NULL,
+  school_id BIGINT NOT NULL,
+  college_id BIGINT NOT NULL DEFAULT 0,
+  level VARCHAR(16) NOT NULL DEFAULT 'SCHOOL',
+  real_name VARCHAR(32) NOT NULL DEFAULT '',
+  phone VARCHAR(20) NOT NULL DEFAULT '',
+  reason VARCHAR(500) NOT NULL DEFAULT '',
+  status VARCHAR(16) NOT NULL DEFAULT 'PENDING',
+  review_remark VARCHAR(255) NOT NULL DEFAULT '',
+  reviewed_by BIGINT NULL,
+  reviewed_at DATETIME NULL,
+  created_at DATETIME NOT NULL DEFAULT CURRENT_TIMESTAMP,
+  updated_at DATETIME NOT NULL DEFAULT CURRENT_TIMESTAMP ON UPDATE CURRENT_TIMESTAMP,
+  deleted TINYINT NOT NULL DEFAULT 0,
+  PRIMARY KEY (id),
+  KEY idx_user (user_id, status),
+  KEY idx_status_time (status, created_at)
+) ENGINE=InnoDB DEFAULT CHARSET=utf8mb4 COMMENT='教务申请';
+SQL
+V15_ACAD_COL=$(docker exec tl-mysql mysql -uroot -proot textbook_loop -N -e "select count(*) from information_schema.COLUMNS where TABLE_SCHEMA='textbook_loop' and TABLE_NAME='sys_user' and COLUMN_NAME='academic_level'" 2>/dev/null)
+if [ "$V15_ACAD_COL" = "0" ]; then
+  docker exec tl-mysql mysql --default-character-set=utf8mb4 -uroot -proot textbook_loop -e "
+    ALTER TABLE sys_user
+      ADD COLUMN academic_level VARCHAR(16) NOT NULL DEFAULT 'SCHOOL' COMMENT '教务级别 SCHOOL 校级 / COLLEGE 院级' AFTER role,
+      ADD COLUMN academic_college_id BIGINT NOT NULL DEFAULT 0 COMMENT '院级教务所属二级学院 ID' AFTER academic_level" 2>/dev/null \
+    || fail E_SCHEMA "sys_user 增加 v1.5 教务级别列失败"
+fi
+V15_SCHOOL_TAGS=$(docker exec tl-mysql mysql -uroot -proot textbook_loop -N -e "select CHARACTER_MAXIMUM_LENGTH from information_schema.COLUMNS where TABLE_SCHEMA='textbook_loop' and TABLE_NAME='sys_school' and COLUMN_NAME='tags'" 2>/dev/null)
+if [ -n "$V15_SCHOOL_TAGS" ] && [ "$V15_SCHOOL_TAGS" -lt 255 ] 2>/dev/null; then
+  docker exec tl-mysql mysql --default-character-set=utf8mb4 -uroot -proot textbook_loop -e "ALTER TABLE sys_school MODIFY COLUMN tags VARCHAR(255) NOT NULL DEFAULT '' COMMENT '学校标签，逗号分隔'" 2>/dev/null \
+    || fail E_SCHEMA "sys_school.tags 扩容失败"
+fi
+V15_SCHOOL_INTRO=$(docker exec tl-mysql mysql -uroot -proot textbook_loop -N -e "select DATA_TYPE from information_schema.COLUMNS where TABLE_SCHEMA='textbook_loop' and TABLE_NAME='sys_school' and COLUMN_NAME='intro'" 2>/dev/null)
+if [ -n "$V15_SCHOOL_INTRO" ] && [ "$V15_SCHOOL_INTRO" != "longtext" ]; then
+  docker exec tl-mysql mysql --default-character-set=utf8mb4 -uroot -proot textbook_loop -e "ALTER TABLE sys_school MODIFY COLUMN intro LONGTEXT NULL COMMENT '学校介绍（富文本 HTML）'" 2>/dev/null \
+    || fail E_SCHEMA "sys_school.intro 扩容失败"
+fi
+docker exec tl-mysql mysql --default-character-set=utf8mb4 -uroot -proot textbook_loop -e "
+    INSERT INTO sys_grade (school_id, name, sort, status)
+    SELECT 0, g.name, g.sort, 'ENABLED' FROM (
+      SELECT '大一' name, 1 sort UNION ALL SELECT '大二',2 UNION ALL SELECT '大三',3
+      UNION ALL SELECT '大四',4 UNION ALL SELECT '研一',5 UNION ALL SELECT '研二',6
+      UNION ALL SELECT '研三',7 UNION ALL SELECT '博士',8 UNION ALL SELECT '博士后',9
+    ) g WHERE NOT EXISTS (SELECT 1 FROM sys_grade x WHERE x.school_id=0 AND x.name=g.name AND x.deleted=0)" 2>/dev/null \
+    || fail E_SCHEMA "平台年级种子补齐失败"
+
 echo "[5/8] 构建并启动容器（含前端，约 5-10 分钟）"
 # 上传的图片/视频挂在宿主机 /opt/uploads，容器重建不会丢
 mkdir -p /opt/uploads || fail E_BUILD "创建 /opt/uploads 失败"
@@ -773,7 +832,7 @@ done
 
 echo "[7/8] 校验表数量"
 TABLES=$(docker exec tl-mysql mysql -uroot -proot textbook_loop -N -e 'show tables' 2>/dev/null | wc -l | tr -d ' ')
-[ "$TABLES" = "59" ] || fail E_TABLES "表数量是 $TABLES，期望 59"
+[ "$TABLES" = "61" ] || fail E_TABLES "表数量是 $TABLES，期望 61"
 
 echo "[8/8] 校验前端与登录"
 WEB=$(curl -s -o /dev/null -w '%{http_code}' http://127.0.0.1/)

@@ -2,11 +2,20 @@
   <div>
     <div class="page-title">
       <div>
-        <h2>院系专业</h2>
+        <h2>{{ pageTitle }}</h2>
         <p>学生注册与资料页的学院/专业下拉都取这里的字典；删学院前要先清空其专业</p>
       </div>
-      <el-button type="primary" @click="openAddCollege">新增学院</el-button>
+      <el-button v-if="!context.restricted" type="primary" @click="openAddCollege">新增学院</el-button>
     </div>
+
+    <el-alert
+      v-if="context.restricted"
+      type="info"
+      :closable="false"
+      show-icon
+      title="院级教务只能查看本学院及专业，不能新增或修改学院设置"
+      style="margin-bottom: 14px"
+    />
 
     <el-card class="page-card" shadow="never" v-loading="loading">
       <el-empty v-if="!loading && !colleges.length" description="还没有院系数据，先新增一个学院" :image-size="72" />
@@ -16,7 +25,7 @@
             <strong>{{ c.name }}</strong>
             <span class="muted"> · {{ (c.majors || []).length }} 个专业</span>
           </div>
-          <div class="college-actions">
+          <div v-if="!context.restricted" class="college-actions">
             <el-button link type="primary" @click="openAddMajor(c)">新增专业</el-button>
             <el-button link @click="openRename(c)">改名</el-button>
             <el-button link type="danger" @click="removeCollege(c)">删除</el-button>
@@ -26,7 +35,7 @@
           <el-tag
             v-for="m in c.majors || []"
             :key="m.id"
-            closable
+            :closable="!context.restricted"
             type="info"
             effect="plain"
             class="major-tag"
@@ -60,6 +69,10 @@ import {
   deleteAcademicMajor,
   renameAcademicCollege
 } from '@/api/modules'
+import { useAcademicContext } from '@/composables/useAcademicContext'
+
+const { context, ensure } = useAcademicContext()
+const pageTitle = computed(() => [context.value.schoolName || '', '院系专业'].filter(Boolean).join(' · '))
 
 const loading = ref(false)
 const colleges = ref([])
@@ -144,7 +157,10 @@ async function removeMajor(c, m) {
   load()
 }
 
-onMounted(load)
+onMounted(async () => {
+  await ensure()
+  await load()
+})
 </script>
 
 <style scoped>

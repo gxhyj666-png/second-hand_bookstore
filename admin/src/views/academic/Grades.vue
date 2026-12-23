@@ -2,11 +2,20 @@
   <div>
     <div class="page-title">
       <div>
-        <h2>年级管理</h2>
+        <h2>{{ pageTitle }}</h2>
         <p>本校可维护自己的年级；平台通用年级对所有学校生效，教务端只能查看，不能修改或删除</p>
       </div>
-      <el-button type="primary" @click="openAdd">新增本校年级</el-button>
+      <el-button v-if="!context.restricted" type="primary" @click="openAdd">新增本校年级</el-button>
     </div>
+
+    <el-alert
+      v-if="context.restricted"
+      type="info"
+      :closable="false"
+      show-icon
+      title="院级教务只能查看年级，不能新增、修改或删除"
+      style="margin-bottom: 14px"
+    />
 
     <el-card class="page-card" shadow="never">
       <el-table :data="rows" v-loading="loading" border>
@@ -28,7 +37,7 @@
         </el-table-column>
         <el-table-column label="操作" width="170" align="center">
           <template #default="{ row }">
-            <template v-if="row.own">
+            <template v-if="row.own && !context.restricted">
               <el-button type="primary" link @click="openEdit(row)">编辑</el-button>
               <el-button type="danger" link @click="remove(row)">删除</el-button>
             </template>
@@ -73,9 +82,13 @@
 </template>
 
 <script setup>
-import { onMounted, reactive, ref } from 'vue'
+import { computed, onMounted, reactive, ref } from 'vue'
 import { ElMessage, ElMessageBox } from 'element-plus'
 import { academicGrades, addAcademicGrade, deleteAcademicGrade, updateAcademicGrade } from '@/api/modules'
+import { useAcademicContext } from '@/composables/useAcademicContext'
+
+const { context, ensure } = useAcademicContext()
+const pageTitle = computed(() => [context.value.schoolName || '', '年级管理'].filter(Boolean).join(' · '))
 
 const loading = ref(false)
 const submitting = ref(false)
@@ -164,7 +177,10 @@ async function remove(row) {
   await load()
 }
 
-onMounted(load)
+onMounted(async () => {
+  await ensure()
+  await load()
+})
 </script>
 
 <style scoped>

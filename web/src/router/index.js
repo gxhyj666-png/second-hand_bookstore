@@ -42,6 +42,7 @@ const routes = [
   { path: '/rankings', name: 'rankings', component: () => import('@/views/RankingsView.vue'), meta: { title: '校园榜单' } },
   { path: '/shop/:id', name: 'shop', component: () => import('@/views/ShopView.vue'), meta: { title: '店铺主页' } },
   { path: '/upgrade', name: 'upgrade', component: () => import('@/views/UpgradeView.vue'), meta: { title: '进阶运营', auth: true } },
+  { path: '/academic-apply', name: 'academicApply', component: () => import('@/views/AcademicApplyView.vue'), meta: { title: '教务申请', auth: true } },
   { path: '/operator', name: 'operator', component: () => import('@/views/OperatorView.vue'), meta: { title: '运营中心', auth: true } },
   { path: '/profile', name: 'profile', component: () => import('@/views/ProfileView.vue'), meta: { title: '个人资料', auth: true } },
   { path: '/favorites', name: 'favorites', component: () => import('@/views/FavoritesView.vue'), meta: { title: '我的收藏', auth: true } },

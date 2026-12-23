@@ -2,7 +2,7 @@
   <div>
     <div class="page-title">
       <div>
-        <h2>财务收益</h2>
+        <h2>{{ pageTitle }}</h2>
         <p>按本校商品关联的有效订单统计成交、平台服务费与退款，按月聚合；资金本身线下结算</p>
       </div>
       <div class="title-actions">
@@ -73,6 +73,14 @@
 <script setup>
 import { computed, onMounted, reactive, ref } from 'vue'
 import { academicFinance } from '@/api/modules'
+import { useAcademicContext } from '@/composables/useAcademicContext'
+
+const { context, ensure } = useAcademicContext()
+const pageTitle = computed(() =>
+  [context.value.schoolName || '', context.value.restricted ? context.value.collegeName : '', '财务收益']
+    .filter(Boolean)
+    .join(' · ')
+)
 
 const loading = ref(false)
 const months = ref(6)
@@ -124,7 +132,10 @@ async function load() {
   }
 }
 
-onMounted(load)
+onMounted(async () => {
+  await ensure()
+  await load()
+})
 </script>
 
 <style scoped>

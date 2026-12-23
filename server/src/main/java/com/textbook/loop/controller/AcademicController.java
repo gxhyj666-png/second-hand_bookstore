@@ -5,6 +5,7 @@ import com.textbook.loop.common.PageResult;
 import com.textbook.loop.domain.SysSchoolCollege;
 import com.textbook.loop.domain.SysSchoolMajor;
 import com.textbook.loop.domain.SysTextbook;
+import com.textbook.loop.dto.AcademicBindingReq;
 import com.textbook.loop.security.UserContext;
 import com.textbook.loop.service.AcademicService;
 import org.springframework.web.bind.annotation.DeleteMapping;
@@ -135,7 +136,11 @@ public class AcademicController {
 
     // ------------------------------------------------------------------ v1.4 学校 / 年级 / 财务
 
-    public record SchoolUpdateReq(String intro, String president, Integer studentNum, String address) {
+    public record SchoolUpdateReq(String intro, String president, Integer studentNum, String address,
+                                  String tags) {
+    }
+
+    public record BindingImportReq(String fileName, String contentBase64) {
     }
 
     public record GradeReq(String name, Integer sort, String status) {
@@ -152,7 +157,7 @@ public class AcademicController {
                                                          @RequestBody SchoolUpdateReq req) {
         UserContext.requireAcademic();
         return ApiResponse.ok(academicService.updateSchool(UserContext.requireUserId(), schoolId,
-                req.intro, req.president, req.studentNum, req.address));
+                req.intro, req.president, req.studentNum, req.address, req.tags()));
     }
 
     @GetMapping("/grades")
@@ -189,5 +194,77 @@ public class AcademicController {
                                                     @RequestParam(required = false) Integer months) {
         UserContext.requireAcademic();
         return ApiResponse.ok(academicService.finance(UserContext.requireUserId(), schoolId, months));
+    }
+
+    // ------------------------------------------------------------------ v1.5 教务身份上下文 / 教材—课程绑定
+
+    /** 当前教务身份上下文：学校、级别（SCHOOL/COLLEGE）、学院、学院下拉（页面标题用）。 */
+    @GetMapping("/context")
+    public ApiResponse<Map<String, Object>> context(@RequestParam(required = false) Long schoolId,
+                                                    @RequestParam(required = false) Long collegeId) {
+        UserContext.requireAcademic();
+        return ApiResponse.ok(academicService.context(UserContext.requireUserId(), schoolId, collegeId));
+    }
+
+    /** 教材—课程绑定列表（可按年级、学院、关键字筛选；课程按最新学期/最新创建时间排序）。 */
+    @GetMapping("/bindings")
+    public ApiResponse<PageResult<Map<String, Object>>> bindings(@RequestParam(required = false) Long schoolId,
+                                                                 @RequestParam(required = false) Long collegeId,
+                                                                 @RequestParam(required = false) Long gradeId,
+                                                                 @RequestParam(required = false) String keyword,
+                                                                 @RequestParam(defaultValue = "1") long page,
+                                                                 @RequestParam(defaultValue = "20") long size) {
+        UserContext.requireAcademic();
+        return ApiResponse.ok(academicService.bindings(UserContext.requireUserId(), schoolId, collegeId,
+                gradeId, keyword, page, size));
+    }
+
+    @PostMapping("/bindings")
+    public ApiResponse<Map<String, Object>> addBinding(@RequestBody AcademicBindingReq req,
+                                                       @RequestParam(required = false) Long schoolId) {
+        UserContext.requireAcademic();
+        return ApiResponse.ok(academicService.saveBinding(UserContext.requireUserId(), schoolId, req));
+    }
+
+    @PutMapping("/bindings/{id}")
+    public ApiResponse<Map<String, Object>> updateBinding(@PathVariable Long id, @RequestBody AcademicBindingReq req,
+                                                          @RequestParam(required = false) Long schoolId) {
+        UserContext.requireAcademic();
+        return ApiResponse.ok(academicService.updateBinding(UserContext.requireUserId(), schoolId, id, req));
+    }
+
+    @DeleteMapping("/bindings/{id}")
+    public ApiResponse<Void> deleteBinding(@PathVariable Long id,
+                                           @RequestParam(required = false) Long schoolId) {
+        UserContext.requireAcademic();
+        academicService.deleteBinding(UserContext.requireUserId(), schoolId, id);
+        return ApiResponse.ok();
+    }
+
+    @GetMapping("/bindings/import-template")
+    public ApiResponse<Map<String, Object>> bindingTemplate() {
+        UserContext.requireAcademic();
+        return ApiResponse.ok(academicService.bindingTemplate(UserContext.requireUserId()));
+    }
+
+    @PostMapping("/bindings/import")
+    public ApiResponse<Map<String, Object>> importBindings(@RequestBody BindingImportReq req,
+                                                           @RequestParam(required = false) Long schoolId) {
+        UserContext.requireAcademic();
+        return ApiResponse.ok(academicService.importBindings(UserContext.requireUserId(), schoolId,
+                req.fileName(), req.contentBase64()));
+    }
+
+    @GetMapping("/courses")
+    public ApiResponse<List<Map<String, Object>>> courseOptions(@RequestParam(required = false) Long schoolId,
+                                                                @RequestParam(required = false) Long collegeId) {
+        UserContext.requireAcademic();
+        return ApiResponse.ok(academicService.courseOptions(UserContext.requireUserId(), schoolId, collegeId));
+    }
+
+    @GetMapping("/textbook-options")
+    public ApiResponse<List<Map<String, Object>>> textbookOptions(@RequestParam(required = false) String keyword) {
+        UserContext.requireAcademic();
+        return ApiResponse.ok(academicService.textbookOptions(UserContext.requireUserId(), keyword));
     }
 }

@@ -24,9 +24,9 @@ CREATE TABLE IF NOT EXISTS sys_school (
     longitude    DECIMAL(10,7) NOT NULL DEFAULT 0,
     batch        VARCHAR(16)  NOT NULL DEFAULT '',
     level        VARCHAR(16)  NOT NULL DEFAULT 'UNDERGRADUATE',
-    tags         VARCHAR(64)  NOT NULL DEFAULT '',
+    tags         VARCHAR(255) NOT NULL DEFAULT '',
     student_num  INT          NOT NULL DEFAULT 0,
-    intro        VARCHAR(1000) NOT NULL DEFAULT '',
+    intro        LONGTEXT     NULL,
     president    VARCHAR(64)  NOT NULL DEFAULT '',
     address      VARCHAR(255) NOT NULL DEFAULT '',
     status       VARCHAR(16)  NOT NULL DEFAULT 'ENABLED',
@@ -118,6 +118,8 @@ CREATE TABLE IF NOT EXISTS sys_user (
     merchant_id  BIGINT       NOT NULL DEFAULT 0,
     credit_score INT          NOT NULL DEFAULT 100,
     role         VARCHAR(16)  NOT NULL DEFAULT 'STUDENT',
+    academic_level VARCHAR(16) NOT NULL DEFAULT 'SCHOOL',
+    academic_college_id BIGINT NOT NULL DEFAULT 0,
     promo_code   VARCHAR(16)  NULL,
     referral_code VARCHAR(16) NULL,
     pay_wechat_account VARCHAR(64) NOT NULL DEFAULT '',
@@ -216,6 +218,18 @@ CREATE TABLE IF NOT EXISTS sys_course_textbook (
     deleted      TINYINT      NOT NULL DEFAULT 0,
     PRIMARY KEY (id),
     CONSTRAINT sys_course_textbook_uk_course_textbook UNIQUE (course_id, textbook_id)
+);
+
+-- -----------------------------------------------------------------------------
+-- 6.1 课程适用年级（v1.5：一门课程可属于多个年级）
+-- -----------------------------------------------------------------------------
+CREATE TABLE IF NOT EXISTS sys_course_grade (
+    id         BIGINT   NOT NULL AUTO_INCREMENT,
+    course_id  BIGINT   NOT NULL,
+    grade_id   BIGINT   NOT NULL,
+    created_at DATETIME NOT NULL DEFAULT CURRENT_TIMESTAMP,
+    PRIMARY KEY (id),
+    CONSTRAINT sys_course_grade_uk_course_grade UNIQUE (course_id, grade_id)
 );
 
 -- -----------------------------------------------------------------------------
@@ -1117,6 +1131,28 @@ CREATE TABLE IF NOT EXISTS biz_want_image (
     PRIMARY KEY (id)
 );
 
+-- -----------------------------------------------------------------------------
+-- 54. 教务申请（v1.5：用户申请校级/院级教务，平台管理员审核）
+-- -----------------------------------------------------------------------------
+CREATE TABLE IF NOT EXISTS sys_academic_apply (
+    id            BIGINT       NOT NULL AUTO_INCREMENT,
+    user_id       BIGINT       NOT NULL,
+    school_id     BIGINT       NOT NULL,
+    college_id    BIGINT       NOT NULL DEFAULT 0,
+    level         VARCHAR(16)  NOT NULL DEFAULT 'SCHOOL',
+    real_name     VARCHAR(32)  NOT NULL DEFAULT '',
+    phone         VARCHAR(20)  NOT NULL DEFAULT '',
+    reason        VARCHAR(500) NOT NULL DEFAULT '',
+    status        VARCHAR(16)  NOT NULL DEFAULT 'PENDING',
+    review_remark VARCHAR(255) NOT NULL DEFAULT '',
+    reviewed_by   BIGINT       NULL,
+    reviewed_at   DATETIME     NULL,
+    created_at    DATETIME     NOT NULL DEFAULT CURRENT_TIMESTAMP,
+    updated_at    DATETIME     NOT NULL DEFAULT CURRENT_TIMESTAMP,
+    deleted       TINYINT      NOT NULL DEFAULT 0,
+    PRIMARY KEY (id)
+);
+
 
 -- -----------------------------------------------------------------------------
 -- 普通索引（MySQL 里写在 CREATE TABLE 的 KEY 行，H2 需要单独 CREATE INDEX）
@@ -1137,6 +1173,7 @@ CREATE INDEX IF NOT EXISTS sys_course_idx_name ON sys_course (name);
 CREATE INDEX IF NOT EXISTS sys_textbook_idx_title ON sys_textbook (title);
 CREATE INDEX IF NOT EXISTS sys_textbook_idx_publisher ON sys_textbook (publisher);
 CREATE INDEX IF NOT EXISTS sys_course_textbook_idx_textbook ON sys_course_textbook (textbook_id);
+CREATE INDEX IF NOT EXISTS sys_course_grade_idx_grade ON sys_course_grade (grade_id);
 CREATE INDEX IF NOT EXISTS biz_listing_idx_seller ON biz_listing (seller_id, status);
 CREATE INDEX IF NOT EXISTS biz_listing_idx_textbook_status ON biz_listing (textbook_id, status);
 CREATE INDEX IF NOT EXISTS biz_listing_idx_course_status ON biz_listing (course_id, status);
@@ -1218,3 +1255,5 @@ CREATE INDEX IF NOT EXISTS sys_content_audit_idx_biz ON sys_content_audit (biz_t
 CREATE INDEX IF NOT EXISTS sys_user_ban_idx_user ON sys_user_ban (user_id, status);
 CREATE INDEX IF NOT EXISTS sys_user_ban_idx_operator ON sys_user_ban (operator_id);
 CREATE INDEX IF NOT EXISTS biz_want_image_idx_demand ON biz_want_image (demand_id, sort_no);
+CREATE INDEX IF NOT EXISTS sys_academic_apply_idx_user ON sys_academic_apply (user_id, status);
+CREATE INDEX IF NOT EXISTS sys_academic_apply_idx_status_time ON sys_academic_apply (status, created_at);

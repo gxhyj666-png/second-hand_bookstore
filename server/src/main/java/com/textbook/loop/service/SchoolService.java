@@ -221,14 +221,27 @@ public class SchoolService {
         row.put("longitude", school.getLongitude());
         row.put("batch", school.getBatch());
         row.put("level", school.getLevel());
-        row.put("tags", school.getTags() == null || school.getTags().isBlank()
-                ? List.of() : List.of(school.getTags().split(",")));
+        row.put("tags", tagsOf(school.getTags()));
         row.put("studentNum", school.getStudentNum());
         row.put("status", school.getStatus());
-        row.put("intro", school.getIntro() == null ? "" : school.getIntro());
+        row.put("intro", com.textbook.loop.common.RichTextSanitizer.sanitize(school.getIntro()));
         row.put("president", school.getPresident() == null ? "" : school.getPresident());
         row.put("address", school.getAddress() == null ? "" : school.getAddress());
         return row;
+    }
+
+    private static List<String> tagsOf(String raw) {
+        if (raw == null || raw.isBlank()) {
+            return List.of();
+        }
+        List<String> out = new ArrayList<>();
+        for (String part : raw.split("[,，、;；]")) {
+            String t = part.trim();
+            if (!t.isEmpty() && !out.contains(t)) {
+                out.add(t);
+            }
+        }
+        return out;
     }
 
     /** Haversine 球面距离，单位公里。 */

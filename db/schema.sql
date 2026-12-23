@@ -23,9 +23,9 @@ CREATE TABLE sys_school (
     longitude    DECIMAL(10,7) NOT NULL DEFAULT 0 COMMENT '经度（GCJ-02）',
     batch        VARCHAR(16)  NOT NULL DEFAULT '' COMMENT '招生批次：本科一批/本科二批/专科批',
     level        VARCHAR(16)  NOT NULL DEFAULT 'UNDERGRADUATE' COMMENT '办学层次 UNDERGRADUATE/JUNIOR',
-    tags         VARCHAR(64)  NOT NULL DEFAULT '' COMMENT '学校标签，逗号分隔 985/211/双一流',
+    tags         VARCHAR(255) NOT NULL DEFAULT '' COMMENT '学校标签，逗号分隔 985/211/双一流',
     student_num  INT          NOT NULL DEFAULT 0 COMMENT '在校生规模（用于渗透率测算）',
-    intro        VARCHAR(1000) NOT NULL DEFAULT '' COMMENT '学校介绍',
+    intro        LONGTEXT     NULL COMMENT '学校介绍（富文本 HTML，支持图片与链接）',
     president    VARCHAR(64)  NOT NULL DEFAULT '' COMMENT '校长',
     address      VARCHAR(255) NOT NULL DEFAULT '' COMMENT '详细地址',
     status       VARCHAR(16)  NOT NULL DEFAULT 'ENABLED' COMMENT 'ENABLED/DISABLED',
@@ -123,7 +123,9 @@ CREATE TABLE sys_user (
     student_card_info  VARCHAR(255) NOT NULL DEFAULT '' COMMENT '学生证信息页图片',
     merchant_id  BIGINT       NOT NULL DEFAULT 0 COMMENT '所属商户 ID，0 表示个人卖家',
     credit_score INT          NOT NULL DEFAULT 100 COMMENT '信用分，默认 100',
-    role         VARCHAR(16)  NOT NULL DEFAULT 'STUDENT' COMMENT 'STUDENT/LEADER/MERCHANT/OPERATOR/ADMIN',
+    role         VARCHAR(16)  NOT NULL DEFAULT 'STUDENT' COMMENT 'STUDENT/LEADER/MERCHANT/OPERATOR/ADMIN/ACADEMIC',
+    academic_level VARCHAR(16) NOT NULL DEFAULT 'SCHOOL' COMMENT '教务级别：SCHOOL 校级 / COLLEGE 院级',
+    academic_college_id BIGINT NOT NULL DEFAULT 0 COMMENT '院级教务所属二级学院 ID，0 表示校级',
     promo_code   VARCHAR(16)  NULL COMMENT '运营推广码（仅 OPERATOR 有，唯一，NULL 不占唯一位）',
     referral_code VARCHAR(16) NULL COMMENT '分销邀请码（人人可生成，唯一，NULL 不占唯一位）',
     pay_wechat_account VARCHAR(64) NOT NULL DEFAULT '' COMMENT '绑定的微信收款账号（线下收款信息，平台不代收货款）',
@@ -232,6 +234,19 @@ CREATE TABLE sys_course_textbook (
     UNIQUE KEY uk_course_textbook (course_id, textbook_id),
     KEY idx_textbook (textbook_id)
 ) ENGINE=InnoDB DEFAULT CHARSET=utf8mb4 COMMENT='课程-教材映射';
+
+-- -----------------------------------------------------------------------------
+-- 6.1 课程适用年级（v1.5：一门课程可属于多个年级）
+-- -----------------------------------------------------------------------------
+CREATE TABLE sys_course_grade (
+    id         BIGINT   NOT NULL AUTO_INCREMENT,
+    course_id  BIGINT   NOT NULL COMMENT '课程 ID',
+    grade_id   BIGINT   NOT NULL COMMENT '年级 ID',
+    created_at DATETIME NOT NULL DEFAULT CURRENT_TIMESTAMP,
+    PRIMARY KEY (id),
+    UNIQUE KEY uk_course_grade (course_id, grade_id),
+    KEY idx_grade (grade_id)
+) ENGINE=InnoDB DEFAULT CHARSET=utf8mb4 COMMENT='课程适用年级';
 
 -- -----------------------------------------------------------------------------
 -- 7. 商品（二手书在售条目）
@@ -1210,3 +1225,27 @@ CREATE TABLE biz_want_image (
     PRIMARY KEY (id),
     KEY idx_demand (demand_id, sort_no)
 ) ENGINE=InnoDB DEFAULT CHARSET=utf8mb4 COMMENT='求购图片';
+
+-- -----------------------------------------------------------------------------
+-- 54. 教务申请（v1.5：用户申请校级/院级教务，平台管理员审核）
+-- -----------------------------------------------------------------------------
+CREATE TABLE sys_academic_apply (
+    id            BIGINT       NOT NULL AUTO_INCREMENT,
+    user_id       BIGINT       NOT NULL COMMENT '申请人 ID',
+    school_id     BIGINT       NOT NULL COMMENT '申请学校 ID',
+    college_id    BIGINT       NOT NULL DEFAULT 0 COMMENT '申请二级学院 ID；校级教务为 0',
+    level         VARCHAR(16)  NOT NULL DEFAULT 'SCHOOL' COMMENT 'SCHOOL 校级 / COLLEGE 院级',
+    real_name     VARCHAR(32)  NOT NULL DEFAULT '' COMMENT '真实姓名',
+    phone         VARCHAR(20)  NOT NULL DEFAULT '' COMMENT '联系电话',
+    reason        VARCHAR(500) NOT NULL DEFAULT '' COMMENT '申请理由',
+    status        VARCHAR(16)  NOT NULL DEFAULT 'PENDING' COMMENT 'PENDING/APPROVED/REJECTED',
+    review_remark VARCHAR(255) NOT NULL DEFAULT '' COMMENT '审核备注',
+    reviewed_by   BIGINT       NULL COMMENT '审核管理员 ID',
+    reviewed_at   DATETIME     NULL COMMENT '审核时间',
+    created_at    DATETIME     NOT NULL DEFAULT CURRENT_TIMESTAMP,
+    updated_at    DATETIME     NOT NULL DEFAULT CURRENT_TIMESTAMP ON UPDATE CURRENT_TIMESTAMP,
+    deleted       TINYINT      NOT NULL DEFAULT 0,
+    PRIMARY KEY (id),
+    KEY idx_user (user_id, status),
+    KEY idx_status_time (status, created_at)
+) ENGINE=InnoDB DEFAULT CHARSET=utf8mb4 COMMENT='教务申请';

@@ -313,10 +313,10 @@ public class BaseDataService {
             s.setLevel(level.trim());
         }
         if (tags != null) {
-            s.setTags(tags.trim());
+            s.setTags(com.textbook.loop.common.RichTextSanitizer.normalizeTags(tags));
         }
         if (intro != null) {
-            s.setIntro(intro);
+            s.setIntro(com.textbook.loop.common.RichTextSanitizer.sanitize(intro));
         }
         if (president != null) {
             s.setPresident(president.trim());
