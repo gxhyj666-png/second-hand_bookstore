@@ -53,10 +53,60 @@
           <span class="muted">共 {{ total }} 门课程</span>
         </div>
 
-        <el-tabs v-model="activeGrade" class="grade-tabs" @tab-change="onGradeChange">
-          <el-tab-pane label="全部年级" name="" />
-          <el-tab-pane v-for="g in grades" :key="g.id" :label="gradeLabel(g)" :name="String(g.id)" />
-        </el-tabs>
+        <div class="grade-tabs">
+          <button
+            type="button"
+            class="grade-tab"
+            :class="{ active: activeGrade === '' }"
+            @click="pickGrade('')"
+          >
+            全部年级
+          </button>
+          <el-select
+            v-if="!context.restricted"
+            v-model="query.collegeId"
+            placeholder="全部"
+            style="width: 190px"
+            @change="onCollegeChange"
+          >
+            <el-option label="全部" value="" />
+            <el-option v-for="c in context.colleges || []" :key="c.id" :label="collegeLabel(c)" :value="c.id" />
+          </el-select>
+          <el-select
+            v-else
+            :model-value="context.collegeId || context.college?.id || ''"
+            disabled
+            placeholder="全部"
+            style="width: 190px"
+          >
+            <el-option
+              v-for="c in context.colleges || []"
+              :key="c.id"
+              :label="collegeLabel(c)"
+              :value="c.id"
+            />
+          </el-select>
+          <el-select
+            v-model="query.majorId"
+            placeholder="全部"
+            :disabled="!query.collegeId && !context.restricted"
+            style="width: 190px"
+            @change="reloadCourses"
+          >
+            <el-option label="全部" value="" />
+            <el-option v-for="m in majorOptions" :key="m.id" :label="majorLabel(m)" :value="m.id" />
+          </el-select>
+          <button
+            v-for="g in grades"
+            :key="g.id"
+            type="button"
+            class="grade-tab"
+            :class="{ active: activeGrade === String(g.id) }"
+            @click="pickGrade(String(g.id))"
+          >
+            {{ gradeLabel(g) }}
+          </button>
+        </div>
 
         <el-table :data="courses" v-loading="loading" border class="clickable-table" @row-click="openCourse">
           <el-table-column prop="code" label="课程号" width="110" />
@@ -586,7 +636,9 @@ function onCollegeChange() {
   reloadCourses()
 }
 
-function onGradeChange() {
+function pickGrade(grade) {
+  if (activeGrade.value === grade) return
+  activeGrade.value = grade
   reloadCourses()
 }
 
@@ -928,7 +980,39 @@ onMounted(async () => {
   display: none;
 }
 .grade-tabs {
+  display: flex;
+  align-items: center;
+  flex-wrap: wrap;
+  gap: 4px 18px;
   margin-top: 4px;
+  padding-bottom: 2px;
+  border-bottom: 1px solid var(--el-border-color-light);
+}
+.grade-tab {
+  position: relative;
+  padding: 10px 0;
+  border: none;
+  background: transparent;
+  font-size: 14px;
+  line-height: 1;
+  color: var(--el-text-color-regular);
+  cursor: pointer;
+}
+.grade-tab:hover {
+  color: var(--el-color-primary);
+}
+.grade-tab.active {
+  color: var(--el-color-primary);
+  font-weight: 600;
+}
+.grade-tab.active::after {
+  content: '';
+  position: absolute;
+  left: 0;
+  right: 0;
+  bottom: -3px;
+  height: 2px;
+  background: var(--el-color-primary);
 }
 .grade-tag {
   margin: 2px 4px 2px 0;
