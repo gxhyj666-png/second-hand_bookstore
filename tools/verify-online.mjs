@@ -1,10 +1,10 @@
 #!/usr/bin/env node
 // 线上主链路只读抽查：部署完成后由 tools/update-server.ps1 自动调用。
 // 用法：node tools/verify-online.mjs [BASE_URL]
-//   BASE_URL 默认 https://114-55-1-139.sslip.io；本地验证用 http://127.0.0.1:8088
+//   BASE_URL 默认 http://114.55.1.139（sslip.io 域名未备案，阿里云会拦截 80/443，改走 IP 直连）；本地验证用 http://127.0.0.1:8088
 // 原则：只读 —— 不注册、不下单、不改任何业务数据；登录只用种子演示账号拿 token。
 // 任何一项失败即退出码 1，便于 CI/部署脚本判断。
-const BASE = (process.argv[2] || process.env.BASE_URL || 'https://114-55-1-139.sslip.io').replace(/\/+$/, '');
+const BASE = (process.argv[2] || process.env.BASE_URL || 'http://114.55.1.139').replace(/\/+$/, '');
 
 const results = [];
 function pass(name, detail = '') { results.push({ name, ok: true, detail }); }
