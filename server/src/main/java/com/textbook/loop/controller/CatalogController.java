@@ -35,6 +35,25 @@ public class CatalogController {
         this.isbnService = isbnService;
     }
 
+    /** v1.6 逐级找书目录：学校 / 学院 / 专业 / 年级（带教育部编码）。 */
+    @GetMapping("/directory")
+    public ApiResponse<Map<String, Object>> directory(@RequestParam(required = false) Long schoolId) {
+        return ApiResponse.ok(catalogService.directory(schoolId));
+    }
+
+    /** v1.6 逐级找书的课程列表：带每门课的绑定教材数与在售数量。 */
+    @GetMapping("/directory/courses")
+    public ApiResponse<PageResult<Map<String, Object>>> directoryCourses(@RequestParam(required = false) Long schoolId,
+                                                                         @RequestParam(required = false) Long collegeId,
+                                                                         @RequestParam(required = false) Long majorId,
+                                                                         @RequestParam(required = false) Long gradeId,
+                                                                         @RequestParam(required = false) String keyword,
+                                                                         @RequestParam(defaultValue = "1") long page,
+                                                                         @RequestParam(defaultValue = "20") long size) {
+        return ApiResponse.ok(catalogService.directoryCourses(schoolId, collegeId, majorId, gradeId,
+                keyword, page, size));
+    }
+
     @GetMapping("/courses")
     public ApiResponse<PageResult<SysCourse>> courses(@RequestParam(required = false) String keyword,
                                                       @RequestParam(required = false) Long schoolId,

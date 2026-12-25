@@ -3,135 +3,249 @@
     <div class="page-title">
       <div>
         <h2>{{ headerTitle }}</h2>
-        <p>按年级查看当前最新课程与绑定的教材；一行是一条「教材—课程绑定」关系，可单独新增、修改、删除或 xlsx 批量导入</p>
+        <p>按「二级学院 → 专业 → 年级 → 课程 → 在售列表」逐级定位；教材表按学校维护，可单条增删改或按合并模板 xlsx 批量导入</p>
       </div>
       <div class="title-actions">
-        <el-button @click="downloadTemplate">下载模板</el-button>
+        <el-button @click="downloadTemplate">下载模板（合并导出）</el-button>
         <el-button @click="chooseFile">导入 xlsx</el-button>
-        <el-button type="primary" @click="openCreate">添加</el-button>
+        <el-button type="primary" @click="openCreate()">添加</el-button>
         <input ref="fileInput" type="file" accept=".xlsx" class="hidden-file" @change="onFileChange" />
       </div>
     </div>
 
     <el-card class="page-card" shadow="never">
-      <div class="toolbar">
-        <el-select
-          v-if="!context.restricted"
-          v-model="query.collegeId"
-          placeholder="全部学院"
-          clearable
-          style="width: 200px"
-          @change="reload"
-        >
-          <el-option label="全部学院" value="" />
-          <el-option v-for="c in context.colleges || []" :key="c.id" :label="c.name" :value="c.id" />
-        </el-select>
-        <el-tag v-else type="info" effect="plain">{{ context.collegeName || '本学院' }}</el-tag>
-        <el-input
-          v-model="query.keyword"
-          placeholder="课程号 / 课程名 / 教材 / ISBN"
-          clearable
-          style="width: 240px"
-          @keyup.enter="reload"
-        />
-        <el-button type="primary" @click="reload">查询</el-button>
-        <div class="spacer"></div>
-        <span class="muted">共 {{ total }} 条绑定</span>
-      </div>
-
-      <el-tabs v-model="activeGrade" class="grade-tabs" @tab-change="onGradeChange">
-        <el-tab-pane label="全部年级" name="" />
-        <el-tab-pane v-for="g in grades" :key="g.id" :label="g.name" :name="String(g.id)" />
-      </el-tabs>
-
-      <el-table :data="rows" v-loading="loading" border>
-        <el-table-column prop="courseCode" label="课程号" width="110" />
-        <el-table-column label="课程名称" min-width="160">
-          <template #default="{ row }">
-            <div>{{ row.courseName || '—' }}</div>
-            <small class="muted">{{ row.term || '—' }}<template v-if="row.teacher"> · {{ row.teacher }}</template></small>
+      <!-- 课程列表（逐级筛选） -->
+      <template v-if="!selectedCourse">
+        <div class="toolbar">
+          <template v-if="!context.restricted">
+            <el-select
+              v-model="query.collegeId"
+              placeholder="选择二级学院"
+              clearable
+              style="width: 230px"
+              @change="onCollegeChange"
+            >
+              <el-option v-for="c in context.colleges || []" :key="c.id" :label="collegeLabel(c)" :value="c.id" />
+            </el-select>
           </template>
-        </el-table-column>
-        <el-table-column prop="college" label="学院" min-width="130" show-overflow-tooltip>
-          <template #default="{ row }">{{ row.college || '—' }}</template>
-        </el-table-column>
-        <el-table-column label="适用年级" min-width="140">
-          <template #default="{ row }">
-            <template v-if="(row.gradeNames || []).length">
-              <el-tag v-for="g in row.gradeNames" :key="g" size="small" class="grade-tag">{{ g }}</el-tag>
+          <el-tag v-else type="info" effect="plain">{{ collegeLabel(context.college) }}</el-tag>
+
+          <el-select
+            v-model="query.majorId"
+            :disabled="!query.collegeId && !context.restricted"
+            placeholder="选择专业"
+            clearable
+            style="width: 230px"
+            @change="reloadCourses"
+          >
+            <el-option v-for="m in majorOptions" :key="m.id" :label="majorLabel(m)" :value="m.id" />
+          </el-select>
+
+          <el-input
+            v-model="query.keyword"
+            placeholder="课程号 / 课程名称 / 授课教师"
+            clearable
+            style="width: 220px"
+            @keyup.enter="reloadCourses"
+          />
+          <el-button type="primary" @click="reloadCourses">查询</el-button>
+          <div class="spacer"></div>
+          <span class="muted">共 {{ total }} 门课程</span>
+        </div>
+
+        <el-tabs v-model="activeGrade" class="grade-tabs" @tab-change="onGradeChange">
+          <el-tab-pane label="全部年级" name="" />
+          <el-tab-pane v-for="g in grades" :key="g.id" :label="gradeLabel(g)" :name="String(g.id)" />
+        </el-tabs>
+
+        <el-table :data="courses" v-loading="loading" border class="clickable-table" @row-click="openCourse">
+          <el-table-column prop="code" label="课程号" width="110" />
+          <el-table-column label="课程名称" min-width="180">
+            <template #default="{ row }">
+              <div>{{ row.name || '—' }}</div>
+              <small class="muted">{{ row.term || '—' }}<template v-if="row.teacher"> · {{ row.teacher }}</template></small>
             </template>
-            <span v-else class="muted">—</span>
-          </template>
-        </el-table-column>
-        <el-table-column label="教材" min-width="230">
-          <template #default="{ row }">
-            <div class="book-cell">
-              <el-image
-                v-if="row.textbookCoverUrl"
-                :src="row.textbookCoverUrl"
-                fit="cover"
-                class="cover"
-                :preview-src-list="[row.textbookCoverUrl]"
-                preview-teleported
-              />
-              <div>
-                <div>{{ row.textbookTitle || '—' }}</div>
-                <small class="muted">
-                  {{ [row.textbookAuthor, row.textbookPublisher, row.textbookEdition].filter(Boolean).join(' · ') || '—' }}
-                </small>
-              </div>
-            </div>
-          </template>
-        </el-table-column>
-        <el-table-column prop="textbookIsbn13" label="ISBN" width="140" />
-        <el-table-column label="定价" width="86" align="right">
-          <template #default="{ row }">{{ row.textbookPrice ? '¥' + Number(row.textbookPrice).toFixed(2) : '—' }}</template>
-        </el-table-column>
-        <el-table-column label="绑定类型" width="96" align="center">
-          <template #default="{ row }">
-            <el-tag size="small" :type="row.bindType === 'REQUIRED' ? 'danger' : 'info'">
-              {{ row.bindType === 'REQUIRED' ? '必选' : '参考' }}
-            </el-tag>
-          </template>
-        </el-table-column>
-        <el-table-column label="来源" width="86" align="center">
-          <template #default="{ row }">
-            <el-tag size="small" :type="row.source === 'IMPORT' || row.source === 'XLSX' ? 'warning' : 'info'">
-              {{ row.source === 'MANUAL' ? '手动' : '导入' }}
-            </el-tag>
-          </template>
-        </el-table-column>
-        <el-table-column label="操作" width="130" align="center" fixed="right">
-          <template #default="{ row }">
-            <el-button type="primary" link @click="openEdit(row)">修改</el-button>
-            <el-button type="danger" link @click="removeBinding(row)">删除</el-button>
-          </template>
-        </el-table-column>
-      </el-table>
+          </el-table-column>
+          <el-table-column label="二级学院" min-width="170" show-overflow-tooltip>
+            <template #default="{ row }">
+              {{ row.college || '—' }}<small v-if="row.collegeCode" class="code-tip">（{{ row.collegeCode }}）</small>
+            </template>
+          </el-table-column>
+          <el-table-column label="适用专业" min-width="170" show-overflow-tooltip>
+            <template #default="{ row }">
+              {{ row.major || '—' }}<small v-if="row.majorCode" class="code-tip">（{{ row.majorCode }}）</small>
+            </template>
+          </el-table-column>
+          <el-table-column label="适用年级" min-width="150">
+            <template #default="{ row }">
+              <template v-if="(row.gradeNames || []).length">
+                <el-tag v-for="g in row.gradeNames" :key="g" size="small" class="grade-tag">{{ g }}</el-tag>
+              </template>
+              <span v-else class="muted">—</span>
+            </template>
+          </el-table-column>
+          <el-table-column label="绑定教材" width="90" align="center">
+            <template #default="{ row }">{{ row.bindingCount || 0 }}</template>
+          </el-table-column>
+          <el-table-column label="在售数量" width="100" align="center">
+            <template #default="{ row }">
+              <el-tag size="small" :type="row.inSaleCount ? 'success' : 'info'">{{ row.inSaleCount || 0 }} 本</el-tag>
+            </template>
+          </el-table-column>
+          <el-table-column label="操作" width="120" align="center" fixed="right">
+            <template #default="{ row }">
+              <el-button type="primary" link @click.stop="openCourse(row)">课程与绑定</el-button>
+            </template>
+          </el-table-column>
+        </el-table>
 
-      <el-empty
-        v-if="!loading && !rows.length"
-        :description="activeGrade ? '该年级暂无已绑定教材的课程' : '暂无教材与课程绑定，可点击「添加」或导入 xlsx'"
-        :image-size="72"
-      />
-
-      <div class="pagination-wrap">
-        <el-pagination
-          v-model:current-page="query.page"
-          :page-size="query.size"
-          :total="total"
-          layout="prev, pager, next, total"
-          background
-          @current-change="load"
+        <el-empty
+          v-if="!loading && !courses.length"
+          :description="query.collegeId || context.restricted ? '当前条件下没有课程，可点击「添加」新建课程并绑定教材' : '请先选择二级学院查看课程，或点击「添加」新建课程并绑定教材'"
+          :image-size="72"
         />
-      </div>
+
+        <div class="pagination-wrap">
+          <el-pagination
+            v-model:current-page="query.page"
+            :page-size="query.size"
+            :total="total"
+            layout="prev, pager, next, total"
+            background
+            @current-change="loadCourses"
+          />
+        </div>
+      </template>
+
+      <!-- 课程详情：绑定教材 + 在售列表 -->
+      <template v-else>
+        <div class="detail-head">
+          <el-button link type="primary" @click="backToCourses">← 返回课程列表</el-button>
+        </div>
+
+        <div class="course-summary">
+          <div class="summary-main">
+            <h3>{{ courseDetail.course?.name || selectedCourse.name || '课程' }}</h3>
+            <p class="muted">
+              {{ [
+                courseDetail.course?.code ? '课程号 ' + courseDetail.course.code : '',
+                courseDetail.course?.college,
+                courseDetail.course?.major,
+                courseDetail.course?.term,
+                courseDetail.course?.teacher
+              ].filter(Boolean).join(' · ') || '—' }}
+            </p>
+            <div class="grade-line">
+              <span class="muted">适用年级：</span>
+              <template v-if="(courseDetail.course?.gradeNames || []).length">
+                <el-tag v-for="g in courseDetail.course.gradeNames" :key="g" size="small" class="grade-tag">{{ g }}</el-tag>
+              </template>
+              <span v-else class="muted">未设置</span>
+              <el-tag size="small" type="success" class="grade-tag">在售 {{ courseDetail.inSaleCount || 0 }} 本</el-tag>
+            </div>
+          </div>
+          <div class="summary-actions">
+            <el-button type="primary" @click="openCreate(courseDetail.course || selectedCourse)">添加绑定教材</el-button>
+          </div>
+        </div>
+
+        <h4 class="sub-title">绑定教材（{{ (courseDetail.bindings || []).length }}）</h4>
+        <el-table :data="courseDetail.bindings || []" v-loading="detailLoading" border>
+          <el-table-column label="教材" min-width="240">
+            <template #default="{ row }">
+              <div class="book-cell">
+                <el-image
+                  v-if="row.textbookCoverUrl"
+                  :src="row.textbookCoverUrl"
+                  fit="cover"
+                  class="cover"
+                  :preview-src-list="[row.textbookCoverUrl]"
+                  preview-teleported
+                />
+                <div>
+                  <div>{{ row.textbookTitle || '—' }}</div>
+                  <small class="muted">
+                    {{ [row.textbookAuthor, row.textbookPublisher, row.textbookEdition].filter(Boolean).join(' · ') || '—' }}
+                  </small>
+                </div>
+              </div>
+            </template>
+          </el-table-column>
+          <el-table-column prop="textbookIsbn13" label="ISBN" width="140" />
+          <el-table-column label="定价" width="86" align="right">
+            <template #default="{ row }">{{ row.textbookPrice ? '¥' + Number(row.textbookPrice).toFixed(2) : '—' }}</template>
+          </el-table-column>
+          <el-table-column label="绑定类型" width="96" align="center">
+            <template #default="{ row }">
+              <el-tag size="small" :type="row.bindType === 'REQUIRED' ? 'danger' : 'info'">
+                {{ row.bindType === 'REQUIRED' ? '必选' : '参考' }}
+              </el-tag>
+            </template>
+          </el-table-column>
+          <el-table-column label="适用年级" min-width="140">
+            <template #default="{ row }">
+              <template v-if="(row.gradeNames || []).length">
+                <el-tag v-for="g in row.gradeNames" :key="g" size="small" class="grade-tag">{{ g }}</el-tag>
+              </template>
+              <span v-else class="muted">—</span>
+            </template>
+          </el-table-column>
+          <el-table-column label="适用学期" width="120">
+            <template #default="{ row }">{{ row.semester || '—' }}</template>
+          </el-table-column>
+          <el-table-column label="操作" width="130" align="center">
+            <template #default="{ row }">
+              <el-button type="primary" link @click="openEdit(row)">修改</el-button>
+              <el-button type="danger" link @click="removeBinding(row)">删除</el-button>
+            </template>
+          </el-table-column>
+        </el-table>
+        <el-empty
+          v-if="!detailLoading && !(courseDetail.bindings || []).length"
+          description="这门课还没有绑定教材，点击「添加绑定教材」新增"
+          :image-size="64"
+        />
+
+        <h4 class="sub-title">当前课程在售（{{ (courseDetail.listings || []).length }}）</h4>
+        <el-table :data="courseDetail.listings || []" border>
+          <el-table-column prop="id" label="商品ID" width="90" />
+          <el-table-column label="商品" min-width="240">
+            <template #default="{ row }">
+              <div class="book-cell">
+                <el-image
+                  v-if="row.coverUrl"
+                  :src="row.coverUrl"
+                  fit="cover"
+                  class="cover"
+                  :preview-src-list="[row.coverUrl]"
+                  preview-teleported
+                />
+                <div>
+                  <div>{{ row.title || '—' }}</div>
+                  <small class="muted">{{ row.conditionLevel || '' }}</small>
+                </div>
+              </div>
+            </template>
+          </el-table-column>
+          <el-table-column label="售价" width="100" align="right">
+            <template #default="{ row }">¥{{ Number(row.price || 0).toFixed(2) }}</template>
+          </el-table-column>
+          <el-table-column prop="sellerId" label="卖家ID" width="90" />
+          <el-table-column prop="createdAt" label="发布时间" width="180" />
+        </el-table>
+        <el-empty
+          v-if="!(courseDetail.listings || []).length"
+          description="当前课程还没有在售的二手书"
+          :image-size="64"
+        />
+      </template>
     </el-card>
 
     <!-- 新增 / 修改绑定 -->
     <el-dialog
       v-model="dialogVisible"
       :title="editingId ? '修改教材与课程绑定' : '添加教材与课程绑定'"
-      width="760px"
+      width="780px"
       @closed="onDialogClosed"
     >
       <el-form ref="formRef" :model="form" :rules="rules" label-width="96px">
@@ -145,13 +259,7 @@
             </el-radio-group>
           </el-form-item>
           <el-form-item v-if="form.courseMode === 'existing'" label="课程" prop="courseId">
-            <el-select
-              v-model="form.courseId"
-              filterable
-              placeholder="请选择课程"
-              style="width: 100%"
-              @change="onCoursePick"
-            >
+            <el-select v-model="form.courseId" filterable placeholder="请选择课程" style="width: 100%">
               <el-option
                 v-for="c in courseOptions"
                 :key="c.id"
@@ -159,10 +267,6 @@
                 :value="c.id"
               />
             </el-select>
-            <div v-if="pickedCourse" class="picked-hint">
-              {{ pickedCourse.name }} · {{ pickedCourse.college || '未填学院' }} · {{ pickedCourse.term || '未填学期' }}
-              <template v-if="pickedCourse.teacher"> · {{ pickedCourse.teacher }}</template>
-            </div>
           </el-form-item>
         </template>
 
@@ -179,19 +283,42 @@
               </el-form-item>
             </el-col>
             <el-col :span="12">
-              <el-form-item label="开课学院">
+              <el-form-item label="二级学院">
                 <el-select
                   v-if="!context.restricted"
-                  v-model="form.college"
+                  v-model="form.collegeId"
                   filterable
-                  allow-create
-                  default-first-option
-                  placeholder="选择或输入学院"
+                  placeholder="选择二级学院"
                   style="width: 100%"
+                  @change="onFormCollegeChange"
                 >
-                  <el-option v-for="c in context.colleges || []" :key="c.id" :label="c.name" :value="c.name" />
+                  <el-option
+                    v-for="c in context.colleges || []"
+                    :key="c.id"
+                    :label="collegeLabel(c)"
+                    :value="c.id"
+                  />
                 </el-select>
-                <el-input v-else :model-value="context.collegeName" disabled />
+                <el-input v-else :model-value="context.collegeName || context.college?.name || ''" disabled />
+              </el-form-item>
+            </el-col>
+            <el-col :span="12">
+              <el-form-item label="适用专业">
+                <el-select
+                  v-model="form.majorId"
+                  filterable
+                  clearable
+                  placeholder="选择专业"
+                  style="width: 100%"
+                  @change="onFormMajorChange"
+                >
+                  <el-option
+                    v-for="m in formMajorOptions"
+                    :key="m.id"
+                    :label="majorLabel(m)"
+                    :value="m.id"
+                  />
+                </el-select>
               </el-form-item>
             </el-col>
             <el-col :span="12">
@@ -226,7 +353,6 @@
               filterable
               placeholder="按书名 / ISBN 搜索"
               style="width: 100%"
-              @change="onTextbookPick"
             >
               <el-option
                 v-for="b in textbookOptions"
@@ -235,9 +361,6 @@
                 :value="b.id"
               />
             </el-select>
-            <div v-if="pickedTextbook" class="picked-hint">
-              {{ pickedTextbook.title }} · {{ [pickedTextbook.author, pickedTextbook.publisher, pickedTextbook.edition].filter(Boolean).join(' · ') || '—' }}
-            </div>
           </el-form-item>
         </template>
 
@@ -275,34 +398,29 @@
             </el-col>
           </el-row>
         </template>
-        <el-form-item v-if="editingId" label="当前教材">
-          <span>{{ editingTextbookLabel }}</span>
-          <div class="muted">如需更换教材，请在下方「更换教材」里重新选择；不选则保持不变</div>
-        </el-form-item>
-        <el-form-item v-if="editingId" label="更换教材">
-          <el-select
-            v-model="form.textbookId"
-            filterable
-            clearable
-            placeholder="不更换则留空"
-            style="width: 100%"
-            @change="onTextbookPick"
-          >
-            <el-option
-              v-for="b in textbookOptions"
-              :key="b.id"
-              :label="`${b.title}（${b.isbn13}）`"
-              :value="b.id"
-            />
-          </el-select>
-        </el-form-item>
+        <template v-if="editingId">
+          <el-form-item label="当前教材">
+            <span>{{ editingTextbookLabel }}</span>
+            <div class="muted">如需更换教材，请在下方「更换教材」里重新选择；不选则保持不变</div>
+          </el-form-item>
+          <el-form-item label="更换教材">
+            <el-select v-model="form.textbookId" filterable clearable placeholder="不更换则留空" style="width: 100%">
+              <el-option
+                v-for="b in textbookOptions"
+                :key="b.id"
+                :label="`${b.title}（${b.isbn13}）`"
+                :value="b.id"
+              />
+            </el-select>
+          </el-form-item>
+        </template>
 
         <div class="form-section-title">绑定关系</div>
         <el-row :gutter="12">
           <el-col :span="12">
             <el-form-item label="适用年级" prop="gradeIds">
               <el-select v-model="form.gradeIds" multiple placeholder="可多选" style="width: 100%">
-                <el-option v-for="g in grades" :key="g.id" :label="g.name" :value="g.id" />
+                <el-option v-for="g in grades" :key="g.id" :label="gradeLabel(g)" :value="g.id" />
               </el-select>
             </el-form-item>
           </el-col>
@@ -351,7 +469,8 @@ import { computed, onMounted, reactive, ref } from 'vue'
 import { useRoute } from 'vue-router'
 import { ElMessage, ElMessageBox } from 'element-plus'
 import {
-  academicBindings,
+  academicCoursePage,
+  academicCourseDetail,
   academicContext,
   academicCourseOptions,
   academicGrades,
@@ -366,29 +485,61 @@ import {
 const route = useRoute()
 
 const loading = ref(false)
-const rows = ref([])
-const total = ref(0)
-const context = ref({ schoolName: '', level: 'SCHOOL', restricted: false, collegeName: '', colleges: [] })
+const context = ref({ schoolName: '', level: 'SCHOOL', restricted: false, collegeId: 0, collegeName: '', colleges: [] })
 const grades = ref([])
 const activeGrade = ref('')
-const query = reactive({ collegeId: '', keyword: '', page: 1, size: 20 })
+const query = reactive({ collegeId: '', majorId: '', keyword: '', page: 1, size: 20 })
+
+const courses = ref([])
+const total = ref(0)
+
+const selectedCourse = ref(null)
+const detailLoading = ref(false)
+const courseDetail = ref({ course: null, bindings: [], listings: [], inSaleCount: 0 })
 
 const courseOptions = ref([])
 const textbookOptions = ref([])
 
-const headerTitle = computed(() => {
-  const school = context.value.schoolName || ''
-  const college = context.value.restricted
-    ? context.value.collegeName
-    : (collegeNameOf(query.collegeId) || '全部学院')
-  return [school, college, '教材与课程绑定'].filter(Boolean).join(' · ')
+const schoolIdParam = () => route.query.schoolId || undefined
+const collegeIdParam = () => (context.value.restricted ? undefined : (query.collegeId || undefined))
+
+function collegeLabel(c) {
+  if (!c) return ''
+  return c.code ? `${c.name}（${c.code}）` : c.name
+}
+
+function majorLabel(m) {
+  if (!m) return ''
+  return m.code ? `${m.name}（${m.code}）` : m.name
+}
+
+function gradeLabel(g) {
+  if (!g) return ''
+  return g.code ? `${g.name}（${g.code}）` : g.name
+}
+
+const currentCollege = computed(() => {
+  if (context.value.restricted) {
+    return context.value.college || (context.value.colleges || [])[0] || null
+  }
+  return (context.value.colleges || []).find((c) => String(c.id) === String(query.collegeId)) || null
 })
 
-function collegeNameOf(id) {
-  if (!id) return ''
-  const hit = (context.value.colleges || []).find((c) => String(c.id) === String(id))
-  return hit ? hit.name : ''
-}
+const majorOptions = computed(() => {
+  const c = currentCollege.value
+  return c && Array.isArray(c.majors) ? c.majors : []
+})
+
+const headerTitle = computed(() => {
+  const school = context.value.schoolName || ''
+  let college = ''
+  if (context.value.restricted) {
+    college = context.value.collegeName || currentCollege.value?.name || ''
+  } else {
+    college = currentCollege.value?.name || '全部学院'
+  }
+  return [school, college, '教材与课程绑定'].filter(Boolean).join(' · ')
+})
 
 function gradeIdParam() {
   return activeGrade.value ? Number(activeGrade.value) : undefined
@@ -396,53 +547,82 @@ function gradeIdParam() {
 
 async function loadContext() {
   const res = await academicContext({
-    schoolId: route.query.schoolId || undefined,
+    schoolId: schoolIdParam(),
     collegeId: route.query.collegeId || undefined
   })
   context.value = res || {}
 }
 
 async function loadGrades() {
-  grades.value = (await academicGrades({ schoolId: route.query.schoolId || undefined })) || []
+  grades.value = (await academicGrades({ schoolId: schoolIdParam() })) || []
 }
 
-async function loadBindings() {
+async function loadCourses() {
   loading.value = true
   try {
-    const res = await academicBindings({
-      schoolId: route.query.schoolId || undefined,
-      collegeId: context.value.restricted ? undefined : (query.collegeId || undefined),
+    const res = await academicCoursePage({
+      schoolId: schoolIdParam(),
+      collegeId: collegeIdParam(),
+      majorId: query.majorId || undefined,
       gradeId: gradeIdParam(),
       keyword: query.keyword || undefined,
       page: query.page,
       size: query.size
     })
-    rows.value = res.records || []
-    total.value = res.total || 0
+    courses.value = res?.records || []
+    total.value = Number(res?.total || 0)
   } finally {
     loading.value = false
   }
 }
 
-function reload() {
+function reloadCourses() {
   query.page = 1
-  loadBindings()
+  loadCourses()
+}
+
+function onCollegeChange() {
+  query.majorId = ''
+  reloadCourses()
 }
 
 function onGradeChange() {
-  query.page = 1
-  loadBindings()
+  reloadCourses()
+}
+
+async function openCourse(row) {
+  selectedCourse.value = row
+  courseDetail.value = { course: row, bindings: [], listings: [], inSaleCount: row.inSaleCount || 0 }
+  window.scrollTo({ top: 0 })
+  await loadCourseDetail()
+}
+
+async function loadCourseDetail() {
+  if (!selectedCourse.value) return
+  detailLoading.value = true
+  try {
+    const res = await academicCourseDetail(selectedCourse.value.id, {
+      schoolId: schoolIdParam(),
+      collegeId: collegeIdParam()
+    })
+    courseDetail.value = res || courseDetail.value
+  } finally {
+    detailLoading.value = false
+  }
+}
+
+function backToCourses() {
+  selectedCourse.value = null
+  courseDetail.value = { course: null, bindings: [], listings: [], inSaleCount: 0 }
+  loadCourses()
 }
 
 async function loadOptions() {
-  const [courses, books] = await Promise.all([
-    academicCourseOptions({
-      schoolId: route.query.schoolId || undefined,
-      collegeId: context.value.restricted ? undefined : (query.collegeId || undefined)
-    }),
+  const [courseList, books] = await Promise.all([
+    academicCourseOptions({ schoolId: schoolIdParam(), collegeId: collegeIdParam() }),
     academicTextbookOptions({})
   ])
-  courseOptions.value = courses || []
+  courseOptions.value = courseList || []
   textbookOptions.value = books || []
 }
 
@@ -486,13 +666,13 @@ async function onFileChange(e) {
   const base64 = await readAsBase64(file)
   const res = await importAcademicBindings(
     { fileName: file.name, contentBase64: base64 },
-    { schoolId: route.query.schoolId || undefined }
+    { schoolId: schoolIdParam() }
   )
   result.value = res
   resultVisible.value = true
   ElMessage.success(`导入完成：新增 ${res?.created ?? 0} 条，更新 ${res?.updated ?? 0} 条`)
   query.page = 1
-  await loadBindings()
+  await loadCourses()
 }
 
 function readAsBase64(file) {
@@ -518,7 +698,9 @@ const emptyForm = () => ({
   courseId: null,
   courseCode: '',
   courseName: '',
+  collegeId: context.value.restricted ? context.value.collegeId || context.value.college?.id || null : null,
   college: context.value.restricted ? context.value.collegeName || '' : '',
+  majorId: null,
   major: '',
   term: '',
   teacher: '',
@@ -538,8 +720,10 @@ const emptyForm = () => ({
 })
 const form = reactive(emptyForm())
 
-const pickedCourse = computed(() => courseOptions.value.find((c) => c.id === form.courseId) || null)
-const pickedTextbook = computed(() => textbookOptions.value.find((b) => b.id === form.textbookId) || null)
+const formMajorOptions = computed(() => {
+  const c = (context.value.colleges || []).find((x) => String(x.id) === String(form.collegeId))
+  return c && Array.isArray(c.majors) ? c.majors : []
+})
 
 const rules = computed(() => {
   const r = {
@@ -553,9 +737,6 @@ const rules = computed(() => {
   if (!editingId.value) {
     if (form.courseMode === 'existing') r.courseId = [{ required: true, message: '请选择课程', trigger: 'change' }]
     if (form.textbookMode === 'existing') r.textbookId = [{ required: true, message: '请选择教材', trigger: 'change' }]
-  } else {
-    r.courseCode = [{ required: true, message: '课程号不能为空', trigger: 'blur' }]
-    r.courseName = [{ required: true, message: '课程名称不能为空', trigger: 'blur' }]
   }
   if (form.courseMode === 'new' || editingId.value) {
     r.courseCode = [{ required: true, message: '课程号不能为空', trigger: 'blur' }]
@@ -570,24 +751,39 @@ const rules = computed(() => {
 
 const editingTextbookLabel = ref('')
 
-
 function resetForm(data) {
   Object.assign(form, emptyForm(), data || {})
 }
 
-function openCreate() {
+function onFormCollegeChange(id) {
+  const c = (context.value.colleges || []).find((x) => String(x.id) === String(id))
+  form.college = c ? c.name : ''
+  form.majorId = null
+  form.major = ''
+}
+
+function onFormMajorChange(id) {
+  const m = formMajorOptions.value.find((x) => String(x.id) === String(id))
+  form.major = m ? m.name : ''
+}
+
+/** course 有值：从课程详情进入「添加绑定教材」时预选该课程；无值：头部「添加」新建或选已有课程 */
+function openCreate(course) {
   editingId.value = null
-  resetForm({})
+  if (course && course.id) {
+    resetForm({
+      courseMode: 'existing',
+      courseId: course.id,
+      collegeId: course.collegeId || null,
+      college: course.college || '',
+      majorId: course.majorId || null,
+      major: course.major || ''
+    })
+  } else {
+    resetForm({})
+  }
   if (formRef.value) formRef.value.clearValidate()
   dialogVisible.value = true
-}
-
-function onCoursePick() {
-  // 选择已有课程时无需填课程字段
-}
-
-function onTextbookPick() {
-  // 选择已有教材时无需填教材字段
 }
 
 function openEdit(row) {
@@ -598,7 +794,9 @@ function openEdit(row) {
     courseId: row.courseId,
     courseCode: row.courseCode || '',
     courseName: row.courseName || '',
+    collegeId: row.collegeId && row.collegeId > 0 ? row.collegeId : null,
     college: row.college || '',
+    majorId: row.majorId && row.majorId > 0 ? row.majorId : null,
     major: row.major || '',
     term: row.term || '',
     teacher: row.teacher || '',
@@ -635,7 +833,9 @@ function buildPayload() {
     p.courseId = form.courseId
     p.courseCode = form.courseCode
     p.courseName = form.courseName
+    p.collegeId = form.collegeId || null
     p.college = form.college
+    p.majorId = form.majorId || null
     p.major = form.major
     p.term = form.term
     p.teacher = form.teacher
@@ -644,11 +844,15 @@ function buildPayload() {
     return p
   }
   if (form.courseMode === 'existing') {
+    // 引用已有课程：只传 courseId，避免用空值覆盖课程原有字段
     p.courseId = form.courseId
+    delete p.teacher
   } else {
     p.courseCode = form.courseCode
     p.courseName = form.courseName
+    p.collegeId = form.collegeId || null
     p.college = form.college
+    p.majorId = form.majorId || null
     p.major = form.major
     p.term = form.term
     p.teacher = form.teacher
@@ -675,7 +879,7 @@ async function submitBinding() {
   saving.value = true
   try {
     const payload = buildPayload()
-    const params = { schoolId: route.query.schoolId || undefined }
+    const params = { schoolId: schoolIdParam() }
     if (editingId.value) {
       await updateAcademicBinding(editingId.value, payload, params)
       ElMessage.success('绑定关系已更新')
@@ -684,7 +888,8 @@ async function submitBinding() {
       ElMessage.success('绑定关系已添加')
     }
     dialogVisible.value = false
-    await Promise.all([loadBindings(), loadOptions()])
+    await Promise.all([loadOptions(), loadCourses()])
+    if (selectedCourse.value) await loadCourseDetail()
   } finally {
     saving.value = false
   }
@@ -700,15 +905,16 @@ async function removeBinding(row) {
   } catch {
     return
   }
-  await deleteAcademicBinding(row.bindingId, { schoolId: route.query.schoolId || undefined })
+  await deleteAcademicBinding(row.bindingId, { schoolId: schoolIdParam() })
   ElMessage.success('已解绑')
-  await loadBindings()
+  await loadCourseDetail()
+  await loadCourses()
 }
 
 onMounted(async () => {
   await loadContext()
   await loadGrades()
-  await Promise.all([loadBindings(), loadOptions()])
+  await Promise.all([loadCourses(), loadOptions()])
 })
 </script>
 
@@ -727,6 +933,12 @@ onMounted(async () => {
 .grade-tag {
   margin: 2px 4px 2px 0;
 }
+.code-tip {
+  color: var(--el-text-color-secondary);
+}
+.clickable-table :deep(.el-table__row) {
+  cursor: pointer;
+}
 .book-cell {
   display: flex;
   align-items: center;
@@ -743,6 +955,39 @@ onMounted(async () => {
   justify-content: flex-end;
   margin-top: 16px;
 }
+.detail-head {
+  margin-bottom: 8px;
+}
+.course-summary {
+  display: flex;
+  justify-content: space-between;
+  align-items: flex-start;
+  gap: 12px;
+  padding: 14px 16px;
+  border-radius: 10px;
+  background: var(--el-fill-color-light);
+}
+.course-summary h3 {
+  margin: 0 0 4px;
+  font-size: 18px;
+}
+.course-summary p {
+  margin: 0 0 6px;
+}
+.grade-line {
+  display: flex;
+  align-items: center;
+  flex-wrap: wrap;
+  gap: 4px;
+}
+.summary-actions {
+  flex: none;
+}
+.sub-title {
+  margin: 18px 0 10px;
+  font-size: 14px;
+  font-weight: 600;
+}
 .form-section-title {
   margin: 4px 0 12px;
   padding-left: 8px;
@@ -750,12 +995,6 @@ onMounted(async () => {
   font-weight: 600;
   font-size: 14px;
   line-height: 1.2;
-}
-.picked-hint {
-  margin-top: 4px;
-  color: var(--el-text-color-secondary);
-  font-size: 12px;
-  line-height: 1.4;
 }
 .result-row {
   margin-bottom: 12px;

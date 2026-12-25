@@ -47,6 +47,9 @@
           <el-table :data="schools" v-loading="loading.schools" border>
             <el-table-column prop="id" label="ID" width="70" />
             <el-table-column prop="name" label="学校名称" min-width="170" />
+            <el-table-column label="学校编码" width="120">
+              <template #default="{ row }">{{ row.code || '—' }}</template>
+            </el-table-column>
             <el-table-column prop="province" label="省份" min-width="100">
               <template #default="{ row }">{{ row.province || '—' }}</template>
             </el-table-column>
@@ -169,6 +172,11 @@
           <el-col :xs="24" :sm="12">
             <el-form-item label="学校名称" prop="name">
               <el-input v-model="schoolForm.name" maxlength="64" placeholder="例如：桂林航天工业学院" />
+            </el-form-item>
+          </el-col>
+          <el-col :xs="24" :sm="12">
+            <el-form-item label="学校编码" prop="code">
+              <el-input v-model="schoolForm.code" maxlength="32" placeholder="教育部学校代码，如 11825" />
             </el-form-item>
           </el-col>
           <el-col :xs="24" :sm="12">
@@ -476,6 +484,7 @@ const schoolFormRef = ref(null)
 const schoolDialog = reactive({ visible: false, submitting: false })
 const emptySchool = () => ({
   id: null,
+  code: '',
   name: '',
   city: '',
   district: '',
@@ -516,6 +525,7 @@ function openSchoolDialog(row) {
   if (row) {
     Object.assign(schoolForm, {
       id: row.id,
+      code: row.code || '',
       name: row.name || '',
       city: row.city || '',
       district: row.district || '',
@@ -540,6 +550,7 @@ async function submitSchool() {
   const valid = await schoolFormRef.value?.validate().catch(() => false)
   if (!valid) return
   const payload = {
+    code: (schoolForm.code || '').trim(),
     name: schoolForm.name.trim(),
     city: schoolForm.city.trim(),
     district: schoolForm.district.trim(),

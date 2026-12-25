@@ -27,6 +27,9 @@ public class SysSchool implements Serializable {
     /** 学校名称 */
     private String name;
 
+    /** 教育部学校代码 */
+    private String code;
+
     /** 所在城市 */
     private String city;
 

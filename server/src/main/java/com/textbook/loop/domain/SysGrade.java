@@ -28,6 +28,9 @@ public class SysGrade implements Serializable {
     /** 年级名称 */
     private String name;
 
+    /** 年级编码（教育部标准：01 大一 … 09 博士后） */
+    private String code;
+
     /** 排序号（越小越靠前） */
     private Integer sort;
 

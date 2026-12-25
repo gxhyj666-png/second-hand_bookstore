@@ -37,7 +37,7 @@ public class ListingController {
                              Boolean isSet, Integer volumeCount, String title, BigDecimal originalPrice,
                              String pickupPlace, java.time.LocalDateTime pickupTime,
                              String bookSubtitle, String bookEdition, String bookPubDate,
-                             String bookIsbn10, String bookCategory, String bookGist) {
+                             String bookIsbn10, String bookCategory, String bookGist, String isbn13) {
     }
 
     public record UpdateReq(Long textbookId, Long courseId, BigDecimal price, String condition,
@@ -57,7 +57,7 @@ public class ListingController {
                 req.price(), req.condition(), req.description(), req.dorm(), req.images(), req.videoUrl(),
                 Boolean.TRUE.equals(req.isSet()), req.volumeCount(), req.title(), req.originalPrice(),
                 req.pickupPlace(), req.pickupTime(), req.bookSubtitle(), req.bookEdition(), req.bookPubDate(),
-                req.bookIsbn10(), req.bookCategory(), req.bookGist()));
+                req.bookIsbn10(), req.bookCategory(), req.bookGist(), req.isbn13()));
     }
 
     @GetMapping("/listings")
@@ -74,9 +74,13 @@ public class ListingController {
                                                       @RequestParam(required = false) Long schoolId,
                                                       @RequestParam(required = false) String scope,
                                                       @RequestParam(required = false) Double lat,
-                                                      @RequestParam(required = false) Double lng) {
+                                                      @RequestParam(required = false) Double lng,
+                                                      @RequestParam(required = false) Long collegeId,
+                                                      @RequestParam(required = false) Long majorId,
+                                                      @RequestParam(required = false) Long gradeId) {
         return ApiResponse.ok(listingService.search(UserContext.currentUserIdOrNull(), textbookId, courseId,
-                keyword, condition, sort, sellerId, minPrice, maxPrice, schoolId, scope, lat, lng, page, size));
+                keyword, condition, sort, sellerId, minPrice, maxPrice, schoolId, scope, lat, lng,
+                collegeId, majorId, gradeId, page, size));
     }
 
     @GetMapping("/listings/mine")

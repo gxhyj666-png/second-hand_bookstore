@@ -27,6 +27,9 @@
             <el-tag v-else size="small" type="success" effect="plain" class="own-tag">本校</el-tag>
           </template>
         </el-table-column>
+        <el-table-column prop="code" label="年级编码" width="110" align="center">
+          <template #default="{ row }">{{ row.code || '—' }}</template>
+        </el-table-column>
         <el-table-column prop="sort" label="排序" width="90" align="center" />
         <el-table-column label="状态" width="100" align="center">
           <template #default="{ row }">
@@ -63,6 +66,9 @@
         <el-form-item label="年级名称" prop="name">
           <el-input v-model="form.name" maxlength="32" show-word-limit placeholder="例如：2024级 / 大一" />
         </el-form-item>
+        <el-form-item label="年级编码" prop="code">
+          <el-input v-model="form.code" maxlength="16" show-word-limit placeholder="教育部标准编码，如 01（大一）" />
+        </el-form-item>
         <el-form-item label="排序" prop="sort">
           <el-input-number v-model="form.sort" :min="0" :max="9999" controls-position="right" style="width: 100%" />
         </el-form-item>
@@ -95,7 +101,7 @@ const submitting = ref(false)
 const rows = ref([])
 const dialogVisible = ref(false)
 const formRef = ref(null)
-const form = reactive({ id: null, name: '', sort: 0, status: 'ENABLED' })
+const form = reactive({ id: null, name: '', code: '', sort: 0, status: 'ENABLED' })
 
 const rules = {
   name: [{ required: true, message: '请输入年级名称', trigger: 'blur' }]
@@ -114,7 +120,7 @@ async function load() {
 
 function resetForm() {
   formRef.value?.clearValidate()
-  Object.assign(form, { id: null, name: '', sort: 0, status: 'ENABLED' })
+  Object.assign(form, { id: null, name: '', code: '', sort: 0, status: 'ENABLED' })
 }
 
 function openAdd() {
@@ -127,6 +133,7 @@ function openEdit(row) {
   Object.assign(form, {
     id: row.id,
     name: row.name || '',
+    code: row.code || '',
     sort: Number(row.sort) || 0,
     status: row.status || 'ENABLED'
   })
@@ -143,15 +150,17 @@ async function submit() {
   }
   submitting.value = true
   try {
+    const code = (form.code || '').trim()
     if (form.id) {
       await updateAcademicGrade(form.id, {
         name,
+        code,
         sort: Number(form.sort) || 0,
         status: form.status || 'ENABLED'
       })
       ElMessage.success('年级已更新')
     } else {
-      await addAcademicGrade({ name, sort: Number(form.sort) || 0 })
+      await addAcademicGrade({ name, code, sort: Number(form.sort) || 0 })
       ElMessage.success('年级已新增')
     }
     dialogVisible.value = false

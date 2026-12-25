@@ -609,19 +609,19 @@ const videoSrc = computed(() => mediaUrl(listing.value?.videoUrl))
 
 const bookRows = computed(() => {
   const b = textbook.value
-  if (!b) return []
   const l = listing.value || {}
+  // v1.16：未匹配到教材表的书籍也允许发布（textbookId=0），参数改从商品自身字段展示
   return [
-    { label: '书名', value: b.title },
+    { label: '书名', value: l.title || b?.title },
     { label: '副标题', value: l.bookSubtitle },
-    { label: '作者', value: b.author },
-    { label: '出版社', value: b.publisher },
-    { label: '版次', value: l.bookEdition || b.edition },
+    { label: '作者', value: b?.author },
+    { label: '出版社', value: b?.publisher },
+    { label: '版次', value: l.bookEdition || b?.edition },
     { label: '出版日期', value: l.bookPubDate },
-    { label: 'ISBN', value: b.isbn13 || b.isbn10 },
-    { label: 'ISBN-10', value: l.bookIsbn10 || b.isbn10 },
-    { label: '分类', value: l.bookCategory || b.category },
-    { label: '定价', value: b.price ? money(b.price) : '' }
+    { label: 'ISBN', value: b?.isbn13 || b?.isbn10 || l.bookIsbn10 },
+    { label: 'ISBN-10', value: l.bookIsbn10 || b?.isbn10 },
+    { label: '分类', value: l.bookCategory || b?.category },
+    { label: '定价', value: b?.price ? money(b.price) : '' }
   ].filter((row) => row.value)
 })
 

@@ -293,14 +293,19 @@ class V15FlowTest {
         byte[] bytes = Base64.getDecoder().decode(String.valueOf(tpl.get("contentBase64")));
         List<List<String>> table = XlsxUtil.read(bytes);
         assertFalse(table.isEmpty());
-        assertEquals("课程号", table.get(0).get(0));
-        assertEquals(13, table.get(0).size());
+        assertEquals("学校代码", table.get(0).get(0));
+        assertEquals(18, table.get(0).size());
+        assertFalse(table.get(0).contains("授课教师"), "模板不再包含授课教师列");
+        assertTrue(table.get(0).contains("二级学院代码"));
+        assertTrue(table.get(0).contains("专业代码"));
+        assertTrue(table.get(0).contains("年级代码"));
+        assertTrue(table.get(0).contains("年级名称"));
 
         String code = "XLS" + SEQ.incrementAndGet();
         List<List<String>> rows = List.of(List.of(
-                code, "导入课程", "人工智能学院", "2026春", "大二,研一", "导入老师",
-                "9787040396638", "高等数学（第七版）上册", "同济大学数学系", "高等教育出版社",
-                "第七版", "65.80", "必选"));
+                "11825", "桂林航天工业学院", "", "人工智能学院", "", "人工智能", "", "大二,研一",
+                code, "导入课程", "2026春", "9787040396638", "高等数学（第七版）上册", "同济大学数学系",
+                "高等教育出版社", "第七版", "65.80", "必选"));
         byte[] xlsx = XlsxUtil.write("教材与课程绑定", table.get(0), rows);
         Map<String, Object> res = academicService.importBindings(academic, null, "import.xlsx",
                 Base64.getEncoder().encodeToString(xlsx));
@@ -331,8 +336,9 @@ class V15FlowTest {
 
         // 非法 ISBN 行进 failed 但不打断整体
         List<List<String>> badRows = List.of(List.of(
-                "BAD" + SEQ.incrementAndGet(), "坏行", "人工智能学院", "2026春", "",
-                "", "1234567890123", "坏教材", "", "", "", "", "必选"));
+                "11825", "桂林航天工业学院", "", "人工智能学院", "", "", "", "",
+                "BAD" + SEQ.incrementAndGet(), "坏行", "2026春", "1234567890123", "坏教材",
+                "", "", "", "", "必选"));
         byte[] bad = XlsxUtil.write("教材与课程绑定", table.get(0), badRows);
         Map<String, Object> badRes = academicService.importBindings(academic, null, "bad.xlsx",
                 Base64.getEncoder().encodeToString(bad));

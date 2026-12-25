@@ -817,6 +817,59 @@ docker exec tl-mysql mysql --default-character-set=utf8mb4 -uroot -proot textboo
     ) g WHERE NOT EXISTS (SELECT 1 FROM sys_grade x WHERE x.school_id=0 AND x.name=g.name AND x.deleted=0)" 2>/dev/null \
     || fail E_SCHEMA "平台年级种子补齐失败"
 
+# v1.6：逐级定位（学校→二级学院→专业→年级→课程→在售）编码列与课程院系关联（幂等）
+while IFS='|' read -r V16_T V16_C V16_D; do
+  [ -z "$V16_T" ] && continue
+  V16_HAS=$(docker exec tl-mysql mysql -uroot -proot textbook_loop -N -e "select count(*) from information_schema.COLUMNS where TABLE_SCHEMA='textbook_loop' and TABLE_NAME='$V16_T' and COLUMN_NAME='$V16_C'" 2>/dev/null)
+  if [ "$V16_HAS" = "0" ]; then
+    docker exec tl-mysql mysql --default-character-set=utf8mb4 -uroot -proot textbook_loop -e "ALTER TABLE $V16_T ADD COLUMN $V16_C $V16_D" 2>/dev/null \
+      || fail E_SCHEMA "v1.6 $V16_T.$V16_C 补列失败"
+  fi
+done <<'V16COLS'
+sys_school|code|VARCHAR(32) NOT NULL DEFAULT '' COMMENT '教育部学校代码' AFTER name
+sys_school_college|code|VARCHAR(32) NOT NULL DEFAULT '' COMMENT '二级学院编码' AFTER name
+sys_school_major|code|VARCHAR(32) NOT NULL DEFAULT '' COMMENT '教育部专业代码' AFTER name
+sys_grade|code|VARCHAR(16) NOT NULL DEFAULT '' COMMENT '年级编码' AFTER name
+sys_course|college_id|BIGINT NOT NULL DEFAULT 0 COMMENT '开课学院 ID' AFTER college
+sys_course|major_id|BIGINT NOT NULL DEFAULT 0 COMMENT '适用专业 ID' AFTER major
+V16COLS
+docker exec -i tl-mysql mysql --default-character-set=utf8mb4 -uroot -proot textbook_loop >/dev/null 2>&1 <<'SQL' || fail E_DB_MIGRATE "v1.6 编码回填失败"
+UPDATE sys_school SET code='11825' WHERE name='桂林航天工业学院' AND (code IS NULL OR code='');
+UPDATE sys_school SET code='10595' WHERE name='桂林电子科技大学' AND (code IS NULL OR code='');
+UPDATE sys_school SET code='10590' WHERE name='深圳大学' AND (code IS NULL OR code='');
+UPDATE sys_grade SET code=CASE name
+  WHEN '大一' THEN '01' WHEN '大二' THEN '02' WHEN '大三' THEN '03' WHEN '大四' THEN '04'
+  WHEN '研一' THEN '05' WHEN '研二' THEN '06' WHEN '研三' THEN '07' WHEN '博士' THEN '08'
+  WHEN '博士后' THEN '09' ELSE code END
+  WHERE (code IS NULL OR code='') AND name IN ('大一','大二','大三','大四','研一','研二','研三','博士','博士后');
+UPDATE sys_school_college SET code=LPAD(sort_no + 1, 2, '0') WHERE (code IS NULL OR code='');
+UPDATE sys_school_major SET code=CASE name
+  WHEN '工业工程' THEN '120701' WHEN '物流管理' THEN '120601' WHEN '物流工程' THEN '120602'
+  WHEN '大数据管理与应用' THEN '120108T' WHEN '财务管理' THEN '120204' WHEN '人力资源管理' THEN '120206'
+  WHEN '旅游管理与服务教育' THEN '120904T' WHEN '航空服务艺术与管理' THEN '130208T'
+  WHEN '播音与主持艺术' THEN '130309' WHEN '酒店管理' THEN '120902' WHEN '智能制造工程' THEN '080213T'
+  WHEN '机械电子工程' THEN '080204' WHEN '材料成型及控制工程' THEN '080203'
+  WHEN '机械设计制造及其自动化' THEN '080202' WHEN '人工智能' THEN '080717T'
+  WHEN '通信工程' THEN '080703' WHEN '电子信息工程' THEN '080701' WHEN '自动化' THEN '080801'
+  WHEN '测控技术与仪器' THEN '080301' WHEN '新能源汽车工程' THEN '080216T' WHEN '车辆工程' THEN '080207'
+  WHEN '汽车服务工程' THEN '080208' WHEN '建筑环境与能源应用工程' THEN '081002'
+  WHEN '能源与动力工程' THEN '080501' WHEN '工程管理' THEN '120103' WHEN '安全工程' THEN '082901'
+  WHEN '软件工程' THEN '080902' WHEN '计算机科学与技术' THEN '080901'
+  WHEN '空间信息与数字技术' THEN '080908T' WHEN '物联网工程' THEN '080905'
+  WHEN '商务英语' THEN '050262' WHEN '汉语国际教育' THEN '050103' WHEN '国际商务' THEN '120205'
+  WHEN '数字媒体艺术' THEN '130508' WHEN '视觉传达设计' THEN '130502' WHEN '产品设计' THEN '130504'
+  WHEN '数据科学与大数据技术' THEN '080910T' WHEN '无人驾驶航空器系统工程' THEN '082009T'
+  WHEN '飞行器质量与可靠性' THEN '082006T' WHEN '飞行器制造工程' THEN '082003'
+  WHEN '飞行器动力工程' THEN '082004' WHEN '信息安全' THEN '080904K' WHEN '会计学' THEN '120203K'
+  WHEN '市场营销' THEN '120202' WHEN '金融学' THEN '020301K' WHEN '国际经济与贸易' THEN '020401'
+  WHEN '工商管理' THEN '120201K' ELSE code END
+  WHERE code IS NULL OR code='';
+UPDATE sys_course c SET college_id=COALESCE((SELECT MIN(k.id) FROM sys_school_college k WHERE k.school_id=c.school_id AND k.name=c.college AND k.deleted=0),0)
+  WHERE c.college_id IS NULL OR c.college_id=0;
+UPDATE sys_course c SET major_id=COALESCE((SELECT MIN(m.id) FROM sys_school_major m WHERE m.school_id=c.school_id AND m.name=c.major AND m.deleted=0),0)
+  WHERE (c.major_id IS NULL OR c.major_id=0) AND c.major IS NOT NULL AND c.major<>'';
+SQL
+
 echo "[5/8] 构建并启动容器（含前端，约 5-10 分钟）"
 # 上传的图片/视频挂在宿主机 /opt/uploads，容器重建不会丢
 mkdir -p /opt/uploads || fail E_BUILD "创建 /opt/uploads 失败"

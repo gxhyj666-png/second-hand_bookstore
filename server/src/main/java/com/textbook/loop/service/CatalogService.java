@@ -26,16 +26,247 @@ public class CatalogService {
     private final BizListingMapper listingMapper;
     private final BizOrdersMapper ordersMapper;
     private final BizFavoriteMapper favoriteMapper;
+    private final SysSchoolMapper schoolMapper;
+    private final SysSchoolCollegeMapper collegeMapper;
+    private final SysSchoolMajorMapper majorMapper;
+    private final SysGradeMapper gradeMapper;
+    private final SysCourseGradeMapper courseGradeMapper;
 
     public CatalogService(SysCourseMapper courseMapper, SysTextbookMapper textbookMapper,
                           SysCourseTextbookMapper mappingMapper, BizListingMapper listingMapper,
-                          BizOrdersMapper ordersMapper, BizFavoriteMapper favoriteMapper) {
+                          BizOrdersMapper ordersMapper, BizFavoriteMapper favoriteMapper,
+                          SysSchoolMapper schoolMapper, SysSchoolCollegeMapper collegeMapper,
+                          SysSchoolMajorMapper majorMapper, SysGradeMapper gradeMapper,
+                          SysCourseGradeMapper courseGradeMapper) {
         this.courseMapper = courseMapper;
         this.textbookMapper = textbookMapper;
         this.mappingMapper = mappingMapper;
         this.listingMapper = listingMapper;
         this.ordersMapper = ordersMapper;
         this.favoriteMapper = favoriteMapper;
+        this.schoolMapper = schoolMapper;
+        this.collegeMapper = collegeMapper;
+        this.majorMapper = majorMapper;
+        this.gradeMapper = gradeMapper;
+        this.courseGradeMapper = courseGradeMapper;
+    }
+
+    /**
+     * v1.6 逐级找书目录：学校（教育部学校代码）+ 学院（编码）+ 专业（教育部专业代码）+ 年级（编码）。
+     * 用户端「找书」与教务端「教材与课程绑定」共用同一份层级数据。
+     */
+    public Map<String, Object> directory(Long schoolId) {
+        SysSchool school = schoolId != null && schoolId > 0 ? schoolMapper.selectById(schoolId) : null;
+        if (school == null) {
+            List<SysSchool> first = schoolMapper.selectList(new LambdaQueryWrapper<SysSchool>()
+                    .eq(SysSchool::getStatus, "ENABLED").orderByAsc(SysSchool::getId).last("limit 1"));
+            school = first.isEmpty() ? null : first.get(0);
+        }
+        long sid = school == null ? 0L : school.getId();
+        Map<String, Object> out = new LinkedHashMap<>();
+        Map<String, Object> s = new LinkedHashMap<>();
+        if (school != null) {
+            s.put("id", school.getId());
+            s.put("name", school.getName());
+            s.put("code", school.getCode() == null ? "" : school.getCode());
+            s.put("level", school.getLevel());
+            s.put("city", school.getCity());
+            s.put("province", school.getProvince());
+        }
+        out.put("school", s);
+        List<Map<String, Object>> colleges = new ArrayList<>();
+        List<SysSchoolCollege> cList = sid <= 0 ? List.of()
+                : collegeMapper.selectList(new LambdaQueryWrapper<SysSchoolCollege>()
+                        .eq(SysSchoolCollege::getSchoolId, sid)
+                        .orderByAsc(SysSchoolCollege::getSortNo)
+                        .orderByAsc(SysSchoolCollege::getId));
+        List<SysSchoolMajor> mList = sid <= 0 ? List.of()
+                : majorMapper.selectList(new LambdaQueryWrapper<SysSchoolMajor>()
+                        .eq(SysSchoolMajor::getSchoolId, sid)
+                        .orderByAsc(SysSchoolMajor::getSortNo)
+                        .orderByAsc(SysSchoolMajor::getId));
+        Map<Long, List<Map<String, Object>>> byCollege = new LinkedHashMap<>();
+        for (SysSchoolMajor m : mList) {
+            Map<String, Object> mm = new LinkedHashMap<>();
+            mm.put("id", m.getId());
+            mm.put("code", m.getCode() == null ? "" : m.getCode());
+            mm.put("name", m.getName());
+            byCollege.computeIfAbsent(m.getCollegeId(), k -> new ArrayList<>()).add(mm);
+        }
+        for (SysSchoolCollege c : cList) {
+            Map<String, Object> row = new LinkedHashMap<>();
+            row.put("id", c.getId());
+            row.put("code", c.getCode() == null ? "" : c.getCode());
+            row.put("name", c.getName());
+            row.put("majors", byCollege.getOrDefault(c.getId(), List.of()));
+            colleges.add(row);
+        }
+        out.put("colleges", colleges);
+        List<Map<String, Object>> grades = new ArrayList<>();
+        if (sid > 0) {
+            for (SysGrade g : gradeMapper.selectList(new LambdaQueryWrapper<SysGrade>()
+                    .in(SysGrade::getSchoolId, 0L, sid)
+                    .eq(SysGrade::getStatus, "ENABLED")
+                    .orderByAsc(SysGrade::getSort)
+                    .orderByAsc(SysGrade::getId))) {
+                Map<String, Object> gm = new LinkedHashMap<>();
+                gm.put("id", g.getId());
+                gm.put("code", g.getCode() == null ? "" : g.getCode());
+                gm.put("name", g.getName());
+                gm.put("schoolId", g.getSchoolId());
+                grades.add(gm);
+            }
+        }
+        out.put("grades", grades);
+        return out;
+    }
+
+    /**
+     * v1.6 逐级找书的课程列表：按学校 / 学院 / 专业 / 年级 / 关键词筛选，
+     * 每门课带绑定教材数与在售商品数（在售数 = 直接挂该课程的在售 + 未挂课程但教材属于该课程绑定的在售）。
+     */
+    public PageResult<Map<String, Object>> directoryCourses(Long schoolId, Long collegeId, Long majorId,
+                                                             Long gradeId, String keyword, long page, long size) {
+        long p = Math.max(1, page);
+        int sz = (int) Math.max(1, Math.min(size, 50));
+        LambdaQueryWrapper<SysCourse> q = new LambdaQueryWrapper<SysCourse>()
+                .eq(SysCourse::getStatus, "ENABLED")
+                .eq(schoolId != null && schoolId > 0, SysCourse::getSchoolId, schoolId)
+                .eq(collegeId != null && collegeId > 0, SysCourse::getCollegeId, collegeId)
+                .eq(majorId != null && majorId > 0, SysCourse::getMajorId, majorId)
+                .and(keyword != null && !keyword.isBlank(), w -> w
+                        .like(SysCourse::getName, keyword)
+                        .or().like(SysCourse::getCode, keyword)
+                        .or().like(SysCourse::getTeacher, keyword));
+        if (gradeId != null && gradeId > 0) {
+            List<Long> gCourseIds = courseGradeMapper.selectList(new LambdaQueryWrapper<SysCourseGrade>()
+                            .eq(SysCourseGrade::getGradeId, gradeId))
+                    .stream().map(SysCourseGrade::getCourseId).toList();
+            if (gCourseIds.isEmpty()) {
+                return new PageResult<>(List.of(), 0, p, sz);
+            }
+            q.in(SysCourse::getId, gCourseIds);
+        }
+        q.orderByDesc(SysCourse::getCreatedAt).orderByDesc(SysCourse::getId);
+        Page<SysCourse> pg = courseMapper.selectPage(Page.of(p, sz), q);
+        List<SysCourse> courses = pg.getRecords();
+        if (courses.isEmpty()) {
+            return new PageResult<>(List.of(), pg.getTotal(), p, sz);
+        }
+        List<Long> courseIds = courses.stream().map(SysCourse::getId).toList();
+        List<SysCourseTextbook> bindings = mappingMapper.selectList(new LambdaQueryWrapper<SysCourseTextbook>()
+                .in(SysCourseTextbook::getCourseId, courseIds));
+        Map<Long, List<Long>> bookIdsByCourse = new LinkedHashMap<>();
+        Map<Long, Integer> bindingCount = new LinkedHashMap<>();
+        Set<Long> allBookIds = new LinkedHashSet<>();
+        for (SysCourseTextbook b : bindings) {
+            bookIdsByCourse.computeIfAbsent(b.getCourseId(), k -> new ArrayList<>()).add(b.getTextbookId());
+            bindingCount.merge(b.getCourseId(), 1, Integer::sum);
+            allBookIds.add(b.getTextbookId());
+        }
+        Map<Long, Integer> inSaleByCourse = new LinkedHashMap<>();
+        Map<Long, Integer> inSaleByBook = new LinkedHashMap<>();
+        LambdaQueryWrapper<BizListing> lq = new LambdaQueryWrapper<BizListing>()
+                .eq(BizListing::getStatus, "ON_SALE")
+                .eq(schoolId != null && schoolId > 0, BizListing::getSchoolId, schoolId)
+                .and(w -> {
+                    w.in(BizListing::getCourseId, courseIds);
+                    if (!allBookIds.isEmpty()) {
+                        w.or(x -> x.eq(BizListing::getCourseId, 0L).in(BizListing::getTextbookId, allBookIds));
+                    }
+                });
+        for (BizListing l : listingMapper.selectList(lq)) {
+            long cid = l.getCourseId() == null ? 0L : l.getCourseId();
+            if (cid > 0) {
+                inSaleByCourse.merge(cid, 1, Integer::sum);
+            } else if (l.getTextbookId() != null && l.getTextbookId() > 0) {
+                inSaleByBook.merge(l.getTextbookId(), 1, Integer::sum);
+            }
+        }
+        Map<Long, List<Long>> gradeIdsByCourse = new LinkedHashMap<>();
+        for (SysCourseGrade cg : courseGradeMapper.selectList(new LambdaQueryWrapper<SysCourseGrade>()
+                .in(SysCourseGrade::getCourseId, courseIds))) {
+            gradeIdsByCourse.computeIfAbsent(cg.getCourseId(), k -> new ArrayList<>()).add(cg.getGradeId());
+        }
+        Set<Long> allGradeIds = new LinkedHashSet<>();
+        gradeIdsByCourse.values().forEach(allGradeIds::addAll);
+        Map<Long, SysGrade> gradesById = new HashMap<>();
+        if (!allGradeIds.isEmpty()) {
+            for (SysGrade g : gradeMapper.selectBatchIds(allGradeIds)) {
+                gradesById.put(g.getId(), g);
+            }
+        }
+        // 逐级定位：课程行带学院/专业的编码与名称（编码优先从目录表取，目录缺失时为空串）
+        Set<Long> collegeIds = new LinkedHashSet<>();
+        Set<Long> majorIds = new LinkedHashSet<>();
+        for (SysCourse c : courses) {
+            if (c.getCollegeId() != null && c.getCollegeId() > 0) {
+                collegeIds.add(c.getCollegeId());
+            }
+            if (c.getMajorId() != null && c.getMajorId() > 0) {
+                majorIds.add(c.getMajorId());
+            }
+        }
+        Map<Long, SysSchoolCollege> collegeMap = new HashMap<>();
+        if (!collegeIds.isEmpty()) {
+            for (SysSchoolCollege col : collegeMapper.selectBatchIds(collegeIds)) {
+                if (col != null) {
+                    collegeMap.put(col.getId(), col);
+                }
+            }
+        }
+        Map<Long, SysSchoolMajor> majorMap = new HashMap<>();
+        if (!majorIds.isEmpty()) {
+            for (SysSchoolMajor mj : majorMapper.selectBatchIds(majorIds)) {
+                if (mj != null) {
+                    majorMap.put(mj.getId(), mj);
+                }
+            }
+        }
+        List<Map<String, Object>> rows = new ArrayList<>();
+        for (SysCourse c : courses) {
+            SysSchoolCollege college = c.getCollegeId() != null && c.getCollegeId() > 0
+                    ? collegeMap.get(c.getCollegeId()) : null;
+            SysSchoolMajor major = c.getMajorId() != null && c.getMajorId() > 0
+                    ? majorMap.get(c.getMajorId()) : null;
+            Map<String, Object> row = new LinkedHashMap<>();
+            row.put("id", c.getId());
+            row.put("schoolId", c.getSchoolId());
+            row.put("code", c.getCode());
+            row.put("name", c.getName());
+            row.put("collegeId", c.getCollegeId() == null ? 0L : c.getCollegeId());
+            row.put("college", c.getCollege() == null ? "" : c.getCollege());
+            row.put("collegeCode", college == null || college.getCode() == null ? "" : college.getCode());
+            row.put("collegeName", college == null ? "" : college.getName());
+            row.put("majorId", c.getMajorId() == null ? 0L : c.getMajorId());
+            row.put("major", c.getMajor() == null ? "" : c.getMajor());
+            row.put("majorCode", major == null || major.getCode() == null ? "" : major.getCode());
+            row.put("majorName", major == null ? "" : major.getName());
+            row.put("term", c.getTerm() == null ? "" : c.getTerm());
+            row.put("teacher", c.getTeacher() == null ? "" : c.getTeacher());
+            row.put("credit", c.getCredit());
+            List<Long> gids = gradeIdsByCourse.getOrDefault(c.getId(), List.of());
+            List<String> gnames = new ArrayList<>();
+            List<String> gcodes = new ArrayList<>();
+            for (Long gid : gids) {
+                SysGrade g = gradesById.get(gid);
+                if (g != null) {
+                    gnames.add(g.getName());
+                    gcodes.add(g.getCode() == null ? "" : g.getCode());
+                }
+            }
+            row.put("gradeIds", gids);
+            row.put("gradeNames", gnames);
+            row.put("gradeCodes", gcodes);
+            row.put("bindingCount", bindingCount.getOrDefault(c.getId(), 0));
+            int inSale = inSaleByCourse.getOrDefault(c.getId(), 0);
+            for (Long bid : new LinkedHashSet<>(bookIdsByCourse.getOrDefault(c.getId(), List.of()))) {
+                inSale += inSaleByBook.getOrDefault(bid, 0);
+            }
+            row.put("inSaleCount", inSale);
+            rows.add(row);
+        }
+        return new PageResult<>(rows, pg.getTotal(), p, sz);
     }
 
     public PageResult<SysCourse> courses(String keyword, long page, long size) {

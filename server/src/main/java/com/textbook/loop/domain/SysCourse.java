@@ -35,8 +35,14 @@ public class SysCourse implements Serializable {
     /** 开课学院 */
     private String college;
 
+    /** 开课学院 ID（sys_school_college.id，0=未关联） */
+    private Long collegeId;
+
     /** 适用专业（空=通用） */
     private String major;
+
+    /** 适用专业 ID（sys_school_major.id，0=未关联/通用） */
+    private Long majorId;
 
     /** 学期 如 2026-2027-1 */
     private String term;

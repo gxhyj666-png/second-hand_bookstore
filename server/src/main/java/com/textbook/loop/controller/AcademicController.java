@@ -37,7 +37,7 @@ public class AcademicController {
         this.academicService = academicService;
     }
 
-    public record NameReq(String name) {
+    public record NameReq(String name, String code) {
     }
 
     public record ReviewReq(Boolean approved, String reason) {
@@ -80,13 +80,14 @@ public class AcademicController {
     public ApiResponse<SysSchoolCollege> addCollege(@RequestBody NameReq req,
                                                     @RequestParam(required = false) Long schoolId) {
         UserContext.requireAcademic();
-        return ApiResponse.ok(academicService.addCollege(UserContext.requireUserId(), schoolId, req.name()));
+        return ApiResponse.ok(academicService.addCollege(UserContext.requireUserId(), schoolId,
+                req.name(), req.code()));
     }
 
     @PutMapping("/colleges/{id}")
     public ApiResponse<Void> renameCollege(@PathVariable Long id, @RequestBody NameReq req) {
         UserContext.requireAcademic();
-        academicService.renameCollege(UserContext.requireUserId(), id, req.name());
+        academicService.renameCollege(UserContext.requireUserId(), id, req.name(), req.code());
         return ApiResponse.ok();
     }
 
@@ -100,7 +101,13 @@ public class AcademicController {
     @PostMapping("/colleges/{id}/majors")
     public ApiResponse<SysSchoolMajor> addMajor(@PathVariable Long id, @RequestBody NameReq req) {
         UserContext.requireAcademic();
-        return ApiResponse.ok(academicService.addMajor(UserContext.requireUserId(), id, req.name()));
+        return ApiResponse.ok(academicService.addMajor(UserContext.requireUserId(), id, req.name(), req.code()));
+    }
+
+    @PutMapping("/majors/{id}")
+    public ApiResponse<SysSchoolMajor> updateMajor(@PathVariable Long id, @RequestBody NameReq req) {
+        UserContext.requireAcademic();
+        return ApiResponse.ok(academicService.updateMajor(UserContext.requireUserId(), id, req.name(), req.code()));
     }
 
     @DeleteMapping("/majors/{id}")
@@ -143,7 +150,7 @@ public class AcademicController {
     public record BindingImportReq(String fileName, String contentBase64) {
     }
 
-    public record GradeReq(String name, Integer sort, String status) {
+    public record GradeReq(String name, Integer sort, String status, String code) {
     }
 
     @GetMapping("/school")
@@ -170,7 +177,8 @@ public class AcademicController {
     public ApiResponse<Map<String, Object>> addGrade(@RequestBody GradeReq req,
                                                      @RequestParam(required = false) Long schoolId) {
         UserContext.requireAcademic();
-        return ApiResponse.ok(academicService.addGrade(UserContext.requireUserId(), schoolId, req.name(), req.sort()));
+        return ApiResponse.ok(academicService.addGrade(UserContext.requireUserId(), schoolId,
+                req.name(), req.sort(), req.code()));
     }
 
     @PutMapping("/grades/{id}")
@@ -178,7 +186,7 @@ public class AcademicController {
                                                         @RequestParam(required = false) Long schoolId) {
         UserContext.requireAcademic();
         return ApiResponse.ok(academicService.updateGrade(UserContext.requireUserId(), schoolId, id,
-                req.name(), req.sort(), req.status()));
+                req.name(), req.sort(), req.status(), req.code()));
     }
 
     @DeleteMapping("/grades/{id}")
@@ -211,12 +219,14 @@ public class AcademicController {
     public ApiResponse<PageResult<Map<String, Object>>> bindings(@RequestParam(required = false) Long schoolId,
                                                                  @RequestParam(required = false) Long collegeId,
                                                                  @RequestParam(required = false) Long gradeId,
+                                                                 @RequestParam(required = false) Long majorId,
+                                                                 @RequestParam(required = false) Long courseId,
                                                                  @RequestParam(required = false) String keyword,
                                                                  @RequestParam(defaultValue = "1") long page,
                                                                  @RequestParam(defaultValue = "20") long size) {
         UserContext.requireAcademic();
         return ApiResponse.ok(academicService.bindings(UserContext.requireUserId(), schoolId, collegeId,
-                gradeId, keyword, page, size));
+                majorId, courseId, gradeId, keyword, page, size));
     }
 
     @PostMapping("/bindings")
@@ -255,11 +265,35 @@ public class AcademicController {
                 req.fileName(), req.contentBase64()));
     }
 
+    /** 课程下拉选项（新增绑定对话框用）。 */
     @GetMapping("/courses")
     public ApiResponse<List<Map<String, Object>>> courseOptions(@RequestParam(required = false) Long schoolId,
                                                                 @RequestParam(required = false) Long collegeId) {
         UserContext.requireAcademic();
         return ApiResponse.ok(academicService.courseOptions(UserContext.requireUserId(), schoolId, collegeId));
+    }
+
+    /** v1.6 逐级定位：学院 / 专业 / 年级筛选后的课程分页列表，带每门课的绑定数与在售数量。 */
+    @GetMapping("/courses/page")
+    public ApiResponse<PageResult<Map<String, Object>>> coursePage(@RequestParam(required = false) Long schoolId,
+                                                                   @RequestParam(required = false) Long collegeId,
+                                                                   @RequestParam(required = false) Long majorId,
+                                                                   @RequestParam(required = false) Long gradeId,
+                                                                   @RequestParam(required = false) String keyword,
+                                                                   @RequestParam(defaultValue = "1") long page,
+                                                                   @RequestParam(defaultValue = "20") long size) {
+        UserContext.requireAcademic();
+        return ApiResponse.ok(academicService.courses(UserContext.requireUserId(), schoolId, collegeId,
+                majorId, gradeId, keyword, page, size));
+    }
+
+    /** 单门课程详情：课程信息 + 适用年级 + 绑定教材 + 在售商品。 */
+    @GetMapping("/courses/{id}")
+    public ApiResponse<Map<String, Object>> courseDetail(@PathVariable Long id,
+                                                         @RequestParam(required = false) Long schoolId,
+                                                         @RequestParam(required = false) Long collegeId) {
+        UserContext.requireAcademic();
+        return ApiResponse.ok(academicService.courseDetail(UserContext.requireUserId(), schoolId, collegeId, id));
     }
 
     @GetMapping("/textbook-options")

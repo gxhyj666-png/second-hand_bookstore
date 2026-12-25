@@ -111,6 +111,7 @@ public class BaseDataController {
 
     public static class SchoolReq {
         public Long id;
+        public String code;
         public String name;
         public String city;
         public String district;
@@ -135,7 +136,7 @@ public class BaseDataController {
         }
         return ApiResponse.ok(baseDataService.saveSchool(req.id, req.name, req.city, req.district,
                 req.province, req.latitude, req.longitude, req.batch, req.level, req.tags,
-                req.studentNum, req.status, req.intro, req.president, req.address));
+                req.studentNum, req.status, req.intro, req.president, req.address, req.code));
     }
 
     @DeleteMapping("/admin/schools/{id}")

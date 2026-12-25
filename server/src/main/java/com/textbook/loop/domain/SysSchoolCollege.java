@@ -28,6 +28,9 @@ public class SysSchoolCollege implements Serializable {
     /** 二级学院名称 */
     private String name;
 
+    /** 二级学院编码 */
+    private String code;
+
     /** 排序号（越小越靠前） */
     private Integer sortNo;
 

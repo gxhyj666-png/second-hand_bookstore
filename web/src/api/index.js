@@ -42,6 +42,10 @@ export const schoolApi = {
 
 /** 课程与教材 */
 export const catalogApi = {
+  /** 逐级定位：学校 → 学院 → 专业 → 年级 的目录（带编码） */
+  directory: (params) => request.get('/v1/directory', { params }),
+  /** 逐级定位：按学院/专业/年级筛选课程，每门课带在售数量 */
+  directoryCourses: (params) => request.get('/v1/directory/courses', { params }),
   courses: (params) => request.get('/v1/courses', { params }),
   course: (id) => request.get(`/v1/courses/${id}`),
   courseTextbooks: (id) => request.get(`/v1/courses/${id}/textbooks`),

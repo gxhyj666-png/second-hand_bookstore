@@ -8,6 +8,7 @@ const routes = [
   { path: '/', redirect: '/home' },
   { path: '/home', name: 'home', component: () => import('@/views/HomeView.vue'), meta: { title: '同窗书' } },
   { path: '/search', name: 'search', component: () => import('@/views/SearchView.vue'), meta: { title: '找书' } },
+  { path: '/find', name: 'find', component: () => import('@/views/FindView.vue'), meta: { title: '逐级找书' } },
   { path: '/listing/:id', name: 'listing', component: () => import('@/views/ListingDetailView.vue'), meta: { title: '教材详情' } },
   { path: '/publish', name: 'publish', component: () => import('@/views/PublishView.vue'), meta: { title: '发布教材', auth: true } },
   { path: '/orders', name: 'orders', component: () => import('@/views/OrdersView.vue'), meta: { title: '我的订单', auth: true } },

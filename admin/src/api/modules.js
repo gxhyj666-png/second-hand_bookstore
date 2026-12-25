@@ -126,11 +126,11 @@ export function academicColleges(params) {
 }
 
 export function addAcademicCollege(data, params) {
-  return request.post('/v1/academic/colleges', data, { params }) // { name }
+  return request.post('/v1/academic/colleges', data, { params }) // { name, code }
 }
 
 export function renameAcademicCollege(id, data) {
-  return request.put(`/v1/academic/colleges/${id}`, data)
+  return request.put(`/v1/academic/colleges/${id}`, data) // { name, code }
 }
 
 export function deleteAcademicCollege(id) {
@@ -138,7 +138,11 @@ export function deleteAcademicCollege(id) {
 }
 
 export function addAcademicMajor(collegeId, data) {
-  return request.post(`/v1/academic/colleges/${collegeId}/majors`, data) // { name }
+  return request.post(`/v1/academic/colleges/${collegeId}/majors`, data) // { name, code }
+}
+
+export function updateAcademicMajor(id, data) {
+  return request.put(`/v1/academic/majors/${id}`, data) // { name, code }
 }
 
 export function deleteAcademicMajor(id) {
@@ -184,6 +188,16 @@ export function importAcademicBindings(data, params) {
 
 export function academicCourseOptions(params) {
   return request.get('/v1/academic/courses', { params })
+}
+
+/** v1.16 逐级定位：按学院 / 专业 / 年级筛选课程分页（每门课带绑定数、在售数量） */
+export function academicCoursePage(params) {
+  return request.get('/v1/academic/courses/page', { params })
+}
+
+/** 单门课程详情：课程信息 + 适用年级 + 绑定教材 + 在售商品 */
+export function academicCourseDetail(id, params) {
+  return request.get(`/v1/academic/courses/${id}`, { params })
 }
 
 export function academicTextbookOptions(params) {

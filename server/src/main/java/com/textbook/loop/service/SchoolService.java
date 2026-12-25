@@ -84,14 +84,18 @@ public class SchoolService {
                 .orderByAsc(SysSchoolMajor::getId));
         Map<Long, List<Map<String, Object>>> byCollege = new LinkedHashMap<>();
         for (SysSchoolMajor major : majors) {
-            byCollege.computeIfAbsent(major.getCollegeId(), k -> new ArrayList<>())
-                    .add(Map.of("id", major.getId(), "name", major.getName()));
+            Map<String, Object> m = new LinkedHashMap<>();
+            m.put("id", major.getId());
+            m.put("name", major.getName());
+            m.put("code", major.getCode() == null ? "" : major.getCode());
+            byCollege.computeIfAbsent(major.getCollegeId(), k -> new ArrayList<>()).add(m);
         }
         List<Map<String, Object>> rows = new ArrayList<>(colleges.size());
         for (SysSchoolCollege college : colleges) {
             Map<String, Object> row = new LinkedHashMap<>();
             row.put("id", college.getId());
             row.put("name", college.getName());
+            row.put("code", college.getCode() == null ? "" : college.getCode());
             row.put("majors", byCollege.getOrDefault(college.getId(), List.of()));
             rows.add(row);
         }
@@ -214,6 +218,7 @@ public class SchoolService {
         Map<String, Object> row = new LinkedHashMap<>();
         row.put("id", school.getId());
         row.put("name", school.getName());
+        row.put("code", school.getCode() == null ? "" : school.getCode());
         row.put("city", school.getCity());
         row.put("district", school.getDistrict());
         row.put("province", school.getProvince());

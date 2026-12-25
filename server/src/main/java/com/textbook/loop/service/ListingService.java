@@ -45,6 +45,8 @@ public class ListingService {
     private final SysCourseMapper courseMapper;
     private final SysUserMapper userMapper;
     private final SysSchoolMapper schoolMapper;
+    private final SysCourseTextbookMapper mappingMapper;
+    private final SysCourseGradeMapper courseGradeMapper;
 
     private final AiContentService contentService;
 
@@ -52,6 +54,7 @@ public class ListingService {
                           BizFavoriteMapper favoriteMapper, BizTrackEventMapper trackMapper,
                           SysTextbookMapper textbookMapper, SysCourseMapper courseMapper,
                           SysUserMapper userMapper, SysSchoolMapper schoolMapper,
+                          SysCourseTextbookMapper mappingMapper, SysCourseGradeMapper courseGradeMapper,
                           AiContentService contentService) {
         this.listingMapper = listingMapper;
         this.imageMapper = imageMapper;
@@ -61,6 +64,8 @@ public class ListingService {
         this.courseMapper = courseMapper;
         this.userMapper = userMapper;
         this.schoolMapper = schoolMapper;
+        this.mappingMapper = mappingMapper;
+        this.courseGradeMapper = courseGradeMapper;
         this.contentService = contentService;
     }
 
@@ -117,9 +122,35 @@ public class ListingService {
                               String pickupPlace, LocalDateTime pickupTime,
                               String bookSubtitle, String bookEdition, String bookPubDate,
                               String bookIsbn10, String bookCategory, String bookGist) {
-        SysTextbook book = textbookMapper.selectById(textbookId);
-        if (book == null) {
-            throw BizException.notFound("教材不存在，请先选择教材");
+        return publish(sellerId, textbookId, courseId, price, condition, description, dorm, images, videoUrl,
+                isSet, volumeCount, titleOverride, originalPriceOverride, pickupPlace, pickupTime,
+                bookSubtitle, bookEdition, bookPubDate, bookIsbn10, bookCategory, bookGist, null);
+    }
+
+    /**
+     * v1.6：发布不再强制先落教材库。textbookId 为空/0 时按 ISBN（isbn13）或书名匹配教材表，
+     * 匹配不上也允许发布（textbookId 记 0）；匹配上的仍挂在教材上。显式传入不存在的 textbookId 仍 40400。
+     */
+    @Transactional
+    public BizListing publish(Long sellerId, Long textbookId, Long courseId, BigDecimal price, String condition,
+                              String description, String dorm, List<String> images, String videoUrl,
+                              boolean isSet, Integer volumeCount, String titleOverride, BigDecimal originalPriceOverride,
+                              String pickupPlace, LocalDateTime pickupTime,
+                              String bookSubtitle, String bookEdition, String bookPubDate,
+                              String bookIsbn10, String bookCategory, String bookGist, String isbn13) {
+        SysTextbook book;
+        if (textbookId != null && textbookId > 0) {
+            book = textbookMapper.selectById(textbookId);
+            if (book == null) {
+                throw BizException.notFound("教材不存在，请先选择教材");
+            }
+        } else {
+            book = matchTextbook(isbn13, titleOverride);
+        }
+        long resolvedTextbookId = book == null ? 0L : book.getId();
+        String resolvedTitle = titleOf(book, titleOverride);
+        if (resolvedTitle.isEmpty()) {
+            throw BizException.badRequest("请填写书名");
         }
         if (price == null || price.compareTo(BigDecimal.ZERO) <= 0) {
             throw BizException.badRequest("售价必须大于 0");
@@ -135,17 +166,18 @@ public class ListingService {
         l.setMerchantId(merchantIdOf(sellerId));
         // 所属学校：优先跟课程走（同一本教材在不同学校不同课），没选课程就落卖家所在学校
         l.setSchoolId(resolveSchoolId(sellerId, courseId));
-        l.setTextbookId(textbookId);
+        l.setTextbookId(resolvedTextbookId);
         l.setCourseId(courseId);
-        l.setTitle(titleOf(book, titleOverride));
+        l.setTitle(resolvedTitle);
         // AI 内容审查（规则版）：高危词直接拒绝，中危词留痕等人工复核
         String auditText = l.getTitle() + " " + (description == null ? "" : description);
         contentService.assertAllowed(auditText);
         l.setPrice(price);
-        l.setOriginalPrice(originalPriceOverride != null ? originalPriceOverride : book.getPrice());
+        l.setOriginalPrice(originalPriceOverride != null ? originalPriceOverride
+                : (book == null ? null : book.getPrice()));
         l.setConditionLevel(condition);
         l.setDescription(description);
-        l.setCoverUrl(photoUrls.isEmpty() ? book.getCoverUrl() : photoUrls.get(0));
+        l.setCoverUrl(photoUrls.isEmpty() ? (book == null ? "" : book.getCoverUrl()) : photoUrls.get(0));
         l.setVideoUrl(videoUrl == null ? "" : videoUrl.trim());
         l.setImageCount(photoUrls.size());
         // 套装：整套按一件商品交易（不拆卖），册数只在套装时有意义
@@ -227,19 +259,80 @@ public class ListingService {
                                          String condition, String sort, Long sellerId,
                                          BigDecimal minPrice, BigDecimal maxPrice, Long schoolId,
                                          String scope, Double lat, Double lng, long page, long size) {
+        return search(currentUserId, textbookId, courseId, keyword, condition, sort, sellerId,
+                minPrice, maxPrice, schoolId, scope, lat, lng, null, null, null, page, size);
+    }
+
+    /**
+     * v1.6 逐级找书检索：在原有条件上再按学院 / 专业 / 年级过滤；
+     * 课程范围包含「直接挂该课程」与「未挂课程但教材属于该课程绑定教材」的在售商品。
+     */
+    public PageResult<BizListing> search(Long currentUserId, Long textbookId, Long courseId, String keyword,
+                                         String condition, String sort, Long sellerId,
+                                         BigDecimal minPrice, BigDecimal maxPrice, Long schoolId,
+                                         String scope, Double lat, Double lng, Long collegeId, Long majorId,
+                                         Long gradeId, long page, long size) {
         List<Long> scopeSchoolIds = resolveScopeSchoolIds(schoolId, scope);
         LambdaQueryWrapper<BizListing> q = new LambdaQueryWrapper<BizListing>()
                 .eq(BizListing::getStatus, "ON_SALE")
                 .eq(scopeSchoolIds == null && schoolId != null && schoolId > 0, BizListing::getSchoolId, schoolId)
                 .in(scopeSchoolIds != null && !scopeSchoolIds.isEmpty(), BizListing::getSchoolId, scopeSchoolIds)
                 .eq(textbookId != null, BizListing::getTextbookId, textbookId)
-                .eq(courseId != null, BizListing::getCourseId, courseId)
                 .eq(condition != null && !condition.isBlank(), BizListing::getConditionLevel, condition)
                 .eq(sellerId != null, BizListing::getSellerId, sellerId)
                 .ge(minPrice != null, BizListing::getPrice, minPrice)
                 .le(maxPrice != null, BizListing::getPrice, maxPrice)
                 .like(keyword != null && !keyword.isBlank(), BizListing::getTitle, keyword)
                 .ne(currentUserId != null, BizListing::getSellerId, currentUserId);
+        if (courseId != null && courseId > 0) {
+            List<Long> boundBookIds = mappingMapper.selectList(new LambdaQueryWrapper<SysCourseTextbook>()
+                            .eq(SysCourseTextbook::getCourseId, courseId))
+                    .stream().map(SysCourseTextbook::getTextbookId).distinct().toList();
+            if (boundBookIds.isEmpty()) {
+                q.eq(BizListing::getCourseId, courseId);
+            } else {
+                q.and(w -> w.eq(BizListing::getCourseId, courseId)
+                        .or(x -> x.eq(BizListing::getCourseId, 0L)
+                                .in(BizListing::getTextbookId, boundBookIds)));
+            }
+        } else if (courseId != null) {
+            q.eq(BizListing::getCourseId, courseId);
+        }
+        if ((collegeId != null && collegeId > 0) || (majorId != null && majorId > 0)
+                || (gradeId != null && gradeId > 0)) {
+            LambdaQueryWrapper<SysCourse> cq = new LambdaQueryWrapper<SysCourse>();
+            if (collegeId != null && collegeId > 0) {
+                cq.eq(SysCourse::getCollegeId, collegeId);
+            }
+            if (majorId != null && majorId > 0) {
+                cq.eq(SysCourse::getMajorId, majorId);
+            }
+            if (schoolId != null && schoolId > 0) {
+                cq.eq(SysCourse::getSchoolId, schoolId);
+            }
+            if (gradeId != null && gradeId > 0) {
+                List<Long> gCourseIds = courseGradeMapper.selectList(new LambdaQueryWrapper<SysCourseGrade>()
+                                .eq(SysCourseGrade::getGradeId, gradeId))
+                        .stream().map(SysCourseGrade::getCourseId).toList();
+                if (gCourseIds.isEmpty()) {
+                    return new PageResult<>(List.of(), 0, Math.max(1, page), Math.min(Math.max(1, size), 50));
+                }
+                cq.in(SysCourse::getId, gCourseIds);
+            }
+            List<Long> dirCourseIds = courseMapper.selectList(cq).stream().map(SysCourse::getId).toList();
+            if (dirCourseIds.isEmpty()) {
+                return new PageResult<>(List.of(), 0, Math.max(1, page), Math.min(Math.max(1, size), 50));
+            }
+            List<Long> dirBookIds = mappingMapper.selectList(new LambdaQueryWrapper<SysCourseTextbook>()
+                            .in(SysCourseTextbook::getCourseId, dirCourseIds))
+                    .stream().map(SysCourseTextbook::getTextbookId).distinct().toList();
+            q.and(w -> {
+                w.in(BizListing::getCourseId, dirCourseIds);
+                if (!dirBookIds.isEmpty()) {
+                    w.or(x -> x.eq(BizListing::getCourseId, 0L).in(BizListing::getTextbookId, dirBookIds));
+                }
+            });
+        }
         String s = sort == null ? "relevance" : sort.trim().toLowerCase();
         boolean distanceSort = "distance".equals(s) && lat != null && lng != null
                 && lat >= -90 && lat <= 90 && lng >= -180 && lng <= 180;
@@ -402,8 +495,10 @@ public class ListingService {
         l.setViewCount((l.getViewCount() == null ? 0 : l.getViewCount()) + 1);
         listingMapper.updateById(l);
 
-        SysTextbook book = textbookMapper.selectById(l.getTextbookId());
-        SysCourse course = l.getCourseId() == null ? null : courseMapper.selectById(l.getCourseId());
+        SysTextbook book = l.getTextbookId() == null || l.getTextbookId() <= 0
+                ? null : textbookMapper.selectById(l.getTextbookId());
+        SysCourse course = l.getCourseId() == null || l.getCourseId() <= 0
+                ? null : courseMapper.selectById(l.getCourseId());
         SysUser seller = userMapper.selectById(l.getSellerId());
         List<BizListingImage> images = imageMapper.selectList(new LambdaQueryWrapper<BizListingImage>()
                 .eq(BizListingImage::getListingId, id).orderByAsc(BizListingImage::getSortNo));
@@ -489,7 +584,7 @@ public class ListingService {
             l.setMerchantId(merchantIdOf(userId));
         }
         boolean full = images != null;
-        if (textbookId != null && !textbookId.equals(l.getTextbookId())) {
+        if (textbookId != null && textbookId > 0 && !textbookId.equals(l.getTextbookId())) {
             SysTextbook book = textbookMapper.selectById(textbookId);
             if (book == null) {
                 throw BizException.notFound("教材不存在，请先选择教材");
@@ -497,6 +592,10 @@ public class ListingService {
             l.setTextbookId(textbookId);
             l.setTitle(titleOf(book, null));
             l.setOriginalPrice(book.getPrice());
+        } else if (textbookId != null && textbookId <= 0 && l.getTextbookId() != null
+                && l.getTextbookId() > 0) {
+            // v1.6：允许把商品改为「未匹配教材库」的书，保留用户填的书名与原价
+            l.setTextbookId(0L);
         }
         // 用户改过书名 / 原价（第三方库识别不准或教材库定价不对）时以用户填的为准
         if (titleOverride != null && !titleOverride.isBlank()) {
@@ -657,12 +756,44 @@ public class ListingService {
         return seller.getMerchantId();
     }
 
-    /** 商品标题：用户手填优先，否则「教材名 + 版次」。 */
+    /** 商品标题：用户手填优先，否则「教材名 + 版次」；未匹配教材且没填书名时返回空串（由发布处报错）。 */
     private static String titleOf(SysTextbook book, String override) {
         if (override != null && !override.isBlank()) {
             return override.trim();
         }
+        if (book == null) {
+            return "";
+        }
         return book.getTitle() + (book.getEdition() == null || book.getEdition().isBlank() ? "" : " " + book.getEdition());
+    }
+
+    /** v1.6 发布匹配教材表：先按 ISBN-13，再按书名精确匹配；都匹配不上返回 null（允许作为非教材书发布）。 */
+    private SysTextbook matchTextbook(String isbn13, String title) {
+        String isbn = normalizeIsbn13(isbn13);
+        if (!isbn.isEmpty()) {
+            SysTextbook b = textbookMapper.selectOne(new LambdaQueryWrapper<SysTextbook>()
+                    .eq(SysTextbook::getIsbn13, isbn).last("limit 1"));
+            if (b != null) {
+                return b;
+            }
+        }
+        String t = title == null ? "" : title.trim();
+        if (!t.isEmpty()) {
+            if (t.length() > 160) {
+                t = t.substring(0, 160);
+            }
+            return textbookMapper.selectOne(new LambdaQueryWrapper<SysTextbook>()
+                    .eq(SysTextbook::getTitle, t).orderByAsc(SysTextbook::getId).last("limit 1"));
+        }
+        return null;
+    }
+
+    private static String normalizeIsbn13(String raw) {
+        if (raw == null) {
+            return "";
+        }
+        String s = raw.replace("-", "").replace(" ", "").trim();
+        return s.length() == 13 ? s : "";
     }
 
     /** 选填文本归一：null → 空串，其余去首尾空白。 */

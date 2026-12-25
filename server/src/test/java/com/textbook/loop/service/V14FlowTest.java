@@ -407,7 +407,8 @@ class V14FlowTest {
         Map<String, Object> qr = operatorService.promoQr(operator);
         String code = String.valueOf(qr.get("promoCode"));
         assertFalse(code.isBlank());
-        assertEquals("https://114-55-1-139.sslip.io/#/login?promo=" + code, qr.get("link"));
+        assertEquals("https://114.55.1.139/#/login?promo=" + code, qr.get("link"),
+                "v1.7 起默认站点地址改为 IP 直连（sslip.io 域名被 ICP 拦截）");
         assertTrue(String.valueOf(qr.get("qrImage")).startsWith("data:image/png;base64,"));
 
         Map<String, Object> overview = operatorService.overview(operator);

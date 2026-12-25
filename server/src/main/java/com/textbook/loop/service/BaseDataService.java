@@ -235,6 +235,7 @@ public class BaseDataService {
     public Map<String, Object> schoolAdminView(SysSchool s) {
         Map<String, Object> row = new LinkedHashMap<>();
         row.put("id", s.getId());
+        row.put("code", s.getCode() == null ? "" : s.getCode());
         row.put("name", s.getName());
         row.put("city", s.getCity());
         row.put("district", s.getDistrict());
@@ -254,11 +255,20 @@ public class BaseDataService {
         return row;
     }
 
-    /** 新增/编辑学校（null 字段保持原值）；名称必填、不重名、基本字段长度校验。 */
+    /** 兼容旧签名（不传学校编码）。 */
     public Map<String, Object> saveSchool(Long id, String name, String city, String district, String province,
                                           BigDecimal latitude, BigDecimal longitude, String batch, String level,
                                           String tags, Integer studentNum, String status, String intro,
                                           String president, String address) {
+        return saveSchool(id, name, city, district, province, latitude, longitude, batch, level, tags,
+                studentNum, status, intro, president, address, null);
+    }
+
+    /** 新增/编辑学校（null 字段保持原值）；名称必填、不重名、基本字段长度校验；code=教育部学校代码。 */
+    public Map<String, Object> saveSchool(Long id, String name, String city, String district, String province,
+                                          BigDecimal latitude, BigDecimal longitude, String batch, String level,
+                                          String tags, Integer studentNum, String status, String intro,
+                                          String president, String address, String code) {
         SysSchool exist = id == null ? null : schoolMapper.selectById(id);
         if (id != null && exist == null) {
             throw BizException.notFound("学校不存在");
@@ -323,6 +333,21 @@ public class BaseDataService {
         }
         if (address != null) {
             s.setAddress(address.trim());
+        }
+        if (code != null) {
+            String c = code.trim();
+            if (c.length() > 32) {
+                throw BizException.badRequest("学校编码不能超过32个字符");
+            }
+            if (!c.isEmpty()) {
+                long dupCode = schoolMapper.selectCount(new LambdaQueryWrapper<SysSchool>()
+                        .eq(SysSchool::getCode, c)
+                        .ne(id != null, SysSchool::getId, id));
+                if (dupCode > 0) {
+                    throw BizException.conflict("学校编码已存在");
+                }
+            }
+            s.setCode(c);
         }
         if (status != null && !status.isBlank()) {
             String st = status.trim().toUpperCase();

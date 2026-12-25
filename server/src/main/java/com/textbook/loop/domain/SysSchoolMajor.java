@@ -31,6 +31,9 @@ public class SysSchoolMajor implements Serializable {
     /** 专业名称 */
     private String name;
 
+    /** 教育部专业代码 */
+    private String code;
+
     /** 排序号 */
     private Integer sortNo;
 

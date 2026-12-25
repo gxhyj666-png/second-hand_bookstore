@@ -92,6 +92,9 @@
           <template v-if="cameraOk">点「扫码」在页面内打开摄像头，对准书背条形码即可自动识别；也可以手动输入 ISBN。</template>
           <template v-else>点「扫码」打开相机拍书背条形码，自动识别书名；也可以手动输入 ISBN。</template>
         </p>
+        <p class="muted small isbn-tip">
+          发布时系统会按 ISBN 或书名自动匹配教材表；匹配不到的书也可以正常发布。
+        </p>
         <p v-if="!cameraOk" class="muted small isbn-tip">
           当前用 <strong>HTTP</strong> 打开，浏览器禁止网页直接调用摄像头，所以这里调用系统相机拍照识别；
           换成 HTTPS 后可使用页内实时取景。
@@ -963,27 +966,14 @@ async function submit() {
 
   submitting.value = true
   try {
-    let textbookId = book.value?.id
-    if (!textbookId) {
-      // 第三方图书库没收录 / 用户没关联教材库：先按手填的书背信息落成教材条目（按 ISBN 幂等），
-      // 拿到 textbookId 才能进商品表；没填 ISBN 时后端会用 M 开头的占位号。
-      const clean = isbn.value.replace(/[^0-9Xx]/g, '')
-      const created = await catalogApi.manualBook({
-        isbn: clean.length === 10 || clean.length === 13 ? clean : '',
-        title: form.title.trim(),
-        author: form.author.trim(),
-        publisher: form.publisher.trim(),
-        price: form.originalPrice === '' ? '' : String(form.originalPrice)
-      })
-      textbookId = created?.textbookId
-      if (!textbookId) {
-        showToast('书名保存失败，请稍后重试，或从教材库里选一本')
-        return
-      }
-      book.value = { ...(book.value || {}), id: textbookId, title: form.title.trim() }
-    }
+    // v1.16：教材库是「匹配表」——发布时不强制先落成教材条目；
+    // 后端按 ISBN 或书名去匹配教材表，匹配不到也允许发布（textbookId 记为 0），
+    // 仅在买家/卖家主动选择了某本教材（book.value.id）时才传 textbookId。
+    const textbookId = book.value?.id || null
+    const cleanIsbn = isbn.value.replace(/[^0-9Xx]/g, '')
     const payload = {
       textbookId,
+      isbn13: cleanIsbn.length === 13 ? cleanIsbn : '',
       courseId: course.value?.id || null,
       price,
       condition: form.condition,

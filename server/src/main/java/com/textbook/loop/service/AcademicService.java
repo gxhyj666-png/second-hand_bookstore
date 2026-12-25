@@ -230,6 +230,7 @@ public class AcademicService {
         Map<String, Object> out = new LinkedHashMap<>();
         out.put("schoolId", scope.schoolId);
         out.put("schoolName", school.getName());
+        out.put("schoolCode", school.getCode() == null ? "" : school.getCode());
         out.put("level", scope.level);
         out.put("restricted", scope.restricted);
         out.put("collegeId", scope.collegeId);
@@ -240,10 +241,27 @@ public class AcademicService {
                 .eq(scope.restricted, SysSchoolCollege::getId, scope.collegeId)
                 .orderByAsc(SysSchoolCollege::getSortNo)
                 .orderByAsc(SysSchoolCollege::getId));
+        List<SysSchoolMajor> allMajors = majorMapper.selectList(new LambdaQueryWrapper<SysSchoolMajor>()
+                .eq(SysSchoolMajor::getSchoolId, scope.schoolId)
+                .orderByAsc(SysSchoolMajor::getSortNo)
+                .orderByAsc(SysSchoolMajor::getId));
         for (SysSchoolCollege c : list) {
             Map<String, Object> item = new LinkedHashMap<>();
             item.put("id", c.getId());
+            item.put("code", c.getCode() == null ? "" : c.getCode());
             item.put("name", c.getName());
+            List<Map<String, Object>> majors = new ArrayList<>();
+            for (SysSchoolMajor m : allMajors) {
+                if (!c.getId().equals(m.getCollegeId())) {
+                    continue;
+                }
+                Map<String, Object> mi = new LinkedHashMap<>();
+                mi.put("id", m.getId());
+                mi.put("code", m.getCode() == null ? "" : m.getCode());
+                mi.put("name", m.getName());
+                majors.add(mi);
+            }
+            item.put("majors", majors);
             colleges.add(item);
         }
         out.put("colleges", colleges);
@@ -421,11 +439,13 @@ public class AcademicService {
                     .map(m -> {
                         Map<String, Object> item = new LinkedHashMap<>();
                         item.put("id", m.getId());
+                        item.put("code", m.getCode() == null ? "" : m.getCode());
                         item.put("name", m.getName());
                         return item;
                     }).toList();
             Map<String, Object> row = new LinkedHashMap<>();
             row.put("id", college.getId());
+            row.put("code", college.getCode() == null ? "" : college.getCode());
             row.put("name", college.getName());
             row.put("majors", items);
             rows.add(row);
@@ -435,18 +455,34 @@ public class AcademicService {
 
     @Transactional
     public SysSchoolCollege addCollege(Long userId, Long requestedSchoolId, String name) {
+        return addCollege(userId, requestedSchoolId, name, null);
+    }
+
+    @Transactional
+    public SysSchoolCollege addCollege(Long userId, Long requestedSchoolId, String name, String code) {
         requireSchoolLevel(userId, "院级教务不能维护二级学院设置");
         long schoolId = schoolIdOf(userId, requestedSchoolId);
         String clean = requireName(name, "学院名称不能为空");
+        if (clean.length() > 64) {
+            throw BizException.badRequest("学院名称不能超过64个字符");
+        }
         if (collegeMapper.selectCount(new LambdaQueryWrapper<SysSchoolCollege>()
                 .eq(SysSchoolCollege::getSchoolId, schoolId)
                 .eq(SysSchoolCollege::getName, clean)) > 0) {
             throw BizException.conflict("学院已存在");
         }
+        int sort = nextCollegeSort(schoolId);
+        String cleanCode = normalizeCode(code, 32);
+        if (cleanCode.isEmpty()) {
+            cleanCode = nextCollegeCode(schoolId, sort);
+        } else {
+            checkCollegeCodeDuplicate(schoolId, cleanCode, null);
+        }
         SysSchoolCollege college = new SysSchoolCollege();
         college.setSchoolId(schoolId);
         college.setName(clean);
-        college.setSortNo(nextCollegeSort(schoolId));
+        college.setCode(cleanCode);
+        college.setSortNo(sort);
         collegeMapper.insert(college);
         return college;
     }
@@ -459,11 +495,68 @@ public class AcademicService {
         return all.isEmpty() || all.get(0).getSortNo() == null ? 0 : all.get(0).getSortNo() + 1;
     }
 
+    /** 未填学院编码时按排序号自动编号（01、02…，跳过已占用）。 */
+    private String nextCollegeCode(long schoolId, int sort) {
+        int seq = sort + 1;
+        while (true) {
+            String candidate = String.format("%02d", seq);
+            long dup = collegeMapper.selectCount(new LambdaQueryWrapper<SysSchoolCollege>()
+                    .eq(SysSchoolCollege::getSchoolId, schoolId)
+                    .eq(SysSchoolCollege::getCode, candidate));
+            if (dup == 0) {
+                return candidate;
+            }
+            seq++;
+        }
+    }
+
+    private void checkCollegeCodeDuplicate(long schoolId, String code, Long selfId) {
+        if (code == null || code.isBlank()) {
+            return;
+        }
+        long dup = collegeMapper.selectCount(new LambdaQueryWrapper<SysSchoolCollege>()
+                .eq(SysSchoolCollege::getSchoolId, schoolId)
+                .eq(SysSchoolCollege::getCode, code)
+                .ne(selfId != null, SysSchoolCollege::getId, selfId));
+        if (dup > 0) {
+            throw BizException.conflict("学院编码已存在：" + code);
+        }
+    }
+
+    private static String normalizeCode(String raw, int maxLen) {
+        String code = raw == null ? "" : raw.trim();
+        if (code.length() > maxLen) {
+            throw BizException.badRequest("编码不能超过" + maxLen + "个字符");
+        }
+        return code;
+    }
+
     @Transactional
     public void renameCollege(Long userId, Long collegeId, String name) {
+        renameCollege(userId, collegeId, name, null);
+    }
+
+    @Transactional
+    public void renameCollege(Long userId, Long collegeId, String name, String code) {
         requireSchoolLevel(userId, "院级教务不能维护二级学院设置");
         SysSchoolCollege college = ownedCollege(userId, collegeId);
-        college.setName(requireName(name, "学院名称不能为空"));
+        if (name != null && !name.isBlank()) {
+            String clean = name.trim();
+            if (clean.length() > 64) {
+                throw BizException.badRequest("学院名称不能超过64个字符");
+            }
+            if (!clean.equals(college.getName()) && collegeMapper.selectCount(new LambdaQueryWrapper<SysSchoolCollege>()
+                    .eq(SysSchoolCollege::getSchoolId, college.getSchoolId())
+                    .eq(SysSchoolCollege::getName, clean).ne(SysSchoolCollege::getId, collegeId)) > 0) {
+                throw BizException.conflict("学院已存在");
+            }
+            college.setName(clean);
+        }
+        if (code != null) {
+            String cleanCode = normalizeCode(code, 32);
+            checkCollegeCodeDuplicate(college.getSchoolId(), cleanCode, college.getId());
+            college.setCode(cleanCode);
+        }
         collegeMapper.updateById(college);
     }
 
@@ -493,23 +586,82 @@ public class AcademicService {
 
     @Transactional
     public SysSchoolMajor addMajor(Long userId, Long collegeId, String name) {
+        return addMajor(userId, collegeId, name, null);
+    }
+
+    @Transactional
+    public SysSchoolMajor addMajor(Long userId, Long collegeId, String name, String code) {
         Scope scope = scopeOf(userId, null, null);
         if (scope.restricted && (scope.collegeId <= 0 || !Long.valueOf(scope.collegeId).equals(collegeId))) {
             throw BizException.forbidden("院级教务只能维护本学院的专业");
         }
         SysSchoolCollege college = ownedCollege(userId, collegeId);
         String clean = requireName(name, "专业名称不能为空");
+        if (clean.length() > 64) {
+            throw BizException.badRequest("专业名称不能超过64个字符");
+        }
         if (majorMapper.selectCount(new LambdaQueryWrapper<SysSchoolMajor>()
                 .eq(SysSchoolMajor::getCollegeId, collegeId)
                 .eq(SysSchoolMajor::getName, clean)) > 0) {
             throw BizException.conflict("专业已存在");
         }
+        String cleanCode = normalizeCode(code, 32);
+        checkMajorCodeDuplicate(college.getSchoolId(), cleanCode, null);
         SysSchoolMajor major = new SysSchoolMajor();
         major.setSchoolId(college.getSchoolId());
         major.setCollegeId(collegeId);
         major.setName(clean);
+        major.setCode(cleanCode);
         major.setSortNo(0);
         majorMapper.insert(major);
+        return major;
+    }
+
+    private void checkMajorCodeDuplicate(long schoolId, String code, Long selfId) {
+        if (code == null || code.isBlank()) {
+            return;
+        }
+        long dup = majorMapper.selectCount(new LambdaQueryWrapper<SysSchoolMajor>()
+                .eq(SysSchoolMajor::getSchoolId, schoolId)
+                .eq(SysSchoolMajor::getCode, code)
+                .ne(selfId != null, SysSchoolMajor::getId, selfId));
+        if (dup > 0) {
+            throw BizException.conflict("专业代码已存在：" + code);
+        }
+    }
+
+    /** 修改专业名称 / 教育部专业代码。 */
+    @Transactional
+    public SysSchoolMajor updateMajor(Long userId, Long majorId, String name, String code) {
+        SysSchoolMajor major = majorId == null ? null : majorMapper.selectById(majorId);
+        if (major == null) {
+            throw BizException.notFound("专业不存在");
+        }
+        Scope scope = scopeOf(userId, null, null);
+        if (!major.getSchoolId().equals(scope.schoolId)) {
+            throw BizException.forbidden("只能维护本校的专业");
+        }
+        if (scope.restricted && (major.getCollegeId() == null || major.getCollegeId() != scope.collegeId)) {
+            throw BizException.forbidden("院级教务只能维护本学院的专业");
+        }
+        if (name != null && !name.isBlank()) {
+            String clean = name.trim();
+            if (clean.length() > 64) {
+                throw BizException.badRequest("专业名称不能超过64个字符");
+            }
+            if (!clean.equals(major.getName()) && majorMapper.selectCount(new LambdaQueryWrapper<SysSchoolMajor>()
+                    .eq(SysSchoolMajor::getCollegeId, major.getCollegeId())
+                    .eq(SysSchoolMajor::getName, clean).ne(SysSchoolMajor::getId, majorId)) > 0) {
+                throw BizException.conflict("专业已存在");
+            }
+            major.setName(clean);
+        }
+        if (code != null) {
+            String cleanCode = normalizeCode(code, 32);
+            checkMajorCodeDuplicate(major.getSchoolId(), cleanCode, majorId);
+            major.setCode(cleanCode);
+        }
+        majorMapper.updateById(major);
         return major;
     }
 
@@ -725,6 +877,7 @@ public class AcademicService {
         Map<String, Object> row = new LinkedHashMap<>();
         row.put("id", s.getId());
         row.put("name", s.getName());
+        row.put("code", s.getCode() == null ? "" : s.getCode());
         row.put("province", s.getProvince());
         row.put("city", s.getCity());
         row.put("district", s.getDistrict());
@@ -815,6 +968,7 @@ public class AcademicService {
             row.put("id", g.getId());
             row.put("schoolId", sid);
             row.put("name", g.getName());
+            row.put("code", g.getCode() == null ? "" : g.getCode());
             row.put("sort", g.getSort() == null ? 0 : g.getSort());
             row.put("status", g.getStatus());
             row.put("own", sid == schoolId);
@@ -825,6 +979,12 @@ public class AcademicService {
 
     @Transactional
     public Map<String, Object> addGrade(Long userId, Long requestedSchoolId, String name, Integer sort) {
+        return addGrade(userId, requestedSchoolId, name, sort, null);
+    }
+
+    @Transactional
+    public Map<String, Object> addGrade(Long userId, Long requestedSchoolId, String name, Integer sort,
+                                        String code) {
         requireSchoolLevel(userId, "院级教务不能维护学校年级");
         long schoolId = schoolIdOf(userId, requestedSchoolId);
         requireSchool(schoolId);
@@ -837,9 +997,16 @@ public class AcademicService {
         if (dup > 0) {
             throw BizException.conflict("年级已存在");
         }
+        String cleanCode = normalizeCode(code, 16);
+        if (cleanCode.isEmpty()) {
+            cleanCode = nextGradeCode(schoolId);
+        } else {
+            checkGradeCodeDuplicate(schoolId, cleanCode, null);
+        }
         SysGrade g = new SysGrade();
         g.setSchoolId(schoolId);
         g.setName(n);
+        g.setCode(cleanCode);
         g.setSort(sort == null ? 0 : sort);
         g.setStatus("ENABLED");
         gradeMapper.insert(g);
@@ -847,15 +1014,62 @@ public class AcademicService {
         row.put("id", g.getId());
         row.put("schoolId", schoolId);
         row.put("name", g.getName());
+        row.put("code", g.getCode());
         row.put("sort", g.getSort());
         row.put("status", g.getStatus());
         row.put("own", true);
         return row;
     }
 
+    /** 未填年级编码时取平台+本校已有最大数字编码 +1（平台 01-09 → 本校从 10 起）。 */
+    private String nextGradeCode(long schoolId) {
+        List<SysGrade> all = gradeMapper.selectList(new LambdaQueryWrapper<SysGrade>()
+                .in(SysGrade::getSchoolId, 0L, schoolId));
+        int max = 0;
+        for (SysGrade g : all) {
+            String c = g.getCode();
+            if (c == null || c.isBlank()) {
+                continue;
+            }
+            try {
+                max = Math.max(max, Integer.parseInt(c.trim()));
+            } catch (NumberFormatException ignored) {
+            }
+        }
+        String candidate = String.format("%02d", max + 1);
+        while (true) {
+            long dup = gradeMapper.selectCount(new LambdaQueryWrapper<SysGrade>()
+                    .in(SysGrade::getSchoolId, 0L, schoolId).eq(SysGrade::getCode, candidate));
+            if (dup == 0) {
+                return candidate;
+            }
+            max++;
+            candidate = String.format("%02d", max + 1);
+        }
+    }
+
+    private void checkGradeCodeDuplicate(long schoolId, String code, Long selfId) {
+        if (code == null || code.isBlank()) {
+            return;
+        }
+        long dup = gradeMapper.selectCount(new LambdaQueryWrapper<SysGrade>()
+                .in(SysGrade::getSchoolId, 0L, schoolId)
+                .eq(SysGrade::getCode, code)
+                .ne(selfId != null, SysGrade::getId, selfId));
+        if (dup > 0) {
+            throw BizException.conflict("年级编码已存在：" + code);
+        }
+    }
+
     @Transactional
     public Map<String, Object> updateGrade(Long userId, Long requestedSchoolId, Long id, String name,
                                            Integer sort, String status) {
+        return updateGrade(userId, requestedSchoolId, id, name, sort, status, null);
+    }
+
+    @Transactional
+    public Map<String, Object> updateGrade(Long userId, Long requestedSchoolId, Long id, String name,
+                                           Integer sort, String status, String code) {
         requireSchoolLevel(userId, "院级教务不能维护学校年级");
         long schoolId = schoolIdOf(userId, requestedSchoolId);
         SysGrade g = id == null ? null : gradeMapper.selectById(id);
@@ -894,12 +1108,18 @@ public class AcademicService {
             }
             g.setStatus(st);
         }
+        if (code != null) {
+            String cleanCode = normalizeCode(code, 16);
+            checkGradeCodeDuplicate(schoolId, cleanCode, id);
+            g.setCode(cleanCode);
+        }
         g.setUpdatedAt(LocalDateTime.now());
         gradeMapper.updateById(g);
         Map<String, Object> row = new LinkedHashMap<>();
         row.put("id", g.getId());
         row.put("schoolId", owner);
         row.put("name", g.getName());
+        row.put("code", g.getCode() == null ? "" : g.getCode());
         row.put("sort", g.getSort() == null ? 0 : g.getSort());
         row.put("status", g.getStatus());
         row.put("own", true);
@@ -1027,8 +1247,25 @@ public class AcademicService {
     /** 教材—课程绑定列表：按年级筛选课程，行是「课程 + 绑定教材」；课程按最新学期、最新创建时间排序。 */
     public PageResult<Map<String, Object>> bindings(Long userId, Long requestedSchoolId, Long requestedCollegeId,
                                                     Long gradeId, String keyword, long page, long size) {
+        return bindings(userId, requestedSchoolId, requestedCollegeId, null, null, gradeId, keyword, page, size);
+    }
+
+    /** v1.6：可按专业 / 课程 / 年级筛选（逐级定位后在当前课程里看绑定）。 */
+    public PageResult<Map<String, Object>> bindings(Long userId, Long requestedSchoolId, Long requestedCollegeId,
+                                                    Long majorId, Long courseId, Long gradeId, String keyword,
+                                                    long page, long size) {
         Scope scope = scopeOf(userId, requestedSchoolId, requestedCollegeId);
         List<SysCourse> courses = coursesOf(scope);
+        if (courseId != null && courseId > 0) {
+            courses = courses.stream().filter(c -> c.getId().equals(courseId)).toList();
+        }
+        if (majorId != null && majorId > 0) {
+            SysSchoolMajor major = majorMapper.selectById(majorId);
+            if (major == null || !major.getSchoolId().equals(scope.schoolId)) {
+                return new PageResult<>(List.of(), 0, page, size);
+            }
+            courses = courses.stream().filter(c -> matchesMajor(c, major)).toList();
+        }
         if (gradeId != null && gradeId > 0) {
             Set<Long> withGrade = courseGradeMapper.selectList(new LambdaQueryWrapper<SysCourseGrade>()
                             .eq(SysCourseGrade::getGradeId, gradeId))
@@ -1074,16 +1311,18 @@ public class AcademicService {
                 List<SysCourseGrade> cgs = gradesByCourse.getOrDefault(c.getId(), List.of());
                 List<Long> gids = cgs.stream().map(SysCourseGrade::getGradeId).distinct().toList();
                 List<String> gnames = new ArrayList<>();
+                List<String> gcodes = new ArrayList<>();
                 for (Long gid : gids) {
                     SysGrade g = gradeMap.get(gid);
                     if (g != null) {
                         gnames.add(g.getName());
+                        gcodes.add(g.getCode() == null ? "" : g.getCode());
                     }
                 }
                 if (!kw.isEmpty() && !matchesBindingKeyword(c, book, kw)) {
                     continue;
                 }
-                rows.add(bindingRow(c, b, book, gids, gnames));
+                rows.add(bindingRow(c, b, book, gids, gnames, gcodes, collegeCodeOf(c), majorCodeOf(c)));
             }
         }
         long realSize = clampSize(size);
@@ -1094,6 +1333,21 @@ public class AcademicService {
                 ? new ArrayList<>() : new ArrayList<>(rows.subList((int) from,
                 (int) Math.min(rows.size(), from + realSize)));
         return new PageResult<>(pageRows, total, safePage, realSize);
+    }
+
+    private static boolean matchesMajor(SysCourse c, SysSchoolMajor major) {
+        if (c.getMajorId() != null && major.getId().equals(c.getMajorId())) {
+            return true;
+        }
+        if (c.getMajor() == null || c.getMajor().isBlank()) {
+            return false;
+        }
+        for (String part : c.getMajor().split("[,，、;；]")) {
+            if (part.trim().equals(major.getName())) {
+                return true;
+            }
+        }
+        return false;
     }
 
     private static boolean matchesBindingKeyword(SysCourse c, SysTextbook book, String kw) {
@@ -1109,13 +1363,23 @@ public class AcademicService {
 
     private Map<String, Object> bindingRow(SysCourse c, SysCourseTextbook b, SysTextbook book,
                                            List<Long> gradeIds, List<String> gradeNames) {
+        return bindingRow(c, b, book, gradeIds, gradeNames, List.of(), "", "");
+    }
+
+    private Map<String, Object> bindingRow(SysCourse c, SysCourseTextbook b, SysTextbook book,
+                                           List<Long> gradeIds, List<String> gradeNames,
+                                           List<String> gradeCodes, String collegeCode, String majorCode) {
         Map<String, Object> row = new LinkedHashMap<>();
         row.put("bindingId", b.getId());
         row.put("courseId", c.getId());
         row.put("courseCode", c.getCode());
         row.put("courseName", c.getName());
-        row.put("college", c.getCollege());
-        row.put("major", c.getMajor());
+        row.put("college", c.getCollege() == null ? "" : c.getCollege());
+        row.put("collegeId", c.getCollegeId() == null ? 0L : c.getCollegeId());
+        row.put("collegeCode", collegeCode == null ? "" : collegeCode);
+        row.put("major", c.getMajor() == null ? "" : c.getMajor());
+        row.put("majorId", c.getMajorId() == null ? 0L : c.getMajorId());
+        row.put("majorCode", majorCode == null ? "" : majorCode);
         row.put("term", c.getTerm());
         row.put("teacher", c.getTeacher());
         row.put("credit", c.getCredit());
@@ -1133,8 +1397,195 @@ public class AcademicService {
         row.put("source", b.getSource());
         row.put("gradeIds", gradeIds);
         row.put("gradeNames", gradeNames);
+        row.put("gradeCodes", gradeCodes == null ? List.of() : gradeCodes);
         row.put("createdAt", b.getCreatedAt());
         return row;
+    }
+
+    private static boolean matchesCourseKeyword(SysCourse c, String kw) {
+        String hay = ((c.getCode() == null ? "" : c.getCode()) + " "
+                + (c.getName() == null ? "" : c.getName()) + " "
+                + (c.getTeacher() == null ? "" : c.getTeacher()) + " "
+                + (c.getCollege() == null ? "" : c.getCollege()) + " "
+                + (c.getMajor() == null ? "" : c.getMajor())).toLowerCase();
+        return hay.contains(kw);
+    }
+
+    /** v1.6 逐级定位：学院 / 专业 / 年级筛选后的课程列表，带每门课绑定数与在售数量。 */
+    public PageResult<Map<String, Object>> courses(Long userId, Long requestedSchoolId, Long requestedCollegeId,
+                                                   Long majorId, Long gradeId, String keyword, long page, long size) {
+        Scope scope = scopeOf(userId, requestedSchoolId, requestedCollegeId);
+        List<SysCourse> courses = coursesOf(scope);
+        if (majorId != null && majorId > 0) {
+            SysSchoolMajor major = majorMapper.selectById(majorId);
+            if (major == null || !major.getSchoolId().equals(scope.schoolId)) {
+                return new PageResult<>(List.of(), 0, page, size);
+            }
+            courses = courses.stream().filter(c -> matchesMajor(c, major)).toList();
+        }
+        if (gradeId != null && gradeId > 0) {
+            Set<Long> withGrade = courseGradeMapper.selectList(new LambdaQueryWrapper<SysCourseGrade>()
+                            .eq(SysCourseGrade::getGradeId, gradeId))
+                    .stream().map(SysCourseGrade::getCourseId).collect(Collectors.toSet());
+            courses = courses.stream().filter(c -> withGrade.contains(c.getId())).toList();
+        }
+        String kw = keyword == null ? "" : keyword.trim().toLowerCase();
+        if (!kw.isEmpty()) {
+            courses = courses.stream().filter(c -> matchesCourseKeyword(c, kw)).toList();
+        }
+        List<SysCourse> sorted = new ArrayList<>(courses);
+        sorted.sort(Comparator
+                .comparing((SysCourse c) -> c.getTerm() == null ? "" : c.getTerm(), Comparator.reverseOrder())
+                .thenComparing(c -> c.getCreatedAt() == null ? LocalDateTime.MIN : c.getCreatedAt(),
+                        Comparator.reverseOrder())
+                .thenComparing(SysCourse::getId, Comparator.reverseOrder()));
+        long realSize = clampSize(size);
+        long safePage = Math.max(1, page);
+        long total = sorted.size();
+        long from = (safePage - 1) * realSize;
+        List<SysCourse> pageCourses = from >= sorted.size() ? List.of()
+                : new ArrayList<>(sorted.subList((int) from, (int) Math.min(sorted.size(), from + realSize)));
+        return new PageResult<>(courseRows(scope, pageCourses), total, safePage, realSize);
+    }
+
+    /** 单门课程详情：课程信息 + 适用年级 + 绑定教材 + 在售商品（教务点课程进入的页面）。 */
+    public Map<String, Object> courseDetail(Long userId, Long requestedSchoolId, Long requestedCollegeId,
+                                            Long courseId) {
+        Scope scope = scopeOf(userId, requestedSchoolId, requestedCollegeId);
+        SysCourse course = courseId == null ? null : courseMapper.selectById(courseId);
+        if (course == null) {
+            throw BizException.notFound("课程不存在");
+        }
+        checkCourseInScope(scope, course);
+        if (scope.collegeScoped && !matchesCollege(course, scope.collegeId, scope.collegeName)) {
+            throw BizException.forbidden("课程不属于该学院");
+        }
+        Map<String, Object> row = courseRows(scope, List.of(course)).get(0);
+        Map<String, Object> out = new LinkedHashMap<>();
+        out.put("course", row);
+        out.put("inSaleCount", row.get("inSaleCount"));
+        out.put("bindingCount", row.get("bindingCount"));
+        out.put("bindings", bindings(userId, requestedSchoolId, requestedCollegeId, null, course.getId(),
+                null, null, 1, 50).records());
+        List<BizListing> listings = listingMapper.selectList(new LambdaQueryWrapper<BizListing>()
+                .eq(BizListing::getSchoolId, scope.schoolId)
+                .eq(BizListing::getCourseId, course.getId())
+                .eq(BizListing::getStatus, "ON_SALE")
+                .orderByDesc(BizListing::getId)
+                .last("limit 50"));
+        List<Map<String, Object>> listingRows = new ArrayList<>();
+        for (BizListing l : listings) {
+            Map<String, Object> item = new LinkedHashMap<>();
+            item.put("id", l.getId());
+            item.put("title", l.getTitle());
+            item.put("price", l.getPrice());
+            item.put("conditionLevel", l.getConditionLevel());
+            item.put("coverUrl", l.getCoverUrl());
+            item.put("status", l.getStatus());
+            item.put("sellerId", l.getSellerId());
+            item.put("createdAt", l.getCreatedAt());
+            listingRows.add(item);
+        }
+        out.put("listings", listingRows);
+        return out;
+    }
+
+    private static boolean matchesCollege(SysCourse c, long collegeId, String collegeName) {
+        if (c.getCollegeId() != null && c.getCollegeId() > 0 && c.getCollegeId() == collegeId) {
+            return true;
+        }
+        return c.getCollege() != null && c.getCollege().equals(collegeName);
+    }
+
+    /** 课程行（含学院/专业编码、适用年级、绑定数、在售数量）。 */
+    private List<Map<String, Object>> courseRows(Scope scope, List<SysCourse> list) {
+        if (list == null || list.isEmpty()) {
+            return new ArrayList<>();
+        }
+        List<Long> ids = list.stream().map(SysCourse::getId).toList();
+        Map<Long, SysSchoolCollege> colleges = collegeMapper.selectList(new LambdaQueryWrapper<SysSchoolCollege>()
+                        .eq(SysSchoolCollege::getSchoolId, scope.schoolId))
+                .stream().collect(Collectors.toMap(SysSchoolCollege::getId, Function.identity(), (a, b) -> a));
+        Map<Long, SysSchoolMajor> majors = majorMapper.selectList(new LambdaQueryWrapper<SysSchoolMajor>()
+                        .eq(SysSchoolMajor::getSchoolId, scope.schoolId))
+                .stream().collect(Collectors.toMap(SysSchoolMajor::getId, Function.identity(), (a, b) -> a));
+        Map<Long, List<SysCourseGrade>> gradesByCourse = new LinkedHashMap<>();
+        for (SysCourseGrade cg : courseGradeMapper.selectList(new LambdaQueryWrapper<SysCourseGrade>()
+                .in(SysCourseGrade::getCourseId, ids))) {
+            gradesByCourse.computeIfAbsent(cg.getCourseId(), k -> new ArrayList<>()).add(cg);
+        }
+        Map<Long, SysGrade> gradeMap = gradeMapper.selectList(new LambdaQueryWrapper<SysGrade>()
+                        .in(SysGrade::getSchoolId, 0L, scope.schoolId))
+                .stream().collect(Collectors.toMap(SysGrade::getId, Function.identity()));
+        Map<Long, Long> inSale = new LinkedHashMap<>();
+        for (BizListing l : listingMapper.selectList(new LambdaQueryWrapper<BizListing>()
+                .eq(BizListing::getSchoolId, scope.schoolId)
+                .eq(BizListing::getStatus, "ON_SALE")
+                .in(BizListing::getCourseId, ids))) {
+            inSale.merge(l.getCourseId(), 1L, Long::sum);
+        }
+        Map<Long, Long> bindCount = new LinkedHashMap<>();
+        for (SysCourseTextbook b : mappingMapper.selectList(new LambdaQueryWrapper<SysCourseTextbook>()
+                .in(SysCourseTextbook::getCourseId, ids))) {
+            bindCount.merge(b.getCourseId(), 1L, Long::sum);
+        }
+        List<Map<String, Object>> rows = new ArrayList<>();
+        for (SysCourse c : list) {
+            SysSchoolCollege college = c.getCollegeId() != null && c.getCollegeId() > 0
+                    ? colleges.get(c.getCollegeId()) : null;
+            if (college == null && c.getCollege() != null) {
+                for (SysSchoolCollege k : colleges.values()) {
+                    if (k.getName().equals(c.getCollege())) {
+                        college = k;
+                        break;
+                    }
+                }
+            }
+            SysSchoolMajor major = c.getMajorId() != null && c.getMajorId() > 0 ? majors.get(c.getMajorId()) : null;
+            if (major == null && c.getMajor() != null && !c.getMajor().isBlank()) {
+                String firstName = c.getMajor().split("[,，、;；]")[0].trim();
+                for (SysSchoolMajor k : majors.values()) {
+                    if (k.getName().equals(firstName)) {
+                        major = k;
+                        break;
+                    }
+                }
+            }
+            List<Long> gids = gradesByCourse.getOrDefault(c.getId(), List.of()).stream()
+                    .map(SysCourseGrade::getGradeId).distinct().toList();
+            List<String> gnames = new ArrayList<>();
+            List<String> gcodes = new ArrayList<>();
+            for (Long gid : gids) {
+                SysGrade g = gradeMap.get(gid);
+                if (g != null) {
+                    gnames.add(g.getName());
+                    gcodes.add(g.getCode() == null ? "" : g.getCode());
+                }
+            }
+            Map<String, Object> row = new LinkedHashMap<>();
+            row.put("id", c.getId());
+            row.put("code", c.getCode());
+            row.put("name", c.getName());
+            row.put("schoolId", c.getSchoolId());
+            row.put("college", c.getCollege() == null ? "" : c.getCollege());
+            row.put("collegeId", college == null ? (c.getCollegeId() == null ? 0L : c.getCollegeId()) : college.getId());
+            row.put("collegeCode", college == null || college.getCode() == null ? "" : college.getCode());
+            row.put("major", c.getMajor() == null ? "" : c.getMajor());
+            row.put("majorId", major == null ? (c.getMajorId() == null ? 0L : c.getMajorId()) : major.getId());
+            row.put("majorCode", major == null || major.getCode() == null ? "" : major.getCode());
+            row.put("term", c.getTerm());
+            row.put("teacher", c.getTeacher());
+            row.put("credit", c.getCredit());
+            row.put("status", c.getStatus());
+            row.put("gradeIds", gids);
+            row.put("gradeNames", gnames);
+            row.put("gradeCodes", gcodes);
+            row.put("bindingCount", bindCount.getOrDefault(c.getId(), 0L));
+            row.put("inSaleCount", inSale.getOrDefault(c.getId(), 0L));
+            row.put("createdAt", c.getCreatedAt());
+            rows.add(row);
+        }
+        return rows;
     }
 
     private Map<String, Object> bindingRowById(Long bindingId) {
@@ -1150,7 +1601,34 @@ public class AcademicService {
         List<SysGrade> grades = gids.isEmpty() ? List.of() : gradeMapper.selectBatchIds(gids);
         Map<Long, SysGrade> gm = grades.stream().collect(Collectors.toMap(SysGrade::getId, Function.identity()));
         List<String> gnames = gids.stream().map(gm::get).filter(x -> x != null).map(SysGrade::getName).toList();
-        return bindingRow(c, b, book, gids, gnames);
+        List<String> gcodes = gids.stream().map(gm::get).filter(x -> x != null)
+                .map(x -> x.getCode() == null ? "" : x.getCode()).toList();
+        return bindingRow(c, b, book, gids, gnames, gcodes, collegeCodeOf(c), majorCodeOf(c));
+    }
+
+    private String collegeCodeOf(SysCourse c) {
+        SysSchoolCollege college = c.getCollegeId() != null && c.getCollegeId() > 0
+                ? collegeMapper.selectById(c.getCollegeId()) : null;
+        if (college == null && c.getCollege() != null && !c.getCollege().isBlank()) {
+            List<SysSchoolCollege> rows = collegeMapper.selectList(new LambdaQueryWrapper<SysSchoolCollege>()
+                    .eq(SysSchoolCollege::getSchoolId, c.getSchoolId())
+                    .eq(SysSchoolCollege::getName, c.getCollege()).last("limit 1"));
+            college = rows.isEmpty() ? null : rows.get(0);
+        }
+        return college == null || college.getCode() == null ? "" : college.getCode();
+    }
+
+    private String majorCodeOf(SysCourse c) {
+        SysSchoolMajor major = c.getMajorId() != null && c.getMajorId() > 0
+                ? majorMapper.selectById(c.getMajorId()) : null;
+        if (major == null && c.getMajor() != null && !c.getMajor().isBlank()) {
+            String firstName = c.getMajor().split("[,，、;；]")[0].trim();
+            List<SysSchoolMajor> rows = majorMapper.selectList(new LambdaQueryWrapper<SysSchoolMajor>()
+                    .eq(SysSchoolMajor::getSchoolId, c.getSchoolId())
+                    .eq(SysSchoolMajor::getName, firstName).last("limit 1"));
+            major = rows.isEmpty() ? null : rows.get(0);
+        }
+        return major == null || major.getCode() == null ? "" : major.getCode();
     }
 
     /** 新增「教材—课程绑定」：课程 / 教材可引用已有，也可随绑定一起创建。 */
@@ -1341,15 +1819,75 @@ public class AcademicService {
         course.setSchoolId(scope.schoolId);
         course.setCode(code);
         course.setName(name);
-        course.setCollege(scope.restricted ? scope.collegeName
-                : (req.getCollege() == null ? "" : req.getCollege().trim()));
-        course.setMajor(req.getMajor() == null ? "" : req.getMajor().trim());
+        course.setCollege("");
+        course.setCollegeId(0L);
+        course.setMajor("");
+        course.setMajorId(0L);
+        applyCollegeAndMajor(scope, course, req);
         course.setTerm(req.getTerm() == null ? "" : req.getTerm().trim());
         course.setTeacher(req.getTeacher() == null ? "" : req.getTeacher().trim());
         course.setCredit(req.getCredit() == null ? BigDecimal.ZERO : req.getCredit());
         course.setStatus("ENABLED");
         courseMapper.insert(course);
         return course;
+    }
+
+    /** 解析并写入课程的学院 / 专业（编码与 id 一起落到 sys_course.college_id / major_id）。 */
+    private void applyCollegeAndMajor(Scope scope, SysCourse course, AcademicBindingReq req) {
+        if (scope.restricted) {
+            course.setCollegeId(scope.collegeId);
+            course.setCollege(scope.collegeName);
+        } else if (req.getCollegeId() != null && req.getCollegeId() > 0) {
+            SysSchoolCollege college = collegeMapper.selectById(req.getCollegeId());
+            if (college == null || !college.getSchoolId().equals(scope.schoolId)) {
+                throw BizException.notFound("学院不存在");
+            }
+            course.setCollegeId(college.getId());
+            course.setCollege(college.getName());
+        } else if (req.getCollege() != null) {
+            String name = req.getCollege().trim();
+            if (name.length() > 64) {
+                throw BizException.badRequest("学院名称不能超过64个字符");
+            }
+            SysSchoolCollege college = name.isEmpty() ? null : collegeMapper.selectOne(
+                    new LambdaQueryWrapper<SysSchoolCollege>()
+                            .eq(SysSchoolCollege::getSchoolId, scope.schoolId)
+                            .eq(SysSchoolCollege::getName, name).last("limit 1"));
+            course.setCollege(name);
+            course.setCollegeId(college == null ? 0L : college.getId());
+        }
+        if (req.getMajorId() != null && req.getMajorId() > 0) {
+            SysSchoolMajor major = majorMapper.selectById(req.getMajorId());
+            if (major == null || !major.getSchoolId().equals(scope.schoolId)) {
+                throw BizException.notFound("专业不存在");
+            }
+            if (major.getCollegeId() != null && major.getCollegeId() > 0
+                    && course.getCollegeId() != null && course.getCollegeId() > 0
+                    && !major.getCollegeId().equals(course.getCollegeId())) {
+                throw BizException.badRequest("所选专业不属于该二级学院");
+            }
+            course.setMajorId(major.getId());
+            course.setMajor(major.getName());
+        } else if (req.getMajor() != null) {
+            String name = req.getMajor().trim();
+            if (name.length() > 64) {
+                throw BizException.badRequest("适用专业不能超过64个字符");
+            }
+            course.setMajor(name);
+            course.setMajorId(0L);
+            if (!name.isEmpty()) {
+                String first = name.split("[,，、;；]")[0].trim();
+                SysSchoolMajor major = first.isEmpty() ? null : majorMapper.selectOne(
+                        new LambdaQueryWrapper<SysSchoolMajor>()
+                                .eq(SysSchoolMajor::getSchoolId, scope.schoolId)
+                                .eq(course.getCollegeId() != null && course.getCollegeId() > 0,
+                                        SysSchoolMajor::getCollegeId, course.getCollegeId())
+                                .eq(SysSchoolMajor::getName, first).last("limit 1"));
+                if (major != null) {
+                    course.setMajorId(major.getId());
+                }
+            }
+        }
     }
 
     private String validateCourseCode(Scope scope, String raw, Long selfId) {
@@ -1368,18 +1906,7 @@ public class AcademicService {
 
     private void applyCourseFields(Scope scope, SysCourse course, AcademicBindingReq req, boolean withBasic) {
         if (withBasic) {
-            if (req.getCollege() != null && !scope.restricted) {
-                if (req.getCollege().trim().length() > 64) {
-                    throw BizException.badRequest("学院名称不能超过64个字符");
-                }
-                course.setCollege(req.getCollege().trim());
-            }
-            if (req.getMajor() != null) {
-                if (req.getMajor().trim().length() > 64) {
-                    throw BizException.badRequest("适用专业不能超过64个字符");
-                }
-                course.setMajor(req.getMajor().trim());
-            }
+            applyCollegeAndMajor(scope, course, req);
             if (req.getCredit() != null) {
                 course.setCredit(req.getCredit());
             }
@@ -1500,20 +2027,7 @@ public class AcademicService {
                 .thenComparing(c -> c.getCreatedAt() == null ? LocalDateTime.MIN : c.getCreatedAt(),
                         Comparator.reverseOrder())
                 .thenComparing(SysCourse::getId, Comparator.reverseOrder()));
-        List<Map<String, Object>> rows = new ArrayList<>();
-        for (SysCourse c : courses) {
-            Map<String, Object> row = new LinkedHashMap<>();
-            row.put("id", c.getId());
-            row.put("code", c.getCode());
-            row.put("name", c.getName());
-            row.put("college", c.getCollege());
-            row.put("major", c.getMajor());
-            row.put("term", c.getTerm());
-            row.put("teacher", c.getTeacher());
-            row.put("credit", c.getCredit());
-            rows.add(row);
-        }
-        return rows;
+        return courseRows(scope, courses);
     }
 
     /** 教材下拉选项（全部启用教材，支持关键字）。 */
@@ -1545,17 +2059,134 @@ public class AcademicService {
 
     /** 下载「教材—课程绑定」xlsx 导入模板。 */
     public Map<String, Object> bindingTemplate(Long userId) {
-        List<String> headers = List.of("课程号", "课程名称", "学院", "学期", "适用年级", "授课教师",
-                "教材ISBN", "教材名称", "作者", "出版社", "版次", "定价", "绑定类型");
         List<List<String>> rows = new ArrayList<>();
-        rows.add(List.of("MATH101", "高等数学 A（上）", "理学院", "2026-2027-1", "大一,大二", "赵平",
-                "9787040396638", "高等数学（第七版）上册", "同济大学数学系", "高等教育出版社", "第七版",
-                "65.80", "REQUIRED"));
-        byte[] bytes = XlsxUtil.write("教材与课程绑定", headers, rows);
+        boolean admin = isAdmin(userId);
+        Scope scope = null;
+        List<SysSchool> schools;
+        if (admin) {
+            schools = schoolMapper.selectList(new LambdaQueryWrapper<SysSchool>().orderByAsc(SysSchool::getId));
+        } else {
+            scope = scopeOf(userId, null, null);
+            SysSchool s = schoolMapper.selectById(scope.schoolId);
+            schools = s == null ? List.of() : List.of(s);
+        }
+        for (SysSchool school : schools) {
+            List<SysSchoolCollege> colleges;
+            if (scope != null && scope.restricted) {
+                colleges = collegeMapper.selectList(new LambdaQueryWrapper<SysSchoolCollege>()
+                        .eq(SysSchoolCollege::getSchoolId, school.getId())
+                        .eq(SysSchoolCollege::getId, scope.collegeId));
+            } else {
+                colleges = collegeMapper.selectList(new LambdaQueryWrapper<SysSchoolCollege>()
+                        .eq(SysSchoolCollege::getSchoolId, school.getId())
+                        .orderByAsc(SysSchoolCollege::getSortNo));
+            }
+            appendTemplateRows(rows, school, colleges);
+        }
+        if (rows.isEmpty()) {
+            SysSchool first = schools.isEmpty() ? null : schools.get(0);
+            String schoolCode = first == null || first.getCode() == null ? "" : first.getCode();
+            String schoolName = first == null ? "桂林航天工业学院" : first.getName();
+            rows.add(List.of(schoolCode, schoolName, "01", "理学院", "", "", "01", "大一", "MATH101",
+                    "高等数学 A（上）", "2026-2027-1", "9787040396638", "高等数学（第七版）上册",
+                    "同济大学数学系", "高等教育出版社", "第七版", "65.80", "REQUIRED"));
+        }
+        byte[] bytes = XlsxUtil.write("教材与课程绑定", TEMPLATE_HEADERS, rows);
         Map<String, Object> out = new LinkedHashMap<>();
         out.put("fileName", "教材与课程绑定导入模板.xlsx");
         out.put("contentBase64", Base64.getEncoder().encodeToString(bytes));
         return out;
+    }
+
+    /** v1.6 模板 18 列：学校/二级学院/专业/年级（编码+名称各一列）+ 课程号起（不含「授课教师」）。 */
+    private static final List<String> TEMPLATE_HEADERS = List.of(
+            "学校代码", "学校名称", "二级学院代码", "二级学院名称", "专业代码", "专业名称",
+            "年级代码", "年级名称", "课程号", "课程名称", "学期", "教材ISBN", "教材名称",
+            "作者", "出版社", "版次", "定价", "绑定类型");
+
+    private boolean isAdmin(Long userId) {
+        SysUser user = userMapper.selectById(userId);
+        return (user != null && "ADMIN".equals(user.getRole())) || userRoleService.has(userId, "ADMIN");
+    }
+
+    /** 把某所学校的绑定关系展开成模板行（一绑定一行；同一课程多个年级时年级用逗号分隔）。 */
+    private void appendTemplateRows(List<List<String>> rows, SysSchool school, List<SysSchoolCollege> colleges) {
+        List<SysCourse> courses = courseMapper.selectList(new LambdaQueryWrapper<SysCourse>()
+                .eq(SysCourse::getSchoolId, school.getId()));
+        if (courses.isEmpty()) {
+            return;
+        }
+        Map<Long, SysCourse> courseMap = courses.stream()
+                .collect(Collectors.toMap(SysCourse::getId, Function.identity(), (a, b) -> a));
+        List<SysCourseTextbook> binds = mappingMapper.selectList(new LambdaQueryWrapper<SysCourseTextbook>()
+                .in(SysCourseTextbook::getCourseId, courseMap.keySet()));
+        if (binds.isEmpty()) {
+            return;
+        }
+        Map<Long, SysTextbook> bookMap = textbookMapper.selectBatchIds(
+                        binds.stream().map(SysCourseTextbook::getTextbookId).distinct().toList())
+                .stream().collect(Collectors.toMap(SysTextbook::getId, Function.identity(), (a, b) -> a));
+        Map<Long, SysGrade> gradeMap = gradeMapper.selectList(new LambdaQueryWrapper<SysGrade>()
+                        .in(SysGrade::getSchoolId, 0L, school.getId()))
+                .stream().collect(Collectors.toMap(SysGrade::getId, Function.identity(), (a, b) -> a));
+        Map<Long, List<SysCourseGrade>> cgs = new LinkedHashMap<>();
+        for (SysCourseGrade cg : courseGradeMapper.selectList(new LambdaQueryWrapper<SysCourseGrade>()
+                .in(SysCourseGrade::getCourseId, courseMap.keySet()))) {
+            cgs.computeIfAbsent(cg.getCourseId(), k -> new ArrayList<>()).add(cg);
+        }
+        Map<Long, SysSchoolCollege> collegeMap = colleges.stream()
+                .collect(Collectors.toMap(SysSchoolCollege::getId, Function.identity(), (a, b) -> a));
+        Map<Long, SysSchoolMajor> majorMap = majorMapper.selectList(new LambdaQueryWrapper<SysSchoolMajor>()
+                        .eq(SysSchoolMajor::getSchoolId, school.getId()))
+                .stream().collect(Collectors.toMap(SysSchoolMajor::getId, Function.identity(), (a, b) -> a));
+        binds.sort(Comparator.comparing((SysCourseTextbook b) -> {
+            SysCourse c = courseMap.get(b.getCourseId());
+            return c == null || c.getTerm() == null ? "" : c.getTerm();
+        }, Comparator.reverseOrder()).thenComparing(SysCourseTextbook::getId));
+        for (SysCourseTextbook b : binds) {
+            SysCourse c = courseMap.get(b.getCourseId());
+            SysTextbook book = bookMap.get(b.getTextbookId());
+            if (c == null || book == null) {
+                continue;
+            }
+            SysSchoolCollege college = c.getCollegeId() != null && c.getCollegeId() > 0
+                    ? collegeMap.get(c.getCollegeId()) : null;
+            if (college == null && c.getCollege() != null) {
+                college = collegeMap.values().stream()
+                        .filter(x -> x.getName().equals(c.getCollege())).findFirst().orElse(null);
+            }
+            SysSchoolMajor major = c.getMajorId() != null && c.getMajorId() > 0 ? majorMap.get(c.getMajorId()) : null;
+            if (major == null && c.getMajor() != null && !c.getMajor().isBlank()) {
+                String fn = c.getMajor().split("[,，、;；]")[0].trim();
+                major = majorMap.values().stream()
+                        .filter(x -> x.getName().equals(fn)).findFirst().orElse(null);
+            }
+            List<String> gcodes = new ArrayList<>();
+            List<String> gnames = new ArrayList<>();
+            for (SysCourseGrade cg : cgs.getOrDefault(c.getId(), List.of())) {
+                SysGrade g = gradeMap.get(cg.getGradeId());
+                if (g != null) {
+                    gcodes.add(g.getCode() == null ? "" : g.getCode());
+                    gnames.add(g.getName());
+                }
+            }
+            rows.add(List.of(
+                    nvl(school.getCode()), nvl(school.getName()),
+                    college == null ? "" : nvl(college.getCode()),
+                    college == null ? nvl(c.getCollege()) : college.getName(),
+                    major == null ? "" : nvl(major.getCode()),
+                    major == null ? nvl(c.getMajor()) : major.getName(),
+                    String.join(",", gcodes), String.join(",", gnames),
+                    nvl(c.getCode()), nvl(c.getName()), nvl(c.getTerm()),
+                    nvl(book.getIsbn13()), nvl(book.getTitle()), nvl(book.getAuthor()),
+                    nvl(book.getPublisher()), nvl(book.getEdition()),
+                    book.getPrice() == null ? "" : book.getPrice().toPlainString(),
+                    b.getBindType() == null ? "REQUIRED" : b.getBindType()));
+        }
+    }
+
+    private static String nvl(String s) {
+        return s == null ? "" : s;
     }
 
     /** xlsx 导入「教材—课程绑定」：课程号 / ISBN 幂等，适用年级按名称匹配。 */
@@ -1568,12 +2199,19 @@ public class AcademicService {
         if (table.isEmpty()) {
             throw BizException.badRequest("表格内容为空");
         }
-        int start = looksLikeHeader(table.get(0)) ? 1 : 0;
-        Map<String, SysGrade> gradesByName = new LinkedHashMap<>();
-        for (SysGrade g : gradeMapper.selectList(new LambdaQueryWrapper<SysGrade>()
-                .in(SysGrade::getSchoolId, 0L, scope.schoolId))) {
-            gradesByName.putIfAbsent(g.getName(), g);
+        Map<String, Integer> columns;
+        int start;
+        if (looksLikeHeader(table.get(0))) {
+            columns = headerColumns(table.get(0));
+            if (!columns.containsKey("课程号")) {
+                columns = legacyColumns();
+            }
+            start = 1;
+        } else {
+            columns = legacyColumns();
+            start = 0;
         }
+        boolean admin = isAdmin(userId);
         int created = 0;
         int updated = 0;
         int total = 0;
@@ -1588,19 +2226,170 @@ public class AcademicService {
             error.put("line", r + 1);
             error.put("raw", String.join(" | ", row));
             try {
-                String courseCode = cell(row, 0).trim();
-                String courseName = cell(row, 1).trim();
-                String college = cell(row, 2).trim();
-                String term = cell(row, 3).trim();
-                String gradeNames = cell(row, 4).trim();
-                String teacher = cell(row, 5).trim();
-                String isbn = normalizeIsbn(cell(row, 6));
-                String title = cell(row, 7).trim();
-                String author = cell(row, 8).trim();
-                String publisher = cell(row, 9).trim();
-                String edition = cell(row, 10).trim();
-                String priceRaw = cell(row, 11).trim();
-                String bindType = normalizeBindType(cell(row, 12));
+                String schoolCode = col(row, columns, "学校代码");
+                String schoolName = col(row, columns, "学校名称");
+                String rowSchool = !schoolCode.isEmpty() ? schoolCode : schoolName;
+                SysSchool school = schoolMapper.selectById(scope.schoolId);
+                if (admin) {
+                    if (!schoolCode.isEmpty() || !schoolName.isEmpty()) {
+                        SysSchool target = null;
+                        if (!schoolCode.isEmpty()) {
+                            target = schoolMapper.selectOne(new LambdaQueryWrapper<SysSchool>()
+                                    .eq(SysSchool::getCode, schoolCode).last("limit 1"));
+                        }
+                        if (target == null && !schoolName.isEmpty()) {
+                            target = schoolMapper.selectOne(new LambdaQueryWrapper<SysSchool>()
+                                    .eq(SysSchool::getName, schoolName).last("limit 1"));
+                        }
+                        if (target == null) {
+                            throw BizException.badRequest("学校不存在：" + rowSchool);
+                        }
+                        school = target;
+                    }
+                } else if (!rowSchool.isEmpty()) {
+                    if (school == null
+                            || !(rowSchool.equals(school.getCode()) || rowSchool.equals(school.getName()))) {
+                        throw BizException.forbidden("只能导入本校的教材与课程数据：" + rowSchool);
+                    }
+                }
+                if (school == null) {
+                    throw BizException.badRequest("学校不存在");
+                }
+                long schoolId = school.getId();
+
+                String collegeCode = col(row, columns, "二级学院代码");
+                if (collegeCode.isEmpty()) {
+                    collegeCode = col(row, columns, "学院代码");
+                }
+                String collegeName = col(row, columns, "二级学院名称");
+                if (collegeName.isEmpty()) {
+                    collegeName = col(row, columns, "学院名称");
+                }
+                SysSchoolCollege college = null;
+                if (scope.restricted) {
+                    college = collegeMapper.selectById(scope.collegeId);
+                    if (college == null) {
+                        throw BizException.badRequest("院级教务未绑定二级学院");
+                    }
+                } else if (!collegeCode.isEmpty() || !collegeName.isEmpty()) {
+                    if (!collegeCode.isEmpty()) {
+                        college = collegeMapper.selectOne(new LambdaQueryWrapper<SysSchoolCollege>()
+                                .eq(SysSchoolCollege::getSchoolId, schoolId)
+                                .eq(SysSchoolCollege::getCode, collegeCode).last("limit 1"));
+                    }
+                    if (college == null && !collegeName.isEmpty()) {
+                        college = collegeMapper.selectOne(new LambdaQueryWrapper<SysSchoolCollege>()
+                                .eq(SysSchoolCollege::getSchoolId, schoolId)
+                                .eq(SysSchoolCollege::getName, collegeName).last("limit 1"));
+                    }
+                    if (college == null) {
+                        if (collegeName.isEmpty()) {
+                            throw BizException.badRequest("学院不存在且未填写学院名称：" + collegeCode);
+                        }
+                        college = new SysSchoolCollege();
+                        college.setSchoolId(schoolId);
+                        college.setName(collegeName);
+                        int sort = nextCollegeSort(schoolId);
+                        String code = !collegeCode.isEmpty() ? normalizeCode(collegeCode, 32)
+                                : nextCollegeCode(schoolId, sort);
+                        if (!code.isEmpty()) {
+                            checkCollegeCodeDuplicate(schoolId, code, null);
+                        }
+                        college.setCode(code);
+                        college.setSortNo(sort);
+                        collegeMapper.insert(college);
+                    }
+                }
+
+                String majorCode = col(row, columns, "专业代码");
+                String majorName = col(row, columns, "专业名称");
+                SysSchoolMajor major = null;
+                if (!majorCode.isEmpty() || !majorName.isEmpty()) {
+                    if (!majorCode.isEmpty()) {
+                        major = majorMapper.selectOne(new LambdaQueryWrapper<SysSchoolMajor>()
+                                .eq(SysSchoolMajor::getSchoolId, schoolId)
+                                .eq(SysSchoolMajor::getCode, majorCode)
+                                .eq(college != null, SysSchoolMajor::getCollegeId,
+                                        college == null ? 0L : college.getId())
+                                .last("limit 1"));
+                    }
+                    if (major == null && !majorName.isEmpty()) {
+                        major = majorMapper.selectOne(new LambdaQueryWrapper<SysSchoolMajor>()
+                                .eq(SysSchoolMajor::getSchoolId, schoolId)
+                                .eq(SysSchoolMajor::getName, majorName)
+                                .eq(college != null, SysSchoolMajor::getCollegeId,
+                                        college == null ? 0L : college.getId())
+                                .last("limit 1"));
+                    }
+                    if (major == null) {
+                        if (majorName.isEmpty()) {
+                            throw BizException.badRequest("专业不存在且未填写专业名称：" + majorCode);
+                        }
+                        if (college == null) {
+                            throw BizException.badRequest("专业必须填写所属二级学院：" + majorName);
+                        }
+                        major = new SysSchoolMajor();
+                        major.setSchoolId(schoolId);
+                        major.setCollegeId(college.getId());
+                        major.setName(majorName);
+                        String code = !majorCode.isEmpty() ? normalizeCode(majorCode, 32) : "";
+                        if (!code.isEmpty()) {
+                            checkMajorCodeDuplicate(schoolId, code, null);
+                        }
+                        major.setCode(code);
+                        major.setSortNo(0);
+                        majorMapper.insert(major);
+                    }
+                    if (college == null && major.getCollegeId() != null && major.getCollegeId() > 0) {
+                        college = collegeMapper.selectById(major.getCollegeId());
+                    }
+                }
+
+                String gradeCodesRaw = col(row, columns, "年级代码");
+                String gradeNamesRaw = col(row, columns, "年级名称");
+                if (gradeNamesRaw.isEmpty()) {
+                    gradeNamesRaw = col(row, columns, "适用年级");
+                }
+                List<String> gcodes = splitMulti(gradeCodesRaw);
+                List<String> gnames = splitMulti(gradeNamesRaw);
+                List<Long> gradeIds = new ArrayList<>();
+                int gn = Math.max(gcodes.size(), gnames.size());
+                for (int i = 0; i < gn; i++) {
+                    String gc = i < gcodes.size() ? gcodes.get(i) : "";
+                    String gnm = i < gnames.size() ? gnames.get(i) : "";
+                    SysGrade g = null;
+                    if (!gc.isEmpty()) {
+                        g = gradeMapper.selectOne(new LambdaQueryWrapper<SysGrade>()
+                                .in(SysGrade::getSchoolId, 0L, schoolId)
+                                .eq(SysGrade::getCode, gc).orderByAsc(SysGrade::getSchoolId).last("limit 1"));
+                    }
+                    if (g == null && !gnm.isEmpty()) {
+                        g = gradeMapper.selectOne(new LambdaQueryWrapper<SysGrade>()
+                                .in(SysGrade::getSchoolId, 0L, schoolId)
+                                .eq(SysGrade::getName, gnm).orderByAsc(SysGrade::getSchoolId).last("limit 1"));
+                    }
+                    if (g == null) {
+                        throw BizException.badRequest("年级不存在：" + (gnm.isEmpty() ? gc : gnm));
+                    }
+                    if (!gradeIds.contains(g.getId())) {
+                        gradeIds.add(g.getId());
+                    }
+                }
+
+                String courseCode = col(row, columns, "课程号");
+                String courseName = col(row, columns, "课程名称");
+                String term = col(row, columns, "学期");
+                String teacher = col(row, columns, "授课教师");
+                String isbn = normalizeIsbn(col(row, columns, "教材ISBN"));
+                if (isbn.isEmpty()) {
+                    isbn = normalizeIsbn(col(row, columns, "ISBN"));
+                }
+                String title = col(row, columns, "教材名称");
+                String author = col(row, columns, "作者");
+                String publisher = col(row, columns, "出版社");
+                String edition = col(row, columns, "版次");
+                String priceRaw = col(row, columns, "定价");
+                String bindType = normalizeBindType(col(row, columns, "绑定类型"));
 
                 if (courseCode.isEmpty()) {
                     throw BizException.badRequest("课程号不能为空");
@@ -1610,22 +2399,6 @@ public class AcademicService {
                 }
                 if (!isValidIsbn13(isbn)) {
                     throw BizException.badRequest("教材 ISBN 不合法（需 13 位且校验位正确）：" + isbn);
-                }
-                List<Long> gradeIds = new ArrayList<>();
-                if (!gradeNames.isEmpty()) {
-                    for (String part : gradeNames.split("[,，、;；]")) {
-                        String gn = part.trim();
-                        if (gn.isEmpty()) {
-                            continue;
-                        }
-                        SysGrade g = gradesByName.get(gn);
-                        if (g == null) {
-                            throw BizException.badRequest("年级不存在：" + gn);
-                        }
-                        if (!gradeIds.contains(g.getId())) {
-                            gradeIds.add(g.getId());
-                        }
-                    }
                 }
                 SysTextbook book = textbookMapper.selectOne(new LambdaQueryWrapper<SysTextbook>()
                         .eq(SysTextbook::getIsbn13, isbn).last("limit 1"));
@@ -1646,26 +2419,28 @@ public class AcademicService {
                     textbookMapper.insert(book);
                 }
                 SysCourse course = courseMapper.selectOne(new LambdaQueryWrapper<SysCourse>()
-                        .eq(SysCourse::getSchoolId, scope.schoolId)
+                        .eq(SysCourse::getSchoolId, schoolId)
                         .eq(SysCourse::getCode, courseCode).last("limit 1"));
                 if (course == null) {
                     if (courseName.isEmpty()) {
                         throw BizException.badRequest("课程不存在且未填写课程名称：" + courseCode);
                     }
                     course = new SysCourse();
-                    course.setSchoolId(scope.schoolId);
+                    course.setSchoolId(schoolId);
                     course.setCode(courseCode);
                     course.setName(courseName);
-                    course.setCollege(scope.restricted ? scope.collegeName : college);
-                    course.setMajor("");
+                    course.setCollege(college == null ? "" : college.getName());
+                    course.setCollegeId(college == null ? 0L : college.getId());
+                    course.setMajor(major == null ? "" : major.getName());
+                    course.setMajorId(major == null ? 0L : major.getId());
                     course.setTerm(term);
                     course.setTeacher(teacher);
                     course.setCredit(BigDecimal.ZERO);
                     course.setStatus("ENABLED");
                     courseMapper.insert(course);
                 } else {
-                    if (scope.restricted && (course.getCollege() == null
-                            || !course.getCollege().equals(scope.collegeName))) {
+                    if (scope.restricted && college != null
+                            && !matchesCollege(course, college.getId(), college.getName())) {
                         throw BizException.forbidden("只能导入本学院课程：" + courseCode);
                     }
                     boolean changed = false;
@@ -1673,8 +2448,14 @@ public class AcademicService {
                         course.setName(courseName);
                         changed = true;
                     }
-                    if (!college.isEmpty() && !scope.restricted && !college.equals(course.getCollege())) {
-                        course.setCollege(college);
+                    if (college != null && !college.getId().equals(course.getCollegeId())) {
+                        course.setCollegeId(college.getId());
+                        course.setCollege(college.getName());
+                        changed = true;
+                    }
+                    if (major != null && !major.getId().equals(course.getMajorId())) {
+                        course.setMajorId(major.getId());
+                        course.setMajor(major.getName());
                         changed = true;
                     }
                     if (!term.isEmpty() && !term.equals(course.getTerm())) {
@@ -1735,10 +2516,65 @@ public class AcademicService {
         return result;
     }
 
+    private Map<String, Integer> headerColumns(List<String> header) {
+        Map<String, Integer> map = new LinkedHashMap<>();
+        for (int i = 0; i < header.size(); i++) {
+            if (header.get(i) != null) {
+                map.putIfAbsent(header.get(i).trim(), i);
+            }
+        }
+        return map;
+    }
+
+    private Map<String, Integer> legacyColumns() {
+        Map<String, Integer> map = new LinkedHashMap<>();
+        map.put("课程号", 0);
+        map.put("课程名称", 1);
+        map.put("学院", 2);
+        map.put("学院名称", 2);
+        map.put("二级学院名称", 2);
+        map.put("学期", 3);
+        map.put("适用年级", 4);
+        map.put("年级名称", 4);
+        map.put("授课教师", 5);
+        map.put("教材ISBN", 6);
+        map.put("教材名称", 7);
+        map.put("作者", 8);
+        map.put("出版社", 9);
+        map.put("版次", 10);
+        map.put("定价", 11);
+        map.put("绑定类型", 12);
+        return map;
+    }
+
+    private static String col(List<String> row, Map<String, Integer> columns, String name) {
+        Integer idx = columns.get(name);
+        return idx == null ? "" : cell(row, idx).trim();
+    }
+
+    private static List<String> splitMulti(String raw) {
+        List<String> out = new ArrayList<>();
+        if (raw == null || raw.isBlank()) {
+            return out;
+        }
+        for (String part : raw.split("[,，、;；]")) {
+            String p = part.trim();
+            if (!p.isEmpty()) {
+                out.add(p);
+            }
+        }
+        return out;
+    }
+
     private static boolean looksLikeHeader(List<String> row) {
         for (String c : row) {
-            if (c != null && (c.contains("课程号") || c.trim().equalsIgnoreCase("isbn")
-                    || c.contains("教材ISBN"))) {
+            if (c == null) {
+                continue;
+            }
+            String v = c.trim();
+            if (v.contains("课程号") || v.equalsIgnoreCase("isbn") || v.contains("教材ISBN")
+                    || v.equals("学校代码") || v.equals("学校名称") || v.equals("年级代码")
+                    || v.equals("二级学院代码")) {
                 return true;
             }
         }

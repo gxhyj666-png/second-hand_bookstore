@@ -12,7 +12,9 @@ import org.springframework.transaction.annotation.Transactional;
 import java.math.BigDecimal;
 import java.time.LocalDate;
 import java.time.LocalDateTime;
+import java.util.HashMap;
 import java.util.List;
+import java.util.Map;
 
 /**
  * 首次启动灌入演示数据（幂等：sys_user 非空即跳过）。
@@ -31,6 +33,38 @@ public class DataInitializer implements CommandLineRunner {
     /** 演示商品序号，用于挑选 demo/books/<序号>/ 下那套实拍图 */
     private int listingSeq = 0;
 
+    /** 演示专业 → 教育部本科专业代码（2020 版专业目录），播种/迁移老库时回填 sys_school_major.code。 */
+    private static final Map<String, String> MAJOR_CODES = Map.ofEntries(
+            Map.entry("工业工程", "120701"), Map.entry("物流管理", "120601"), Map.entry("物流工程", "120602"),
+            Map.entry("大数据管理与应用", "120108T"), Map.entry("财务管理", "120204"),
+            Map.entry("人力资源管理", "120206"), Map.entry("旅游管理与服务教育", "120904T"),
+            Map.entry("航空服务艺术与管理", "130208T"), Map.entry("播音与主持艺术", "130309"),
+            Map.entry("酒店管理", "120902"), Map.entry("智能制造工程", "080213T"),
+            Map.entry("机械电子工程", "080204"), Map.entry("材料成型及控制工程", "080203"),
+            Map.entry("机械设计制造及其自动化", "080202"), Map.entry("人工智能", "080717T"),
+            Map.entry("通信工程", "080703"), Map.entry("电子信息工程", "080701"),
+            Map.entry("自动化", "080801"), Map.entry("测控技术与仪器", "080301"),
+            Map.entry("新能源汽车工程", "080216T"), Map.entry("车辆工程", "080207"),
+            Map.entry("汽车服务工程", "080208"), Map.entry("建筑环境与能源应用工程", "081002"),
+            Map.entry("能源与动力工程", "080501"), Map.entry("工程管理", "120103"),
+            Map.entry("安全工程", "082901"), Map.entry("软件工程", "080902"),
+            Map.entry("计算机科学与技术", "080901"), Map.entry("空间信息与数字技术", "080908T"),
+            Map.entry("物联网工程", "080905"), Map.entry("商务英语", "050262"),
+            Map.entry("汉语国际教育", "050103"), Map.entry("国际商务", "120205"),
+            Map.entry("数字媒体艺术", "130508"), Map.entry("视觉传达设计", "130502"),
+            Map.entry("产品设计", "130504"), Map.entry("数据科学与大数据技术", "080910T"),
+            Map.entry("无人驾驶航空器系统工程", "082009T"), Map.entry("飞行器质量与可靠性", "082006T"),
+            Map.entry("飞行器制造工程", "082003"), Map.entry("飞行器动力工程", "082004"),
+            Map.entry("信息安全", "080904K"), Map.entry("会计学", "120203K"),
+            Map.entry("市场营销", "120202"), Map.entry("金融学", "020301K"),
+            Map.entry("国际经济与贸易", "020401"), Map.entry("工商管理", "120201K"));
+
+    /** 平台通用年级 → 年级编码（01-09，教育部学制阶段顺序）。 */
+    private static final String[][] GRADE_CODES = {
+            {"大一", "01"}, {"大二", "02"}, {"大三", "03"}, {"大四", "04"},
+            {"研一", "05"}, {"研二", "06"}, {"研三", "07"}, {"博士", "08"}, {"博士后", "09"}
+    };
+
     public DataInitializer(JdbcTemplate jdbc, com.textbook.loop.config.AppProps props) {
         this.jdbc = jdbc;
         this.uploadRoot = java.nio.file.Paths.get(props.getUploadDir()).toAbsolutePath().normalize();
@@ -45,6 +79,7 @@ public class DataInitializer implements CommandLineRunner {
             migrateOrderCollect();
             migrateListingBookMeta();
             migratePickupPointOwner();
+            migrateV16();
             migrateRoleModel();
             migrateSchoolCatalog();
             migrateMultiSchoolDemo();
@@ -57,6 +92,7 @@ public class DataInitializer implements CommandLineRunner {
             migrateRefundRejectReason();
             migrateV14();
             migrateV15();
+            migrateV16();
             seedBaseData();
             return;
         }
@@ -204,6 +240,7 @@ public class DataInitializer implements CommandLineRunner {
         seedDemoAccountMatrix();
         migrateV14();
         migrateV15();
+        migrateV16();
         seedBaseData();
 
         log.info("示例数据初始化完成：admin/13800000001 admin123；其余账号密码 123456；团长陈班长 13800000005，接龙码 JY2026");
@@ -214,24 +251,24 @@ public class DataInitializer implements CommandLineRunner {
      * 距离排序由 SchoolService 在内存里算 Haversine，不依赖 MySQL 空间函数。
      */
     private void seedSchools() {
-        insertSchoolIfAbsent("桂林航天工业学院", "桂林", "七星区", "广西", 110.329769, 25.286951,
+        insertSchoolIfAbsent("桂林航天工业学院", "11825", "桂林", "七星区", "广西", 110.329769, 25.286951,
                 "本科二批", "UNDERGRADUATE", "", 16000);
-        insertSchoolIfAbsent("桂林电子科技大学", "桂林", "七星区", "广西", 110.356512, 25.288073,
+        insertSchoolIfAbsent("桂林电子科技大学", "10595", "桂林", "七星区", "广西", 110.356512, 25.288073,
                 "本科一批", "UNDERGRADUATE", "", 41000);
-        insertSchoolIfAbsent("深圳大学", "深圳", "南山区", "广东", 113.935917, 22.533337,
+        insertSchoolIfAbsent("深圳大学", "10590", "深圳", "南山区", "广东", 113.935917, 22.533337,
                 "本科批", "UNDERGRADUATE", "双一流", 43000);
     }
 
-    private void insertSchoolIfAbsent(String name, String city, String district, String province,
+    private void insertSchoolIfAbsent(String name, String code, String city, String district, String province,
                                       double lng, double lat, String batch, String level, String tags,
                                       int studentNum) {
         Long count = jdbc.queryForObject("select count(*) from sys_school where name=?", Long.class, name);
         if (count != null && count > 0) {
             return;
         }
-        jdbc.update("insert into sys_school (name, city, district, province, longitude, latitude, batch, level, "
-                        + "tags, student_num, status) values (?,?,?,?,?,?,?,?,?,?,?)",
-                name, city, district, province, new BigDecimal(lng), new BigDecimal(lat), batch, level, tags,
+        jdbc.update("insert into sys_school (name, code, city, district, province, longitude, latitude, batch, "
+                        + "level, tags, student_num, status) values (?,?,?,?,?,?,?,?,?,?,?,?)",
+                name, code, city, district, province, new BigDecimal(lng), new BigDecimal(lat), batch, level, tags,
                 studentNum, "ENABLED");
     }
 
@@ -260,15 +297,17 @@ public class DataInitializer implements CommandLineRunner {
         }
         int sortNo = 0;
         for (SchoolCatalog.College college : colleges) {
-            jdbc.update("insert into sys_school_college (school_id, name, sort_no) values (?,?,?)",
-                    schoolId, college.name(), sortNo++);
+            String collegeCode = String.format("%02d", sortNo + 1);
+            jdbc.update("insert into sys_school_college (school_id, name, code, sort_no) values (?,?,?,?)",
+                    schoolId, college.name(), collegeCode, sortNo++);
             long collegeId = jdbc.queryForObject(
                     "select id from sys_school_college where school_id=? and name=? order by id desc limit 1",
                     Long.class, schoolId, college.name());
             int majorSort = 0;
             for (String major : college.majors()) {
-                jdbc.update("insert into sys_school_major (school_id, college_id, name, sort_no) values (?,?,?,?)",
-                        schoolId, collegeId, major, majorSort++);
+                jdbc.update("insert into sys_school_major (school_id, college_id, name, code, sort_no) "
+                                + "values (?,?,?,?,?)",
+                        schoolId, collegeId, major, MAJOR_CODES.getOrDefault(major, ""), majorSort++);
             }
         }
     }
@@ -695,9 +734,24 @@ public class DataInitializer implements CommandLineRunner {
     /** 多校种子：课程挂在指定学校下，前端切换学校后课程/教材/商品才有内容 */
     private long course(long schoolId, String code, String name, String college, String major, String term,
                         String teacher, BigDecimal credit) {
-        jdbc.update("insert into sys_course (school_id, code, name, college, major, term, teacher, credit, status) "
-                + "values (?,?,?,?,?,?,?,?,?)", schoolId, code, name, college, major, term, teacher, credit, "ENABLED");
+        long collegeId = resolveDirectoryId("sys_school_college", schoolId, college);
+        long majorId = notBlank(major) ? resolveDirectoryId("sys_school_major", schoolId, major) : 0L;
+        jdbc.update("insert into sys_course (school_id, code, name, college, college_id, major, major_id, term, "
+                        + "teacher, credit, status) values (?,?,?,?,?,?,?,?,?,?,?)",
+                schoolId, code, name, college == null ? "" : college, collegeId, major == null ? "" : major,
+                majorId, term, teacher, credit, "ENABLED");
         return jdbc.queryForObject("select id from sys_course where code = ?", Long.class, code);
+    }
+
+    /** 按学校 + 名称找学院/专业 id，找不到返回 0（课程/绑定里 0 表示未关联）。 */
+    private long resolveDirectoryId(String table, long schoolId, String name) {
+        if (!notBlank(name)) {
+            return 0L;
+        }
+        List<Long> ids = jdbc.queryForList(
+                "select id from " + table + " where school_id=? and name=? and deleted=0 order by id limit 1",
+                Long.class, schoolId, name.trim());
+        return ids.isEmpty() ? 0L : ids.get(0);
     }
 
     private long book(String isbn13, String title, String author, String publisher, String edition, int year,
@@ -967,6 +1021,117 @@ public class DataInitializer implements CommandLineRunner {
         createIndexQuietly("sys_academic_apply", "sys_academic_apply_idx_status", "status, created_at");
     }
 
+    /**
+     * v1.16 逐级定位：学校/学院/专业/年级编码 + 课程挂学院/专业 id。
+     * 幂等补列后回填演示数据（学校代码、平台年级代码、专业代码、学院序号码、课程 college_id/major_id），
+     * 老库升级不需要重新灌种子。
+     */
+    private void migrateV16() {
+        try {
+            addColumnIfMissing("sys_school", "code",
+                    "alter table sys_school add column code varchar(32) not null default ''");
+            addColumnIfMissing("sys_school_college", "code",
+                    "alter table sys_school_college add column code varchar(32) not null default ''");
+            addColumnIfMissing("sys_school_major", "code",
+                    "alter table sys_school_major add column code varchar(32) not null default ''");
+            addColumnIfMissing("sys_grade", "code",
+                    "alter table sys_grade add column code varchar(16) not null default ''");
+            addColumnIfMissing("sys_course", "college_id",
+                    "alter table sys_course add column college_id bigint not null default 0");
+            addColumnIfMissing("sys_course", "major_id",
+                    "alter table sys_course add column major_id bigint not null default 0");
+        } catch (RuntimeException e) {
+            log.warn("v1.6 补列跳过：{}", e.getMessage());
+            return;
+        }
+        try {
+            backfillSchoolCodes();
+            backfillGradeCodes();
+            backfillMajorCodes();
+            backfillCollegeCodes();
+            backfillCourseDirectoryIds();
+        } catch (RuntimeException e) {
+            log.warn("v1.6 编码回填跳过：{}", e.getMessage());
+        }
+    }
+
+    private void backfillSchoolCodes() {
+        int n = 0;
+        for (String[] row : new String[][]{{"桂林航天工业学院", "11825"}, {"桂林电子科技大学", "10595"},
+                {"深圳大学", "10590"}}) {
+            n += jdbc.update("update sys_school set code=? where name=? and (code is null or code='')",
+                    row[1], row[0]);
+        }
+        if (n > 0) {
+            log.info("v1.6 回填学校代码 {} 条", n);
+        }
+    }
+
+    private void backfillGradeCodes() {
+        int n = 0;
+        for (String[] pair : GRADE_CODES) {
+            n += jdbc.update("update sys_grade set code=? where name=? and (code is null or code='')",
+                    pair[1], pair[0]);
+        }
+        if (n > 0) {
+            log.info("v1.6 回填年级代码 {} 条", n);
+        }
+    }
+
+    private void backfillMajorCodes() {
+        int n = 0;
+        for (Map.Entry<String, String> e : MAJOR_CODES.entrySet()) {
+            n += jdbc.update("update sys_school_major set code=? where name=? and (code is null or code='')",
+                    e.getValue(), e.getKey());
+        }
+        if (n > 0) {
+            log.info("v1.6 回填专业代码 {} 条", n);
+        }
+    }
+
+    private void backfillCollegeCodes() {
+        List<Long> schoolIds = jdbc.queryForList("select distinct school_id from sys_school_college", Long.class);
+        int n = 0;
+        for (Long schoolId : schoolIds) {
+            List<Long> collegeIds = jdbc.queryForList(
+                    "select id from sys_school_college where school_id=? and (code is null or code='') "
+                            + "order by sort_no, id", Long.class, schoolId);
+            for (Long collegeId : collegeIds) {
+                String code = String.format("%02d", n + 1);
+                n += jdbc.update("update sys_school_college set code=? where id=?", code, collegeId);
+            }
+        }
+        if (n > 0) {
+            log.info("v1.6 回填学院编码 {} 条", n);
+        }
+    }
+
+    private void backfillCourseDirectoryIds() {
+        List<Map<String, Object>> rows = jdbc.queryForList(
+                "select id, school_id, college, major, college_id, major_id from sys_course "
+                        + "where (college_id is null or college_id=0 or major_id is null or major_id=0) and deleted=0");
+        int n = 0;
+        for (Map<String, Object> row : rows) {
+            long courseId = ((Number) row.get("id")).longValue();
+            long schoolId = ((Number) row.get("school_id")).longValue();
+            String college = row.get("college") == null ? "" : String.valueOf(row.get("college"));
+            String major = row.get("major") == null ? "" : String.valueOf(row.get("major"));
+            long collegeId = row.get("college_id") == null ? 0L : ((Number) row.get("college_id")).longValue();
+            long majorId = row.get("major_id") == null ? 0L : ((Number) row.get("major_id")).longValue();
+            if (collegeId <= 0) {
+                collegeId = resolveDirectoryId("sys_school_college", schoolId, college);
+            }
+            if (majorId <= 0 && notBlank(major)) {
+                majorId = resolveDirectoryId("sys_school_major", schoolId, major);
+            }
+            n += jdbc.update("update sys_course set college_id=?, major_id=? where id=?",
+                    collegeId, majorId, courseId);
+        }
+        if (n > 0) {
+            log.info("v1.6 回填课程学院/专业关联 {} 条", n);
+        }
+    }
+
     /** 学校标签扩到 255、学校介绍改大文本（富文本 HTML）：H2 用 alter column，MySQL 用 modify column。 */
     private void widenSchoolColumns() {
         try {
@@ -1024,8 +1189,8 @@ public class DataInitializer implements CommandLineRunner {
             String[] names = {"大一", "大二", "大三", "大四", "研一", "研二", "研三", "博士", "博士后"};
             if (grades == null || grades == 0) {
                 for (int i = 0; i < names.length; i++) {
-                    jdbc.update("insert into sys_grade (school_id, name, sort, status) values (?,?,?,?)",
-                            0L, names[i], i + 1, "ENABLED");
+                    jdbc.update("insert into sys_grade (school_id, name, code, sort, status) values (?,?,?,?,?)",
+                            0L, names[i], GRADE_CODES[i][1], i + 1, "ENABLED");
                 }
                 log.info("v1.5 种子：平台通用年级 " + names.length + " 条");
             } else {
@@ -1033,8 +1198,8 @@ public class DataInitializer implements CommandLineRunner {
                     Long exists = jdbc.queryForObject("select count(*) from sys_grade where school_id=0 and name=? and deleted=0",
                             Long.class, names[i]);
                     if (exists == null || exists == 0) {
-                        jdbc.update("insert into sys_grade (school_id, name, sort, status) values (?,?,?,?)",
-                                0L, names[i], i + 1, "ENABLED");
+                        jdbc.update("insert into sys_grade (school_id, name, code, sort, status) values (?,?,?,?,?)",
+                                0L, names[i], GRADE_CODES[i][1], i + 1, "ENABLED");
                     }
                 }
             }

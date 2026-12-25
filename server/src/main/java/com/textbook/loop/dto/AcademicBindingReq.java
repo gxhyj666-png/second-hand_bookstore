@@ -15,7 +15,9 @@ public class AcademicBindingReq {
     private Long courseId;
     private String courseCode;
     private String courseName;
+    private Long collegeId;
     private String college;
+    private Long majorId;
     private String major;
     private String term;
     private String teacher;
