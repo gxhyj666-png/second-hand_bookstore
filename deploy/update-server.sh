@@ -868,6 +868,8 @@ UPDATE sys_course c SET college_id=COALESCE((SELECT MIN(k.id) FROM sys_school_co
   WHERE c.college_id IS NULL OR c.college_id=0;
 UPDATE sys_course c SET major_id=COALESCE((SELECT MIN(m.id) FROM sys_school_major m WHERE m.school_id=c.school_id AND m.name=c.major AND m.deleted=0),0)
   WHERE (c.major_id IS NULL OR c.major_id=0) AND c.major IS NOT NULL AND c.major<>'';
+DELETE FROM sys_course_grade WHERE grade_id IN (SELECT id FROM sys_grade WHERE school_id=0 AND name='研究生' AND (code IS NULL OR code=''));
+UPDATE sys_grade SET deleted=1, status='DISABLED' WHERE school_id=0 AND name='研究生' AND (code IS NULL OR code='');
 SQL
 
 echo "[5/8] 构建并启动容器（含前端，约 5-10 分钟）"

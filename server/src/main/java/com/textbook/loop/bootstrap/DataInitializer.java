@@ -1047,6 +1047,14 @@ public class DataInitializer implements CommandLineRunner {
         try {
             backfillSchoolCodes();
             backfillGradeCodes();
+            // 旧版本平台年级「研究生」已被研一/研二/研三替代，无编码，清理其绑定并软删避免出现在逐级定位里
+            jdbc.update("delete from sys_course_grade where grade_id in "
+                    + "(select id from sys_grade where school_id=0 and name='研究生' and (code is null or code=''))");
+            int legacy = jdbc.update("update sys_grade set deleted=1, status='DISABLED' "
+                    + "where school_id=0 and name='研究生' and (code is null or code='')");
+            if (legacy > 0) {
+                log.info("v1.6 软删旧平台年级「研究生」{} 条", legacy);
+            }
             backfillMajorCodes();
             backfillCollegeCodes();
             backfillCourseDirectoryIds();
