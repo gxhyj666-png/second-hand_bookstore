@@ -84,7 +84,9 @@ services:
       - server
     environment:
       # 有证书时容器自动切到 HTTPS（证书由 deploy/enable-https.sh 用 Let's Encrypt 签发）
+      # 域名未备案被拦截时优先用 IP 证书：https://<HTTPS_IP>/（Let's Encrypt IP 证书，约 6 天）
       HTTPS_DOMAIN: ${HTTPS_DOMAIN:-}
+      HTTPS_IP: ${HTTPS_IP:-}
     ports:
       - "80:80"
       - "443:443"

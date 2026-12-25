@@ -15,9 +15,10 @@ RUN pnpm build
 
 FROM nginx:1.27-alpine
 COPY --from=build /app/dist /usr/share/nginx/html
-# 两份配置：http 与 https。启动时由 entrypoint 根据证书是否存在选一份写进 conf.d
+# 三份配置：http、域名 https、IP 证书 https。启动时由 entrypoint 根据证书是否存在选一份写进 conf.d
 COPY nginx.conf /etc/nginx/templates/http.conf
 COPY nginx-https.conf /etc/nginx/templates/https.conf
+COPY nginx-https-ip.conf /etc/nginx/templates/https-ip.conf
 COPY docker-entrypoint.sh /docker-entrypoint-tl.sh
 RUN chmod +x /docker-entrypoint-tl.sh
 EXPOSE 80 443

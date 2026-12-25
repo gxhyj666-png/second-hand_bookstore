@@ -101,7 +101,7 @@ app:
   want-boost-price: ${APP_WANT_BOOST_PRICE:2.00}
   want-boost-days: ${APP_WANT_BOOST_DAYS:3}
   # 线上 Web 基础地址（运营推广二维码链接拼接用）
-  web-base-url: ${APP_WEB_BASE_URL:https://114-55-1-139.sslip.io}
+  web-base-url: ${APP_WEB_BASE_URL:https://114.55.1.139}
 
 logging:
   level:

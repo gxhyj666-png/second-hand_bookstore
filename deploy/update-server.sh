@@ -844,26 +844,44 @@ case "$WEB" in
 esac
 [ "$ADMIN" = "200" ] || fail E_ADMIN "后台返回 $ADMIN"
 
+HTTPS_IP_VALUE=$(grep -E '^HTTPS_IP=' "$REPO_DIR/.env" 2>/dev/null | head -n1 | cut -d= -f2- | tr -d '\r' || true)
 HTTPS_DOMAIN_VALUE=$(grep -E '^HTTPS_DOMAIN=' "$REPO_DIR/.env" 2>/dev/null | head -n1 | cut -d= -f2- | tr -d '\r' || true)
-if [ -n "$HTTPS_DOMAIN_VALUE" ]; then
+# 优先验证 IP 证书（sslip.io 域名未备案会被阿里云拦截）；没有 IP 证书时再看域名证书
+HTTPS_HOST=""
+if [ -n "$HTTPS_IP_VALUE" ] && [ -f "/opt/letsencrypt/live/ip-$HTTPS_IP_VALUE/fullchain.pem" ]; then
+  HTTPS_HOST="$HTTPS_IP_VALUE"
+  openssl x509 -in "/opt/letsencrypt/live/ip-$HTTPS_IP_VALUE/fullchain.pem" -noout -checkend 86400 >/dev/null 2>&1 \
+    || echo "WARN IP 证书将在 24 小时内过期，请检查 /opt/renew-cert.sh 与 crontab"
+elif [ -n "$HTTPS_DOMAIN_VALUE" ] && [ -f "/opt/letsencrypt/live/$HTTPS_DOMAIN_VALUE/fullchain.pem" ]; then
+  HTTPS_HOST="$HTTPS_DOMAIN_VALUE"
+elif [ -n "$HTTPS_IP_VALUE" ]; then
+  echo "WARN 已配置 HTTPS_IP=$HTTPS_IP_VALUE 但未找到 IP 证书，web 将回退 HTTP"
+fi
+if [ -n "$HTTPS_HOST" ]; then
   # web 容器刚重建时 nginx 可能还没开始监听（实测出现过 000 的假阴性），重试最多 10 次、每次 3 秒
   HTTPS_CODE=""
   CORS_CODE=""
   for _try in $(seq 1 10); do
-    HTTPS_CODE=$(curl -s -o /dev/null -w '%{http_code}' "https://$HTTPS_DOMAIN_VALUE/" || true)
+    HTTPS_CODE=$(curl -s -o /dev/null -w '%{http_code}' "https://$HTTPS_HOST/" || true)
     if [ "$HTTPS_CODE" = "200" ]; then
       # 同源 CORS 自检：带 Origin 的 GET 不能被 SameOriginCorsFilter 拦成 403
-      # 必须走 https 域名（80 已 301 到 https），用 127.0.0.1 会被跳转成 301
-      CORS_CODE=$(curl -s -o /dev/null -w '%{http_code}' -H "Origin: https://$HTTPS_DOMAIN_VALUE" \
-        "https://$HTTPS_DOMAIN_VALUE/api/v1/listings?page=1&size=1" || true)
+      # 必须走 https（80 已 301 到 https），用 127.0.0.1 会被跳转成 301
+      CORS_CODE=$(curl -s -o /dev/null -w '%{http_code}' \
+        -H "Origin: https://$HTTPS_HOST" \
+        "https://$HTTPS_HOST/api/v1/listings?page=1&size=1" || true)
       [ "$CORS_CODE" = "200" ] && break
     fi
     sleep 3
   done
-  [ "$HTTPS_CODE" = "200" ] || fail E_HTTPS "https://$HTTPS_DOMAIN_VALUE/ 返回 $HTTPS_CODE"
+  [ "$HTTPS_CODE" = "200" ] || fail E_HTTPS "https://$HTTPS_HOST/ 返回 $HTTPS_CODE"
   [ "$CORS_CODE" = "200" ] || fail E_CORS "带 Origin 的同源请求被拦（$CORS_CODE）"
 else
   HTTPS_CODE="off"
+fi
+# 幂等安装证书续期 crontab（IP 证书约 6 天有效，每天 3:17 检查续期）
+if ! crontab -l 2>/dev/null | grep -q '/opt/renew-cert.sh'; then
+  (crontab -l 2>/dev/null || true; echo "17 3 * * * bash /opt/renew-cert.sh >> /var/log/tl-cert.log 2>&1") | crontab - \
+    && echo "已安装证书续期 crontab" || echo "WARN 安装证书续期 crontab 失败，请手动添加"
 fi
 LOGIN=$(curl -s -X POST http://127.0.0.1:8088/v1/auth/login \
   -H 'Content-Type: application/json' \
