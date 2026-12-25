@@ -1,7 +1,7 @@
 # AGENTS.md — 同窗书项目记忆与协作约定
 
 > 任何 AI 助手（或第一次接手的人）在动代码前，**先读完本文件**，再读 `docs/09-项目状态与交接.md`。
-> 本文件是"项目宪法"：写清楚这是什么、怎么跑、改哪里、别踩哪些坑。最后更新：2026-12-23。
+> 本文件是"项目宪法"：写清楚这是什么、怎么跑、改哪里、别踩哪些坑。最后更新：2026-12-25。
 
 ## 1. 这是什么
 
@@ -218,6 +218,8 @@ powershell -NoProfile -ExecutionPolicy Bypass -File tools\gen-demo-media.ps1
     - 教材禁删：`AdminService.deleteTextbook` 先 `listingMapper.selectCount(textbook_id=id)>0` 抛 40900「该教材已被 N 件商品引用，无法删除」，否则 `courseTextbookMapper.hardDeleteByTextbookId` 后删除并写 log。
     - 学校信息：`SchoolService.toView` 标签按 `,，、;；` 解析去重；`AcademicService.updateSchool` 7 参重载（保留 5 参兼容 V14FlowTest，null 保持原值）支持 `tags` 多标签与任意长度 `intro`（50000 上限）经 `RichTextSanitizer` 白名单清洗（保留 p/br/b/strong/i/em/u/h1–h4/ul/ol/li/a/img/div/span 等，去 script/style/iframe/on* 事件与 `javascript:` 链接）；`BaseDataService.saveSchool` 同步；后台 `admin/src/components/RichTextEditor.vue`（contenteditable 工具栏：标题/加粗/斜体/下划线/列表/链接/上传图片/清除）用于 `SchoolInfo.vue` 与 `basedata/Index.vue`；多标签用 `el-select multiple allow-create`；`HomeView.vue` 用 v-html 渲染已清洗 intro。
     - 测试与迁移：`V15FlowTest`（4 用例）纳入 `mvnw -B test` 共 **100 条**；`DataInitializer.migrateV15()` 与 `deploy/update-server.sh` 幂等建表补列并更新表数量校验为 61；`flows.mjs` 170/170、`smoke.ps1` 18/18、`e2e-trade.ps1` 23/23、`web`/`admin` build 通过。**坑**：H2 种子 insert 不写 `intro`，`LONGTEXT NOT NULL` 会失败，必须 `NULL`；`PageResult` 是 record，访问器是 `records()` 不是 `getRecords()`；flows 在 8090 新起时须等种子完成（`GET /v1/courses` total>0）再跑，否则管理员登录/课程断言全失败。
+
+57. **选择学校弹层地区筛选改为「全国 / 省份下拉 / 城市下拉」（v1.13，2026-12-25）**：作者截图确认口径——①原「全部城市」按钮改为「全国」，点击清空省/市筛选展示全部学校；②原城市按钮改为「省份」下拉与「城市」下拉（城市随省份联动）；③省/市选项**只包含平台已有学校的 `province/city`**（不引入全国行政区划，也不保留无学校城市）；④去掉城市数量角标；⑤只改用户端首页 `web/src/views/HomeView.vue` 的「选择学校」弹层。实现：移除 `activeCity/cityOptions/pickCity` 旧城市键逻辑，新增 `activeProvince/activeCity/regionTouched`；`provinceOptions` 对 `school.list` 的 `province` 去重、`cityOptions` 仅取当前选中省份下有学校的城市；`filteredSchools` 先按省再按市过滤；打开时默认定位当前学校所在省市，用户手动选过（`regionTouched=true`）后不被覆盖；样式 `.region-filter/.region-chip/.region-select` 取代 `.city-chip*`。理由：城市平铺芯片在省份/城市变多后不可扩展，下拉联动层级清晰且不需要额外后端接口（城市数据本来就来自学校列表）。
 
 ## 8. 踩坑清单（都是实际踩过的，别再踩）
 
