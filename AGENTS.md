@@ -1,7 +1,7 @@
 # AGENTS.md — 同窗书项目记忆与协作约定
 
 > 任何 AI 助手（或第一次接手的人）在动代码前，**先读完本文件**，再读 `docs/09-项目状态与交接.md`。
-> 本文件是"项目宪法"：写清楚这是什么、怎么跑、改哪里、别踩哪些坑。最后更新：2026-12-25。
+> 本文件是"项目宪法"：写清楚这是什么、怎么跑、改哪里、别踩哪些坑。最后更新：2026-12-26。
 
 ## 1. 这是什么
 
@@ -230,6 +230,12 @@ powershell -NoProfile -ExecutionPolicy Bypass -File tools\gen-demo-media.ps1
    - 发布匹配：`ListingService.publish` 新增带 `isbn13` 的 22 参签名（旧 21 参委托传 null）；`textbookId` 为空/0 时按 ISBN-13 或书名精确匹配 `sys_textbook`，命中写 `textbookId`，匹配不上写 `textbookId=0` 并允许发布（标题必填）；显式传不存在的 `textbookId>0` 仍 40400；`ListingDetailView` 兼容 `textbook=null`；`PublishView` 允许不选教材/输入 ISBN 或书名直接发布，`ListingDetailView.vue` 加空值兜底。
    - 验证：后端 `mvnw -q -B test` 102 条 0 失败（新增 `V16FlowTest` 2 条：逐级定位/在售数量/学院专业编码、发布 ISBN/书名匹配与未匹配允许 + 课程检索兜底）；`flows.mjs` 170/170（需 mock provider 环境变量：`APP_IDENTITY_PROVIDER=mock` `APP_ISBN_PROVIDER=mock` `APP_PAY_PROVIDER=mock` `APP_SMS_PROVIDER=mock`，否则 classpath 的 `application-market-local.yml` 会走真实名/真 ISBN）、`smoke.ps1` 18/18、`e2e-trade.ps1` 23/23；web/admin build 通过、`check-clicks` 0 问题。
    - 坑：`CatalogService.directoryCourses` 的课程行必须显式带 `collegeCode/majorCode`（测试 `AssertNotNull` 会抓）；`titleOf(book, null)` 是「教材名 + 版次」；`Listings` 检索中 `courseId` 命中规则含「教材绑定到该课程」兜底。
+
+60. **广西 47 所高校与桂航 50 条虚拟教材种子 + 首页「找教材」入口（v1.15，2026-12-26）**：作者要求补齐全国高校（先广西 47 所本科/专科，公办民办、职业本科都含）、桂航 50 门课/50 本教材/50 条绑定（覆盖 11 学院 41 专业 + 9 门补充课，年级大一/大二/大三，学期 2026-2027-1）作为演示数据；首页快捷入口删除「找书」tile，原「按学院找」改名「找教材」（点进 `/find`，页内标题「找教材」）。实现：
+   - `DataInitializer`：`GX_SCHOOLS`（47 行：校名|10 位教育部学校标识码|城市|层次|标签|简介头）、`GX_CITY_COORDS`（广西 14 地市经纬度）、`GV_VIRTUAL_TEXTBOOKS`（50 行：VTC001~050|课程名|学院|专业|年级|绑定类型|教材名|作者|出版社|定价）；`seedGuangxiSchools()`（判重按校名或标识码，已存在的老校升级标识码为 10 位；新校 `status=ENABLED`，介绍写「排名/主管部门」）；`seedGuilinVirtualTextbooks()`（按课程号/虚拟 ISBN `978799 + 6 位序号 + EAN-13 校验位` 幂等建课程/教材/绑定/年级映射；新课程写 `college_id/major_id`）；两者在 `seedBaseData()` 末尾调用，空库与非空库启动都会执行。三所种子校 `code` 改为 10 位：桂航 `4145011825`、桂电 `4145010595`、深大 `4144010590`；`backfillSchoolCodes()` 把旧 5 位代码（11825/10595/10590）也升级为 10 位；`deploy/update-server.sh` 学校代码 UPDATE 同步。
+   - 前端：`HomeHiew.vue`（同 `web/src/views/HomeView.vue`）`tiles` 去掉 `/search` 找书 tile、只保留 `找教材 /find`；`FindView.vue` nav-bar 标题 `逐级找书` → `找教材`。
+   - 验证：`mvnw -B test` **103/103**（`V16FlowTest` 新增第 3 条 `guangxiSchoolsAndVirtualTextbooksSeeded`：广西校≥47 且编码 10 位、桂航 `4145011825`、VTC 课程 50/绑定 50/年级 50/虚拟 ISBN 50）；`flows.mjs` 170/170（8090 新库，需等 `GET /v1/courses` total>0）、`web build` 通过；本地新库实测 `schools=48`（47 广西 + 深大）、`courses=56`（桂航 6 老 + 50 虚拟，`/v1/courses` size 上限 50）。
+   - 坑：V15FlowTest 导入行学校代码必须写 `4145011825`（旧 `11825` 会被判「只能导入本校的教材与课程」）；`bindings` 按年级筛选分页前 20 条会被大量 2026-2027-1 虚拟绑定占满，按年级断言时要带 keyword 缩小范围；V14FlowTest 会改写学校 1 的 tags，新测试别断言学校 1 的标签；PowerShell `-like 'VTC*'` 取 `/v1/courses?size=100` 只拿到 50 条（`PageSizeFilter` 夹到 50）。
 
 ## 8. 踩坑清单（都是实际踩过的，别再踩）
 

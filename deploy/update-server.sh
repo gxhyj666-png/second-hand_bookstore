@@ -834,9 +834,9 @@ sys_course|college_id|BIGINT NOT NULL DEFAULT 0 COMMENT '开课学院 ID' AFTER 
 sys_course|major_id|BIGINT NOT NULL DEFAULT 0 COMMENT '适用专业 ID' AFTER major
 V16COLS
 docker exec -i tl-mysql mysql --default-character-set=utf8mb4 -uroot -proot textbook_loop >/dev/null 2>&1 <<'SQL' || fail E_DB_MIGRATE "v1.6 编码回填失败"
-UPDATE sys_school SET code='11825' WHERE name='桂林航天工业学院' AND (code IS NULL OR code='');
-UPDATE sys_school SET code='10595' WHERE name='桂林电子科技大学' AND (code IS NULL OR code='');
-UPDATE sys_school SET code='10590' WHERE name='深圳大学' AND (code IS NULL OR code='');
+UPDATE sys_school SET code='4145011825' WHERE name='桂林航天工业学院' AND (code IS NULL OR code='' OR code='11825');
+UPDATE sys_school SET code='4145010595' WHERE name='桂林电子科技大学' AND (code IS NULL OR code='' OR code='10595');
+UPDATE sys_school SET code='4144010590' WHERE name='深圳大学' AND (code IS NULL OR code='' OR code='10590');
 UPDATE sys_grade SET code=CASE name
   WHEN '大一' THEN '01' WHEN '大二' THEN '02' WHEN '大三' THEN '03' WHEN '大四' THEN '04'
   WHEN '研一' THEN '05' WHEN '研二' THEN '06' WHEN '研三' THEN '07' WHEN '博士' THEN '08'

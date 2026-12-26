@@ -65,6 +65,239 @@ public class DataInitializer implements CommandLineRunner {
             {"研一", "05"}, {"研二", "06"}, {"研三", "07"}, {"博士", "08"}, {"博士后", "09"}
     };
 
+    /**
+     * 广西 47 所高校种子（2025 年教育部全国普通高等学校名单 + 校友会 2025 广西排名）：
+     * 本科优先按排名纳入全部 41 所本科，再用校友会广西高职排名前 6 的专科补足 47 所。
+     * 列：学校名称 | 教育部学校标识码 | 所在城市 | 办学层次 | 学校标签 | 排名说明（写入学校介绍）。
+     */
+    private static final String[][] GX_SCHOOLS = {
+            // ---- 公办本科（按校友会 2025 广西大学排名，全国名次升序）----
+            {"广西大学", "4145010593", "南宁", "UNDERGRADUATE", "211,双一流,公办,本科,综合",
+                    "校友会2025广西壮族自治区大学排名第1位（全国第120名）"},
+            {"广西师范大学", "4145010602", "桂林", "UNDERGRADUATE", "公办,本科,师范",
+                    "校友会2025广西壮族自治区大学排名第2位（全国第154名）"},
+            {"桂林理工大学", "4145010596", "桂林", "UNDERGRADUATE", "公办,本科,理工",
+                    "校友会2025广西壮族自治区大学排名第3位（全国第159名）"},
+            {"广西医科大学", "4145010598", "南宁", "UNDERGRADUATE", "公办,本科,医科",
+                    "校友会2025广西壮族自治区大学排名第4位（全国第180名）"},
+            {"桂林电子科技大学", "4145010595", "桂林", "UNDERGRADUATE", "公办,本科,理工",
+                    "校友会2025广西壮族自治区大学排名第5位（全国第219名）"},
+            {"广西民族大学", "4145010608", "南宁", "UNDERGRADUATE", "公办,本科,综合",
+                    "校友会2025广西壮族自治区大学排名第6位（全国第225名）"},
+            {"南宁师范大学", "4145010603", "南宁", "UNDERGRADUATE", "公办,本科,师范",
+                    "校友会2025广西壮族自治区大学排名第7位（全国第245名）"},
+            {"广西中医药大学", "4145010600", "南宁", "UNDERGRADUATE", "公办,本科,医科",
+                    "校友会2025广西壮族自治区大学排名第8位（全国第247名）"},
+            {"广西艺术学院", "4145010607", "南宁", "UNDERGRADUATE", "公办,本科,艺术",
+                    "校友会2025广西壮族自治区大学排名第9位（全国第290名）"},
+            {"广西科技大学", "4145010594", "柳州", "UNDERGRADUATE", "公办,本科,理工",
+                    "校友会2025广西壮族自治区大学排名第10位（全国第314名）"},
+            {"桂林医科大学", "4145010601", "桂林", "UNDERGRADUATE", "公办,本科,医科",
+                    "校友会2025广西壮族自治区大学排名第11位（全国第342名）"},
+            {"广西财经学院", "4145011548", "南宁", "UNDERGRADUATE", "公办,本科,财经",
+                    "校友会2025广西壮族自治区大学排名第12位（全国第349名）"},
+            {"右江民族医学院", "4145010599", "百色", "UNDERGRADUATE", "公办,本科,医科",
+                    "校友会2025广西壮族自治区大学排名第13位（全国第353名）"},
+            {"北部湾大学", "4145011607", "钦州", "UNDERGRADUATE", "公办,本科,综合",
+                    "校友会2025广西壮族自治区大学排名第14位（全国第363名）"},
+            {"贺州学院", "4145011838", "贺州", "UNDERGRADUATE", "公办,本科,综合",
+                    "校友会2025广西壮族自治区大学排名第15位（全国第409名）"},
+            {"桂林航天工业学院", "4145011825", "桂林", "UNDERGRADUATE", "公办,本科,理工",
+                    "校友会2025广西壮族自治区大学排名第16位（全国第421名）"},
+            {"百色学院", "4145010609", "百色", "UNDERGRADUATE", "公办,本科,综合",
+                    "校友会2025广西壮族自治区大学排名第17位（全国第421名）"},
+            {"梧州学院", "4145011354", "梧州", "UNDERGRADUATE", "公办,本科,综合",
+                    "校友会2025广西壮族自治区大学排名第18位（全国第421名）"},
+            {"玉林师范学院", "4145010606", "玉林", "UNDERGRADUATE", "公办,本科,师范",
+                    "校友会2025广西壮族自治区大学排名第19位（全国第421名）"},
+            {"河池学院", "4145010605", "河池", "UNDERGRADUATE", "公办,本科,综合",
+                    "校友会2025广西壮族自治区大学排名第20位（全国第441名）"},
+            {"广西民族师范学院", "4145010604", "崇左", "UNDERGRADUATE", "公办,本科,师范",
+                    "校友会2025广西壮族自治区大学排名第21位（全国第441名）"},
+            {"桂林旅游学院", "4145011837", "桂林", "UNDERGRADUATE", "公办,本科,财经",
+                    "校友会2025广西壮族自治区大学排名第22位（全国第475名）"},
+            {"广西职业师范学院", "4145014684", "南宁", "UNDERGRADUATE", "公办,本科,师范",
+                    "校友会2025广西壮族自治区大学排名第23位（全国第508名）"},
+            {"广西科技师范学院", "4145011546", "来宾", "UNDERGRADUATE", "公办,本科,师范",
+                    "校友会2025广西壮族自治区大学排名第24位（全国第508名）"},
+            {"广西警察学院", "4145013520", "南宁", "UNDERGRADUATE", "公办,本科,政法",
+                    "校友会2025广西壮族自治区大学排名第25位（全国第510名）"},
+            {"桂林师范学院", "4145011671", "桂林", "UNDERGRADUATE", "公办,本科,师范",
+                    "2025年经教育部批准设置为本科院校，校友会2025榜单暂未收录"},
+            // ---- 职业本科（校友会 2025 广西职业技术大学排名）----
+            {"广西城市职业大学", "4145013920", "崇左", "UNDERGRADUATE", "民办,本科,理工",
+                    "校友会2025广西壮族自治区职业技术大学排名第1位（全国第18名）"},
+            {"南宁职业技术大学", "4145011355", "南宁", "UNDERGRADUATE", "公办,本科,理工",
+                    "校友会2025广西壮族自治区职业技术大学排名第2位（全国第21名）"},
+            {"广西农业职业技术大学", "4145016205", "南宁", "UNDERGRADUATE", "公办,本科,农林",
+                    "校友会2025广西壮族自治区职业技术大学排名第3位（全国第30名）"},
+            {"柳州职业技术大学", "4145012104", "柳州", "UNDERGRADUATE", "公办,本科,理工",
+                    "校友会2025广西壮族自治区职业技术大学排名第4位（全国第32名）"},
+            // ---- 民办本科（校友会 2025 广西民办大学排名）----
+            {"广西外国语学院", "4145013830", "南宁", "UNDERGRADUATE", "民办,本科,语言",
+                    "校友会2025广西壮族自治区民办大学排名第1位（全国第75名）"},
+            {"桂林信息科技学院", "4145013644", "桂林", "UNDERGRADUATE", "民办,本科,理工",
+                    "校友会2025广西壮族自治区民办大学排名第2位（全国第76名）"},
+            {"桂林学院", "4145013641", "桂林", "UNDERGRADUATE", "民办,本科,综合",
+                    "校友会2025广西壮族自治区民办大学排名第3位（全国第78名）"},
+            {"广西民族大学相思湖学院", "4145013640", "南宁", "UNDERGRADUATE", "民办,本科,综合",
+                    "校友会2025广西壮族自治区民办大学排名第4位（全国第99名）"},
+            {"南宁师范大学师园学院", "4145013642", "南宁", "UNDERGRADUATE", "民办,本科,综合",
+                    "校友会2025广西壮族自治区民办大学排名第5位（全国第103名）"},
+            {"北海艺术设计学院", "4145013524", "北海", "UNDERGRADUATE", "民办,本科,艺术",
+                    "校友会2025广西壮族自治区民办大学排名第6位（全国第108名）"},
+            {"南宁学院", "4145011549", "南宁", "UNDERGRADUATE", "民办,本科,理工",
+                    "校友会2025广西壮族自治区民办大学排名第7位（全国第111名）"},
+            {"广西中医药大学赛恩斯新医药学院", "4145013643", "南宁", "UNDERGRADUATE", "民办,本科,医科",
+                    "校友会2025广西壮族自治区民办大学排名第7位（全国第111名）"},
+            {"南宁理工学院", "4145013645", "桂林", "UNDERGRADUATE", "民办,本科,理工",
+                    "校友会2025广西壮族自治区民办大学排名第9位（全国第113名）"},
+            {"柳州工学院", "4145013639", "柳州", "UNDERGRADUATE", "民办,本科,理工",
+                    "校友会2025广西壮族自治区民办大学排名第10位（全国第115名）"},
+            {"北京航空航天大学北海学院", "4145013890", "北海", "UNDERGRADUATE", "民办,本科,综合",
+                    "校友会2025榜单暂未收录"},
+            // ---- 专科（校友会 2025 广西高职院校排名前 6，补足 47 所）----
+            {"广西职业技术学院", "4145011773", "南宁", "JUNIOR", "公办,专科,理工",
+                    "校友会2025广西壮族自治区高职院校排名第1位（全国第12名）"},
+            {"广西理工职业技术学院", "4145014170", "崇左", "JUNIOR", "民办,专科,理工",
+                    "校友会2025广西壮族自治区高职院校排名第2位（全国第33名）"},
+            {"广西机电职业技术学院", "4145010867", "南宁", "JUNIOR", "公办,专科,理工",
+                    "校友会2025广西壮族自治区高职院校排名第3位（全国第36名）"},
+            {"北海职业学院", "4145013523", "北海", "JUNIOR", "公办,专科,综合",
+                    "校友会2025广西壮族自治区高职院校排名第4位（全国第40名）"},
+            {"广西工业职业技术学院", "4145012364", "南宁", "JUNIOR", "公办,专科,理工",
+                    "校友会2025广西壮族自治区高职院校排名第5位（全国第42名）"},
+            {"广西英华国际职业学院", "4145014026", "钦州", "JUNIOR", "民办,专科,综合",
+                    "校友会2025广西壮族自治区高职院校排名第6位（全国第44名）"}
+    };
+
+    /** 广西地级市市中心坐标（GCJ-02，用于学校列表按距离排序，没有精确到校门不影响功能）。 */
+    private static final Map<String, double[]> GX_CITY_COORDS = Map.ofEntries(
+            Map.entry("南宁", new double[]{108.320004, 22.82402}),
+            Map.entry("柳州", new double[]{109.428071, 24.326442}),
+            Map.entry("桂林", new double[]{110.299121, 25.274215}),
+            Map.entry("梧州", new double[]{111.316229, 23.472309}),
+            Map.entry("北海", new double[]{109.119254, 21.473343}),
+            Map.entry("防城港", new double[]{108.345751, 21.614703}),
+            Map.entry("钦州", new double[]{108.624175, 21.65504}),
+            Map.entry("贵港", new double[]{109.598926, 23.11153}),
+            Map.entry("玉林", new double[]{110.154393, 22.63136}),
+            Map.entry("百色", new double[]{106.616285, 23.897742}),
+            Map.entry("贺州", new double[]{111.552056, 24.414141}),
+            Map.entry("河池", new double[]{108.062105, 24.695899}),
+            Map.entry("来宾", new double[]{109.229772, 23.733766}),
+            Map.entry("崇左", new double[]{107.353926, 22.404108}));
+
+    /**
+     * 桂林航天工业学院虚拟教材种子（50 门课程 + 50 本教材 + 50 条绑定，幂等）：
+     * 覆盖 11 个二级学院的全部 41 个专业（每专业 1 门）+ 9 门补充课；年级铺 大一/大二/大三，学期 2026-2027-1。
+     * 列：课程号 | 课程名称 | 学院 | 专业 | 年级 | 绑定类型 | 教材名称 | 作者 | 出版社 | 定价。
+     * ISBN 由序号生成（978799 + 6 位序号 + 合法校验位），封面复用演示图 demo/books/1..10/cover.jpg。
+     */
+    private static final String[][] GV_VIRTUAL_TEXTBOOKS = {
+            {"VTC001", "基础工业工程", "管理学院", "工业工程", "大二", "REQUIRED",
+                    "基础工业工程（第2版）", "王明远", "机械工业出版社", "48.00"},
+            {"VTC002", "物流管理概论", "管理学院", "物流管理", "大一", "REQUIRED",
+                    "物流管理概论", "李思琪", "高等教育出版社", "42.00"},
+            {"VTC003", "物流工程导论", "管理学院", "物流工程", "大一", "REQUIRED",
+                    "物流工程导论", "张博文", "机械工业出版社", "45.00"},
+            {"VTC004", "大数据管理与应用导论", "管理学院", "大数据管理与应用", "大一", "REQUIRED",
+                    "大数据管理与应用导论", "陈晓峰", "电子工业出版社", "52.00"},
+            {"VTC005", "财务管理学", "管理学院", "财务管理", "大一", "REQUIRED",
+                    "财务管理学（第2版）", "周慧敏", "高等教育出版社", "56.00"},
+            {"VTC006", "人力资源管理", "管理学院", "人力资源管理", "大二", "REQUIRED",
+                    "人力资源管理", "赵静怡", "高等教育出版社", "49.00"},
+            {"VTC007", "旅游学概论", "航空服务与旅游管理学院", "旅游管理与服务教育", "大一", "REQUIRED",
+                    "旅游学概论", "孙雅琴", "旅游教育出版社", "38.00"},
+            {"VTC008", "民航概论", "航空服务与旅游管理学院", "航空服务艺术与管理", "大一", "REQUIRED",
+                    "民航概论", "刘志强", "中国民航出版社", "46.00"},
+            {"VTC009", "播音发声学", "航空服务与旅游管理学院", "播音与主持艺术", "大一", "REQUIRED",
+                    "播音发声学", "吴梦洁", "中国传媒大学出版社", "44.00"},
+            {"VTC010", "酒店管理概论", "航空服务与旅游管理学院", "酒店管理", "大一", "REQUIRED",
+                    "酒店管理概论", "郑海涛", "高等教育出版社", "39.00"},
+            {"VTC011", "智能制造导论", "机电工程学院", "智能制造工程", "大二", "REQUIRED",
+                    "智能制造导论", "黄建平", "机械工业出版社", "54.00"},
+            {"VTC012", "机电传动控制", "机电工程学院", "机械电子工程", "大二", "REQUIRED",
+                    "机电传动控制（第2版）", "周立新", "机械工业出版社", "51.00"},
+            {"VTC013", "材料成形技术基础", "机电工程学院", "材料成型及控制工程", "大二", "REQUIRED",
+                    "材料成形技术基础", "徐文博", "机械工业出版社", "47.00"},
+            {"VTC014", "机械设计基础", "机电工程学院", "机械设计制造及其自动化", "大二", "REQUIRED",
+                    "机械设计基础（第3版）", "马志远", "高等教育出版社", "58.00"},
+            {"VTC015", "人工智能导论", "人工智能学院", "人工智能", "大一", "REQUIRED",
+                    "人工智能导论", "朱晓明", "清华大学出版社", "53.00"},
+            {"VTC016", "通信原理", "人工智能学院", "通信工程", "大二", "REQUIRED",
+                    "通信原理（第2版）", "胡文杰", "人民邮电出版社", "59.00"},
+            {"VTC017", "信号与系统", "人工智能学院", "电子信息工程", "大二", "REQUIRED",
+                    "信号与系统", "林志超", "高等教育出版社", "57.00"},
+            {"VTC018", "自动控制原理", "人工智能学院", "自动化", "大二", "REQUIRED",
+                    "自动控制原理", "郭文强", "科学出版社", "55.00"},
+            {"VTC019", "传感器与检测技术", "人工智能学院", "测控技术与仪器", "大二", "REQUIRED",
+                    "传感器与检测技术", "何明辉", "机械工业出版社", "46.00"},
+            {"VTC020", "新能源汽车技术", "汽车工程学院", "新能源汽车工程", "大二", "REQUIRED",
+                    "新能源汽车技术", "罗志刚", "机械工业出版社", "52.00"},
+            {"VTC021", "汽车构造", "汽车工程学院", "车辆工程", "大一", "REQUIRED",
+                    "汽车构造（第2版）", "谢文涛", "人民交通出版社", "61.00"},
+            {"VTC022", "汽车服务工程导论", "汽车工程学院", "汽车服务工程", "大一", "REQUIRED",
+                    "汽车服务工程导论", "梁志明", "机械工业出版社", "43.00"},
+            {"VTC023", "传热学", "能源与建筑环境学院", "建筑环境与能源应用工程", "大二", "REQUIRED",
+                    "传热学（第2版）", "潘文博", "中国建筑工业出版社", "54.00"},
+            {"VTC024", "工程热力学", "能源与建筑环境学院", "能源与动力工程", "大二", "REQUIRED",
+                    "工程热力学", "高志远", "高等教育出版社", "50.00"},
+            {"VTC025", "工程项目管理", "能源与建筑环境学院", "工程管理", "大二", "REQUIRED",
+                    "工程项目管理", "董文静", "中国建筑工业出版社", "48.00"},
+            {"VTC026", "安全系统工程", "能源与建筑环境学院", "安全工程", "大三", "REQUIRED",
+                    "安全系统工程", "邓志强", "煤炭工业出版社", "45.00"},
+            {"VTC027", "软件工程导论", "计算机科学与工程学院", "软件工程", "大一", "REQUIRED",
+                    "软件工程导论（第2版）", "张伟明", "清华大学出版社", "49.00"},
+            {"VTC028", "操作系统", "计算机科学与工程学院", "计算机科学与技术", "大三", "REQUIRED",
+                    "操作系统概念", "李志远", "机械工业出版社", "66.00"},
+            {"VTC029", "空间信息导论", "计算机科学与工程学院", "空间信息与数字技术", "大一", "REQUIRED",
+                    "空间信息导论", "王海涛", "测绘出版社", "47.00"},
+            {"VTC030", "物联网技术导论", "计算机科学与工程学院", "物联网工程", "大一", "REQUIRED",
+                    "物联网技术导论", "陈明杰", "电子工业出版社", "50.00"},
+            {"VTC031", "商务英语阅读", "外语外贸学院", "商务英语", "大二", "REQUIRED",
+                    "商务英语阅读", "林晓雯", "外语教学与研究出版社", "41.00"},
+            {"VTC032", "汉语国际教育概论", "外语外贸学院", "汉语国际教育", "大一", "REQUIRED",
+                    "汉语国际教育概论", "刘思远", "北京大学出版社", "44.00"},
+            {"VTC033", "国际贸易实务", "外语外贸学院", "国际商务", "大一", "REQUIRED",
+                    "国际贸易实务", "陈雅婷", "对外经济贸易大学出版社", "46.00"},
+            {"VTC034", "数字媒体艺术概论", "传媒与艺术设计学院", "数字媒体艺术", "大一", "REQUIRED",
+                    "数字媒体艺术概论", "黄晓东", "清华大学出版社", "52.00"},
+            {"VTC035", "平面设计基础", "传媒与艺术设计学院", "视觉传达设计", "大一", "REQUIRED",
+                    "平面设计基础", "苏文静", "人民美术出版社", "49.00"},
+            {"VTC036", "产品设计方法学", "传媒与艺术设计学院", "产品设计", "大二", "REQUIRED",
+                    "产品设计方法学", "何思琪", "中国轻工业出版社", "47.00"},
+            {"VTC037", "数据科学导论", "理学院", "数据科学与大数据技术", "大一", "REQUIRED",
+                    "数据科学导论", "杨文博", "高等教育出版社", "55.00"},
+            {"VTC038", "无人机系统导论", "航空宇航学院", "无人驾驶航空器系统工程", "大一", "REQUIRED",
+                    "无人机系统导论", "谭志远", "航空工业出版社", "51.00"},
+            {"VTC039", "可靠性工程基础", "航空宇航学院", "飞行器质量与可靠性", "大二", "REQUIRED",
+                    "可靠性工程基础", "韦文杰", "国防工业出版社", "49.00"},
+            {"VTC040", "飞行器制造技术", "航空宇航学院", "飞行器制造工程", "大二", "REQUIRED",
+                    "飞行器制造技术", "蒙志明", "航空工业出版社", "53.00"},
+            {"VTC041", "航空发动机原理", "航空宇航学院", "飞行器动力工程", "大二", "REQUIRED",
+                    "航空发动机原理", "梁文涛", "航空工业出版社", "58.00"},
+            // ---- 9 门补充课（参考教材/跨年级）----
+            {"VTC042", "会计学基础", "管理学院", "财务管理", "大二", "REFERENCE",
+                    "会计学基础", "周晓琳", "高等教育出版社", "45.00"},
+            {"VTC043", "运筹学", "管理学院", "工业工程", "大三", "REFERENCE",
+                    "运筹学（第2版）", "张明华", "清华大学出版社", "52.00"},
+            {"VTC044", "数据结构与算法", "计算机科学与工程学院", "软件工程", "大二", "REFERENCE",
+                    "数据结构与算法", "李文博", "清华大学出版社", "59.00"},
+            {"VTC045", "计算机网络", "计算机科学与工程学院", "计算机科学与技术", "大二", "REFERENCE",
+                    "计算机网络（第2版）", "陈志强", "机械工业出版社", "56.00"},
+            {"VTC046", "数字信号处理", "人工智能学院", "电子信息工程", "大三", "REFERENCE",
+                    "数字信号处理", "黄文杰", "科学出版社", "54.00"},
+            {"VTC047", "跨文化交际", "外语外贸学院", "商务英语", "大三", "REFERENCE",
+                    "跨文化交际", "林思婷", "外语教学与研究出版社", "39.00"},
+            {"VTC048", "摄影与摄像基础", "传媒与艺术设计学院", "数字媒体艺术", "大二", "REFERENCE",
+                    "摄影与摄像基础", "何晓东", "中国摄影出版社", "48.00"},
+            {"VTC049", "民航客舱服务与管理", "航空服务与旅游管理学院", "航空服务艺术与管理", "大二", "REFERENCE",
+                    "民航客舱服务与管理", "刘雅婷", "中国民航出版社", "42.00"},
+            {"VTC050", "工程制图", "机电工程学院", "机械设计制造及其自动化", "大一", "REFERENCE",
+                    "工程制图（第2版）", "马志刚", "高等教育出版社", "46.00"}
+    };
+
     public DataInitializer(JdbcTemplate jdbc, com.textbook.loop.config.AppProps props) {
         this.jdbc = jdbc;
         this.uploadRoot = java.nio.file.Paths.get(props.getUploadDir()).toAbsolutePath().normalize();
@@ -251,12 +484,135 @@ public class DataInitializer implements CommandLineRunner {
      * 距离排序由 SchoolService 在内存里算 Haversine，不依赖 MySQL 空间函数。
      */
     private void seedSchools() {
-        insertSchoolIfAbsent("桂林航天工业学院", "11825", "桂林", "七星区", "广西", 110.329769, 25.286951,
-                "本科二批", "UNDERGRADUATE", "", 16000);
-        insertSchoolIfAbsent("桂林电子科技大学", "10595", "桂林", "七星区", "广西", 110.356512, 25.288073,
-                "本科一批", "UNDERGRADUATE", "", 41000);
-        insertSchoolIfAbsent("深圳大学", "10590", "深圳", "南山区", "广东", 113.935917, 22.533337,
+        insertSchoolIfAbsent("桂林航天工业学院", "4145011825", "桂林", "七星区", "广西", 110.329769, 25.286951,
+                "本科二批", "UNDERGRADUATE", "公办,本科,理工", 16000);
+        insertSchoolIfAbsent("桂林电子科技大学", "4145010595", "桂林", "七星区", "广西", 110.356512, 25.288073,
+                "本科一批", "UNDERGRADUATE", "公办,本科,理工", 41000);
+        insertSchoolIfAbsent("深圳大学", "4144010590", "深圳", "南山区", "广东", 113.935917, 22.533337,
                 "本科批", "UNDERGRADUATE", "双一流", 43000);
+    }
+
+    /**
+     * 广西 47 所高校种子（幂等）：按学校名或教育部学校标识码判重，已存在的老校补齐/纠正标识码，
+     * 不覆盖已有学校信息（学校介绍/标签等仍由教务端维护）。
+     */
+    private void seedGuangxiSchools() {
+        try {
+            int inserted = 0;
+            for (String[] s : GX_SCHOOLS) {
+                String name = s[0], code = s[1], city = s[2], level = s[3], tags = s[4], rank = s[5];
+                Long exists = jdbc.queryForObject(
+                        "select count(*) from sys_school where name=? or code=?", Long.class, name, code);
+                if (exists != null && exists > 0) {
+                    // 老库里的 5 位旧代码 / 空代码统一升级成教育部学校标识码（10 位）
+                    jdbc.update("update sys_school set code=? where name=? and (code is null or code='' "
+                            + "or code=?)", code, name, code.substring(5));
+                    continue;
+                }
+                double[] coord = GX_CITY_COORDS.getOrDefault(city, new double[]{108.320004, 22.82402});
+                String batch = "UNDERGRADUATE".equals(level) ? "本科批" : "专科批";
+                String intro = rank + "；主管部门："
+                        + (tags.contains("民办") ? "广西壮族自治区教育厅" : "广西壮族自治区");
+                jdbc.update("insert into sys_school (name, code, city, district, province, longitude, latitude, "
+                                + "batch, level, tags, student_num, intro, status) values (?,?,?,?,?,?,?,?,?,?,?,?,?)",
+                        name, code, city, "", "广西", BigDecimal.valueOf(coord[0]), BigDecimal.valueOf(coord[1]),
+                        batch, level, tags, 0, intro, "ENABLED");
+                inserted++;
+            }
+            if (inserted > 0) {
+                log.info("v1.17 种子：广西高校 {} 所（共 {} 条名单）", inserted, GX_SCHOOLS.length);
+            }
+        } catch (RuntimeException e) {
+            log.warn("广西高校种子跳过：{}", e.getMessage());
+        }
+    }
+
+    /**
+     * 桂航虚拟教材种子（幂等）：50 门课程 + 50 本教材 + 50 条绑定，覆盖 11 学院 41 专业，
+     * 年级大一/大二/大三，学期 2026-2027-1；已存在的课程号/ISBN/绑定不重复插。
+     */
+    private void seedGuilinVirtualTextbooks() {
+        try {
+            Long sid = jdbc.queryForObject("select id from sys_school where name='桂林航天工业学院'", Long.class);
+            if (sid == null) {
+                return;
+            }
+            long schoolId = sid;
+            int created = 0;
+            for (int i = 0; i < GV_VIRTUAL_TEXTBOOKS.length; i++) {
+                String[] r = GV_VIRTUAL_TEXTBOOKS[i];
+                String code = r[0], courseName = r[1], college = r[2], major = r[3], gradeName = r[4],
+                        bindType = r[5], bookTitle = r[6], author = r[7], publisher = r[8];
+                BigDecimal price = new BigDecimal(r[9]);
+                String isbn = virtualIsbn(i + 1);
+                long courseId = queryCourseId(schoolId, code);
+                if (courseId <= 0) {
+                    long collegeId = resolveDirectoryId("sys_school_college", schoolId, college);
+                    long majorId = resolveDirectoryId("sys_school_major", schoolId, major);
+                    jdbc.update("insert into sys_course (school_id, code, name, college, college_id, major, "
+                                    + "major_id, term, teacher, credit, status) values (?,?,?,?,?,?,?,?,?,?,?)",
+                            schoolId, code, courseName, college, collegeId, major, majorId, "2026-2027-1",
+                            "课程组", new BigDecimal("2.0"), "ENABLED");
+                    courseId = queryCourseId(schoolId, code);
+                }
+                long textbookId = textbookId(isbn);
+                if (textbookId <= 0) {
+                    String cover = "demo/books/" + ((i % 10) + 1) + "/cover.jpg";
+                    jdbc.update("insert into sys_textbook (isbn13, title, author, publisher, edition, publish_year, "
+                                    + "price, cover_url, category, status) values (?,?,?,?,?,?,?,?,?,?)",
+                            isbn, bookTitle, author, publisher, "第" + (1 + i % 3) + "版", 2024, price, cover,
+                            "专业课教材", "ENABLED");
+                    textbookId = textbookId(isbn);
+                }
+                Long bindExists = jdbc.queryForObject("select count(*) from sys_course_textbook "
+                        + "where course_id=? and textbook_id=?", Long.class, courseId, textbookId);
+                if (bindExists == null || bindExists == 0) {
+                    jdbc.update("insert into sys_course_textbook (course_id, textbook_id, bind_type, teacher, "
+                                    + "semester, source) values (?,?,?,?,?,?)",
+                            courseId, textbookId, bindType, "课程组", "2026-2027-1", "MANUAL");
+                    created++;
+                } else {
+                    jdbc.update("update sys_course_textbook set deleted=0 where course_id=? and textbook_id=?",
+                            courseId, textbookId);
+                }
+                Long gradeCount = jdbc.queryForObject("select count(*) from sys_course_grade where course_id=?",
+                        Long.class, courseId);
+                if (gradeCount == null || gradeCount == 0) {
+                    List<Long> gradeIds = jdbc.queryForList(
+                            "select id from sys_grade where school_id=0 and name=? and deleted=0 order by id limit 1",
+                            Long.class, gradeName);
+                    if (!gradeIds.isEmpty()) {
+                        jdbc.update("insert into sys_course_grade (course_id, grade_id) values (?,?)",
+                                courseId, gradeIds.get(0));
+                    }
+                }
+            }
+            if (created > 0) {
+                log.info("v1.17 种子：桂林航天工业学院虚拟教材绑定 {} 条（名单 {} 条）",
+                        created, GV_VIRTUAL_TEXTBOOKS.length);
+            }
+        } catch (RuntimeException e) {
+            log.warn("桂航虚拟教材种子跳过：{}", e.getMessage());
+        }
+    }
+
+    private long queryCourseId(long schoolId, String code) {
+        List<Long> ids = jdbc.queryForList(
+                "select id from sys_course where school_id=? and code=? and deleted=0 order by id limit 1",
+                Long.class, schoolId, code);
+        return ids.isEmpty() ? 0L : ids.get(0);
+    }
+
+    /** 生成合法的 13 位虚拟 ISBN：978799 + 6 位序号 + EAN-13 校验位。 */
+    private static String virtualIsbn(int seq) {
+        String base = String.format("978799%06d", seq);
+        int sum = 0;
+        for (int i = 0; i < 12; i++) {
+            int d = base.charAt(i) - '0';
+            sum += (i % 2 == 0 ? 1 : 3) * d;
+        }
+        int check = (10 - sum % 10) % 10;
+        return base + check;
     }
 
     private void insertSchoolIfAbsent(String name, String code, String city, String district, String province,
@@ -1065,10 +1421,10 @@ public class DataInitializer implements CommandLineRunner {
 
     private void backfillSchoolCodes() {
         int n = 0;
-        for (String[] row : new String[][]{{"桂林航天工业学院", "11825"}, {"桂林电子科技大学", "10595"},
-                {"深圳大学", "10590"}}) {
-            n += jdbc.update("update sys_school set code=? where name=? and (code is null or code='')",
-                    row[1], row[0]);
+        for (String[] row : new String[][]{{"桂林航天工业学院", "4145011825", "11825"},
+                {"桂林电子科技大学", "4145010595", "10595"}, {"深圳大学", "4144010590", "10590"}}) {
+            n += jdbc.update("update sys_school set code=? where name=? and (code is null or code='' or code=?)",
+                    row[1], row[0], row[2]);
         }
         if (n > 0) {
             log.info("v1.6 回填学校代码 {} 条", n);
@@ -1227,6 +1583,8 @@ public class DataInitializer implements CommandLineRunner {
         } catch (RuntimeException e) {
             log.warn("v1.4 种子跳过：{}", e.getMessage());
         }
+        seedGuangxiSchools();
+        seedGuilinVirtualTextbooks();
     }
 
     /** 通用补列：按 information_schema 判断列是否存在，不存在才执行 DDL（H2 / MySQL 通用）。 */

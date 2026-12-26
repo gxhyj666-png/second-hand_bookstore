@@ -235,7 +235,7 @@ class V15FlowTest {
 
         // 按年级筛选：该年级能看到，其他年级看不到
         PageResult<Map<String, Object>> byGrade = academicService.bindings(academic, null, null,
-                grade.getId(), null, 1, 20);
+                grade.getId(), code, 1, 20);
         assertTrue(byGrade.records().stream().anyMatch(r -> ((Number) r.get("bindingId")).longValue() == bindingId));
         PageResult<Map<String, Object>> otherGrade = academicService.bindings(academic, null, null,
                 grade.getId() + 9000L, null, 1, 20);
@@ -303,7 +303,7 @@ class V15FlowTest {
 
         String code = "XLS" + SEQ.incrementAndGet();
         List<List<String>> rows = List.of(List.of(
-                "11825", "桂林航天工业学院", "", "人工智能学院", "", "人工智能", "", "大二,研一",
+                "4145011825", "桂林航天工业学院", "", "人工智能学院", "", "人工智能", "", "大二,研一",
                 code, "导入课程", "2026春", "9787040396638", "高等数学（第七版）上册", "同济大学数学系",
                 "高等教育出版社", "第七版", "65.80", "必选"));
         byte[] xlsx = XlsxUtil.write("教材与课程绑定", table.get(0), rows);
@@ -336,7 +336,7 @@ class V15FlowTest {
 
         // 非法 ISBN 行进 failed 但不打断整体
         List<List<String>> badRows = List.of(List.of(
-                "11825", "桂林航天工业学院", "", "人工智能学院", "", "", "", "",
+                "4145011825", "桂林航天工业学院", "", "人工智能学院", "", "", "", "",
                 "BAD" + SEQ.incrementAndGet(), "坏行", "2026春", "1234567890123", "坏教材",
                 "", "", "", "", "必选"));
         byte[] bad = XlsxUtil.write("教材与课程绑定", table.get(0), badRows);

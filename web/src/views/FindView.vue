@@ -1,6 +1,6 @@
 <template>
   <div class="find-page">
-    <van-nav-bar title="逐级找书" left-arrow fixed placeholder safe-area-inset-top @click-left="router.back()" />
+    <van-nav-bar title="找教材" left-arrow fixed placeholder safe-area-inset-top @click-left="router.back()" />
 
     <div class="container find-body">
       <!-- 当前学校 -->

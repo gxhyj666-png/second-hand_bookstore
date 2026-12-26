@@ -370,8 +370,7 @@ const greeting = computed(() => {
 const badgeText = computed(() => (store.unread > 99 ? '99+' : String(store.unread)))
 
 const tiles = computed(() => [
-  { text: '找书', path: '/search', icon: 'search', bg: 'var(--brand-weak)', color: 'var(--brand)' },
-  { text: '按学院找', path: '/find', icon: 'cluster-o', bg: '#eef3ff', color: '#3b6fd4' },
+  { text: '找教材', path: '/find', icon: 'cluster-o', bg: '#eef3ff', color: '#3b6fd4' },
   { text: '发布', path: '/publish', icon: 'plus', bg: '#fff1ec', color: '#e6532f' },
   { text: '接龙', path: '/group-buys', icon: 'friends-o', bg: '#eef3ff', color: '#3b6fd4' },
   { text: '自提点', path: '/pickup', icon: 'location-o', bg: '#f3eefe', color: '#7a4fd0' },

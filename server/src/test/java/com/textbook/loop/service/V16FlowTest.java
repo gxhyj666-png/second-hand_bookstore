@@ -4,13 +4,18 @@ import com.baomidou.mybatisplus.core.conditions.query.LambdaQueryWrapper;
 import com.textbook.loop.common.PageResult;
 import com.textbook.loop.domain.BizListing;
 import com.textbook.loop.domain.SysCourse;
+import com.textbook.loop.domain.SysCourseGrade;
 import com.textbook.loop.domain.SysCourseTextbook;
+import com.textbook.loop.domain.SysSchool;
 import com.textbook.loop.domain.SysTextbook;
 import com.textbook.loop.domain.SysUser;
 import com.textbook.loop.dto.ListingDetailView;
 import com.textbook.loop.mapper.BizListingImageMapper;
 import com.textbook.loop.mapper.BizListingMapper;
+import com.textbook.loop.mapper.SysCourseGradeMapper;
+import com.textbook.loop.mapper.SysCourseMapper;
 import com.textbook.loop.mapper.SysCourseTextbookMapper;
+import com.textbook.loop.mapper.SysSchoolMapper;
 import com.textbook.loop.mapper.SysTextbookMapper;
 import com.textbook.loop.mapper.SysUserMapper;
 import org.junit.jupiter.api.DisplayName;
@@ -67,6 +72,12 @@ class V16FlowTest {
     private BizListingMapper listingMapper;
     @Autowired
     private BizListingImageMapper imageMapper;
+    @Autowired
+    private SysSchoolMapper schoolMapper;
+    @Autowired
+    private SysCourseMapper courseMapper;
+    @Autowired
+    private SysCourseGradeMapper courseGradeMapper;
 
     @Test
     @DisplayName("逐级定位：学校/学院/专业/年级编码 + 课程在售数量 + 按学院专业年级过滤课程")
@@ -205,5 +216,42 @@ class V16FlowTest {
                 .last("limit 1"));
         assertNotNull(u, "种子账号不存在：" + phone);
         return u.getId();
+    }
+
+    @Test
+    @DisplayName("广西 47 所高校种子与桂航 50 条虚拟教材种子幂等、编码合法")
+    void guangxiSchoolsAndVirtualTextbooksSeeded() {
+        List<SysSchool> schools = schoolMapper.selectList(
+                new LambdaQueryWrapper<SysSchool>()
+                        .eq(SysSchool::getProvince, "广西"));
+        assertTrue(schools.size() >= 47, "广西高校应有 47 所，实际 " + schools.size());
+        for (SysSchool s : schools) {
+            assertNotNull(s.getCode());
+            assertEquals(10, s.getCode().length(), "学校标识码应为 10 位：" + s.getName() + " " + s.getCode());
+            assertTrue(s.getCode().matches("\\d{10}"), "学校标识码应为数字：" + s.getName());
+        }
+        SysSchool guilin = schools.stream()
+                .filter(s -> "桂林航天工业学院".equals(s.getName())).findFirst().orElse(null);
+        assertNotNull(guilin);
+        assertEquals("4145011825", guilin.getCode());
+
+        // 虚拟教材：50 门课程 + 50 本教材 + 50 条绑定 + 年级映射
+        List<SysCourse> virtualCourses = courseMapper.selectList(new LambdaQueryWrapper<SysCourse>()
+                .eq(SysCourse::getSchoolId, SCHOOL_ID).likeRight(SysCourse::getCode, "VTC"));
+        assertEquals(50, virtualCourses.size(), "桂航虚拟课程应为 50 门");
+        List<Long> courseIds = virtualCourses.stream().map(SysCourse::getId).toList();
+        long binds = mappingMapper.selectCount(new LambdaQueryWrapper<SysCourseTextbook>()
+                .in(SysCourseTextbook::getCourseId, courseIds));
+        assertEquals(50L, binds, "虚拟课程应各有 1 条教材绑定");
+        for (SysCourse c : virtualCourses) {
+            assertTrue(c.getCollegeId() != null && c.getCollegeId() > 0, "虚拟课程应关联学院");
+            assertTrue(c.getMajorId() != null && c.getMajorId() > 0, "虚拟课程应关联专业");
+        }
+        long textbookCount = textbookMapper.selectCount(new LambdaQueryWrapper<SysTextbook>()
+                .likeRight(SysTextbook::getIsbn13, "978799"));
+        assertEquals(50L, textbookCount, "虚拟教材应为 50 本且 ISBN 校验位合法");
+        long gradeRows = courseGradeMapper.selectCount(new LambdaQueryWrapper<SysCourseGrade>()
+                .in(SysCourseGrade::getCourseId, courseIds));
+        assertEquals(50L, gradeRows, "虚拟课程应各绑定 1 个适用年级");
     }
 }
