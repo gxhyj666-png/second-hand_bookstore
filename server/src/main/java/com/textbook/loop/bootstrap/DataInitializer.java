@@ -603,6 +603,90 @@ public class DataInitializer implements CommandLineRunner {
         return ids.isEmpty() ? 0L : ids.get(0);
     }
 
+    /**
+     * 给演示账号「同学4083」（手机 18077634083）补一批在售教材商品（幂等）：
+     * 覆盖桂航 50 本虚拟教材，每本 4 件（4 种成色/价格），共 200 条；已存在的不重复插。
+     */
+    private void seedAccount4083Listings() {
+        try {
+            List<Long> sellers = jdbc.queryForList(
+                    "select id from sys_user where phone=? and deleted=0 order by id limit 1",
+                    Long.class, "18077634083");
+            if (sellers.isEmpty()) {
+                return;
+            }
+            long sellerId = sellers.get(0);
+            long schoolId = 1L;
+            String[] conditions = {"LIKE_NEW", "GOOD", "GOOD", "FAIR"};
+            String[] conditionNames = {"九成新", "八成新", "八成新", "七成新"};
+            String[] descs = {
+                    "教材正版，只翻过前面几章，内页干净无笔记，可当面验货，校内自提。",
+                    "重点章节有少量荧光笔标注，不影响阅读，附赠手写复习提纲。",
+                    "书角有轻微磨损，内页完整，适合本学期课程使用。",
+                    "有较密的课堂笔记，适合直接拿来复习，支持校内自提。"
+            };
+            BigDecimal[] factors = {
+                    new BigDecimal("0.55"), new BigDecimal("0.45"),
+                    new BigDecimal("0.62"), new BigDecimal("0.35")
+            };
+            int created = 0;
+            LocalDateTime now = LocalDateTime.now();
+            for (int i = 0; i < GV_VIRTUAL_TEXTBOOKS.length; i++) {
+                String[] r = GV_VIRTUAL_TEXTBOOKS[i];
+                String code = r[0], bookTitle = r[6];
+                long courseId = queryCourseId(schoolId, code);
+                long textbookId = textbookId(virtualIsbn(i + 1));
+                if (courseId <= 0 || textbookId <= 0) {
+                    continue;
+                }
+                List<BigDecimal> prices = jdbc.queryForList(
+                        "select price from sys_textbook where id=?", BigDecimal.class, textbookId);
+                BigDecimal original = prices.isEmpty() || prices.get(0) == null
+                        ? new BigDecimal("45.00") : prices.get(0);
+                Long exists = jdbc.queryForObject(
+                        "select count(*) from biz_listing where seller_id=? and course_id=? "
+                                + "and textbook_id=? and deleted=0",
+                        Long.class, sellerId, courseId, textbookId);
+                int have = exists == null ? 0 : exists.intValue();
+                for (int copy = have; copy < conditions.length; copy++) {
+                    int seq = ++listingSeq;
+                    String[] images = demoImages(seq);
+                    BigDecimal price = original.multiply(factors[copy]).setScale(2, java.math.RoundingMode.HALF_UP);
+                    if (price.compareTo(new BigDecimal("1.00")) < 0) {
+                        price = new BigDecimal("1.00");
+                    }
+                    String title = bookTitle + "（" + conditionNames[copy] + "）";
+                    LocalDateTime pickupTime = now.plusDays(copy + 1).withHour(10).withMinute(0)
+                            .withSecond(0).withNano(0);
+                    LocalDateTime publishedAt = now.minusHours((long) (i + copy * 3 + 1));
+                    jdbc.update("insert into biz_listing (seller_id, school_id, textbook_id, course_id, title, price, "
+                                    + "original_price, condition_level, description, cover_url, image_count, is_set, "
+                                    + "volume_count, dorm, pickup_place, pickup_time, status, view_count, favorite_count, "
+                                    + "published_at) values (?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?)",
+                            sellerId, schoolId, textbookId, courseId, title, price, original,
+                            conditions[copy], descs[copy], images[0], images.length, 0, 1,
+                            "桂航·图书馆东门自提点", "图书馆东门一楼大厅自提点（桂航）", pickupTime,
+                            "ON_SALE", 5 + (i + copy * 7) % 60, (i + copy) % 6, publishedAt);
+                    Long listingId = jdbc.queryForObject("select max(id) from biz_listing", Long.class);
+                    for (int p = 0; p < images.length; p++) {
+                        jdbc.update("insert into biz_listing_image (listing_id, url, md5, sort_no) values (?,?,?,?)",
+                                listingId, images[p], "md5-" + listingId + "-" + p, p);
+                    }
+                    jdbc.update("insert into biz_track_event (user_id, session_id, event, ref_type, ref_id, page) "
+                                    + "values (?,?,?,?,?,?)",
+                            sellerId, "seed", "PUBLISH", "LISTING", listingId, "/pages/publish/index");
+                    created++;
+                }
+            }
+            if (created > 0) {
+                log.info("v1.18 种子：同学4083 在售教材商品 {} 条（目标 {} 条）",
+                        created, GV_VIRTUAL_TEXTBOOKS.length * 4);
+            }
+        } catch (RuntimeException e) {
+            log.warn("同学4083 教材商品种子跳过：{}", e.getMessage());
+        }
+    }
+
     /** 生成合法的 13 位虚拟 ISBN：978799 + 6 位序号 + EAN-13 校验位。 */
     private static String virtualIsbn(int seq) {
         String base = String.format("978799%06d", seq);
@@ -1585,6 +1669,7 @@ public class DataInitializer implements CommandLineRunner {
         }
         seedGuangxiSchools();
         seedGuilinVirtualTextbooks();
+        seedAccount4083Listings();
     }
 
     /** 通用补列：按 information_schema 判断列是否存在，不存在才执行 DDL（H2 / MySQL 通用）。 */
