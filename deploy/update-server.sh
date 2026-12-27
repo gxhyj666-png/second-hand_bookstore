@@ -894,6 +894,7 @@ CREATE TABLE IF NOT EXISTS biz_channel_post (
   author_id BIGINT NOT NULL,
   content VARCHAR(1000) NOT NULL,
   images VARCHAR(2000) NOT NULL DEFAULT '',
+  view_count INT NOT NULL DEFAULT 0,
   like_count INT NOT NULL DEFAULT 0,
   comment_count INT NOT NULL DEFAULT 0,
   status VARCHAR(16) NOT NULL DEFAULT 'PUBLISHED',
@@ -942,6 +943,13 @@ SELECT s.id, s.name, 'SCHOOL', CONCAT(s.name, '的校园频道，分享学习与
        IF(s.status='ENABLED', 'ENABLED', 'DISABLED'), 0
 FROM sys_school s WHERE s.deleted = 0;
 SQL
+
+# v1.17.1 广场动态浏览量：老库补 view_count 列（幂等，MySQL 8 无 ADD COLUMN IF NOT EXISTS）
+PLAZA_VIEW_COL=$(docker exec tl-mysql mysql -uroot -proot textbook_loop -N -e "select count(*) from information_schema.COLUMNS where TABLE_SCHEMA='textbook_loop' and TABLE_NAME='biz_channel_post' and COLUMN_NAME='view_count'" 2>/dev/null)
+if [ "$PLAZA_VIEW_COL" = "0" ]; then
+  docker exec tl-mysql mysql --default-character-set=utf8mb4 -uroot -proot textbook_loop -e "ALTER TABLE biz_channel_post ADD COLUMN view_count INT NOT NULL DEFAULT 0 COMMENT '浏览量（进入动态详情页累加）' AFTER images" 2>/dev/null \
+    || fail E_DB_MIGRATE "广场动态浏览量补列失败"
+fi
 
 echo "[5/8] 构建并启动容器（含前端，约 5-10 分钟）"
 # 上传的图片/视频挂在宿主机 /opt/uploads，容器重建不会丢

@@ -63,6 +63,12 @@ public class PlazaController {
         return ApiResponse.ok(plazaService.posts(UserContext.currentUserIdOrNull(), channelId, page, size));
     }
 
+    /** 动态详情：每次进入详情页累加一次浏览量。 */
+    @GetMapping("/posts/{id}")
+    public ApiResponse<Map<String, Object>> detail(@PathVariable Long id) {
+        return ApiResponse.ok(plazaService.detail(UserContext.currentUserIdOrNull(), id));
+    }
+
     @PostMapping("/posts")
     public ApiResponse<Map<String, Object>> publish(@RequestBody PostReq req) {
         Long userId = UserContext.requireUserId();

@@ -1283,6 +1283,7 @@ CREATE TABLE biz_channel_post (
     author_id     BIGINT        NOT NULL COMMENT '发布者用户 ID',
     content       VARCHAR(1000) NOT NULL COMMENT '动态正文',
     images        VARCHAR(2000) NOT NULL DEFAULT '' COMMENT '图片地址，逗号分隔，最多 9 张',
+    view_count    INT           NOT NULL DEFAULT 0 COMMENT '浏览量（进入动态详情页累加）',
     like_count    INT           NOT NULL DEFAULT 0 COMMENT '点赞数',
     comment_count INT           NOT NULL DEFAULT 0 COMMENT '评论数',
     status        VARCHAR(16)   NOT NULL DEFAULT 'PUBLISHED' COMMENT 'PUBLISHED / DELETED',

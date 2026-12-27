@@ -9,6 +9,7 @@ const routes = [
   { path: '/home', name: 'home', component: () => import('@/views/HomeView.vue'), meta: { title: '同窗书' } },
   { path: '/search', name: 'search', component: () => import('@/views/SearchView.vue'), meta: { title: '找书' } },
   { path: '/plaza', name: 'plaza', component: () => import('@/views/PlazaView.vue'), meta: { title: '校园广场' } },
+  { path: '/plaza/post/:id', name: 'plazaPost', component: () => import('@/views/PlazaPostDetailView.vue'), meta: { title: '动态详情' } },
   { path: '/find', name: 'find', component: () => import('@/views/FindView.vue'), meta: { title: '逐级找书' } },
   { path: '/listing/:id', name: 'listing', component: () => import('@/views/ListingDetailView.vue'), meta: { title: '教材详情' } },
   { path: '/publish', name: 'publish', component: () => import('@/views/PublishView.vue'), meta: { title: '发布教材', auth: true } },

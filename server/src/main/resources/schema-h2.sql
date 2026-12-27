@@ -1185,6 +1185,7 @@ CREATE TABLE IF NOT EXISTS biz_channel_post (
     author_id     BIGINT        NOT NULL,
     content       VARCHAR(1000) NOT NULL,
     images        VARCHAR(2000) NOT NULL DEFAULT '',
+    view_count    INT           NOT NULL DEFAULT 0,
     like_count    INT           NOT NULL DEFAULT 0,
     comment_count INT           NOT NULL DEFAULT 0,
     status        VARCHAR(16)   NOT NULL DEFAULT 'PUBLISHED',

@@ -1522,7 +1522,8 @@ public class DataInitializer implements CommandLineRunner {
             jdbc.execute("create table if not exists biz_channel_post ("
                     + "id bigint not null auto_increment, channel_id bigint not null, author_id bigint not null, "
                     + "content varchar(1000) not null, images varchar(2000) not null default '', "
-                    + "like_count int not null default 0, comment_count int not null default 0, "
+                    + "view_count int not null default 0, like_count int not null default 0, "
+                    + "comment_count int not null default 0, "
                     + "status varchar(16) not null default 'PUBLISHED', "
                     + "created_at datetime not null default current_timestamp, "
                     + "updated_at datetime not null default current_timestamp, primary key (id))");
@@ -1541,6 +1542,12 @@ public class DataInitializer implements CommandLineRunner {
         } catch (RuntimeException e) {
             log.warn("广场建表跳过：{}", e.getMessage());
             return;
+        }
+        // v1.17.1：老库（表已存在但没有 view_count）补浏览量列；新库建表时已带该列，下面会因列已存在而跳过
+        try {
+            jdbc.execute("alter table biz_channel_post add column view_count int not null default 0");
+        } catch (RuntimeException ignored) {
+            // 列已存在
         }
         createIndexQuietly("biz_channel", "biz_channel_idx_channel_type", "type, sort_no");
         createIndexQuietly("biz_channel_post", "biz_channel_post_idx_channel_status_created",

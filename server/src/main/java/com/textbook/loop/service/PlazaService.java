@@ -363,6 +363,17 @@ public class PlazaService {
         return new PageResult<>(views, pg.getTotal(), pg.getCurrent(), pg.getSize());
     }
 
+    /** 动态详情：每次请求累加一次浏览量（view_count + 1），返回与列表一致的结构。 */
+    @Transactional
+    public Map<String, Object> detail(Long userId, Long postId) {
+        requirePost(postId);
+        postMapper.update(null, new LambdaUpdateWrapper<BizChannelPost>()
+                .eq(BizChannelPost::getId, postId)
+                .setSql("view_count = view_count + 1"));
+        BizChannelPost p = requirePost(postId);
+        return toPostViews(List.of(p), userId).get(0);
+    }
+
     @Transactional
     public Map<String, Object> publish(Long userId, Long channelId, String content, List<String> images) {
         if (channelId == null || channelId <= 0) {
@@ -400,6 +411,7 @@ public class PlazaService {
         post.setAuthorId(userId);
         post.setContent(text);
         post.setImages(imgStr);
+        post.setViewCount(0);
         post.setLikeCount(0);
         post.setCommentCount(0);
         post.setStatus("PUBLISHED");
@@ -642,6 +654,7 @@ public class PlazaService {
             m.put("authorAvatar", au == null ? "" : nz(au.getAvatar()));
             m.put("content", p.getContent() == null ? "" : p.getContent());
             m.put("images", parseImages(p.getImages()));
+            m.put("viewCount", p.getViewCount() == null ? 0 : p.getViewCount());
             m.put("likeCount", p.getLikeCount() == null ? 0 : p.getLikeCount());
             m.put("commentCount", p.getCommentCount() == null ? 0 : p.getCommentCount());
             m.put("liked", likedIds.contains(p.getId()));

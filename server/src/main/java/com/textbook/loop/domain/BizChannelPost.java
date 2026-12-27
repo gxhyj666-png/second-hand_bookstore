@@ -34,6 +34,9 @@ public class BizChannelPost implements Serializable {
     /** 图片地址，逗号分隔，最多 9 张 */
     private String images;
 
+    /** 浏览量（进入动态详情页累加） */
+    private Integer viewCount;
+
     /** 点赞数 */
     private Integer likeCount;
 

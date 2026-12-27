@@ -47,7 +47,15 @@
         </div>
 
         <div v-else-if="posts.length" class="post-list">
-          <article v-for="p in posts" :key="p.id" class="post-card">
+          <article
+            v-for="p in posts"
+            :key="p.id"
+            class="post-card clickable"
+            role="link"
+            tabindex="0"
+            @click="openDetail(p)"
+            @keydown.enter="openDetail(p)"
+          >
             <div class="post-head">
               <div class="avatar">
                 <img v-if="mediaUrl(p.authorAvatar)" :src="mediaUrl(p.authorAvatar)" alt="" />
@@ -62,7 +70,7 @@
                 </div>
                 <small class="post-meta">{{ [p.schoolName, relTime(p.createdAt)].filter(Boolean).join(' · ') }}</small>
               </div>
-              <button v-if="p.own" type="button" class="del-btn" @click="removePost(p)">
+              <button v-if="p.own" type="button" class="del-btn" @click.stop="removePost(p)">
                 <van-icon name="delete-o" size="14" />
                 <span>删除</span>
               </button>
@@ -77,55 +85,23 @@
                 :src="mediaUrl(img)"
                 alt="动态图片"
                 loading="lazy"
-                @click="previewImages(p.images, idx)"
+                @click.stop="previewImages(p.images, idx)"
               />
             </div>
 
             <div class="post-actions">
-              <button type="button" class="act-btn" :class="{ on: p.liked }" @click="toggleLike(p)">
+              <span class="act-stat">
+                <van-icon name="eye-o" size="16" />
+                <span>浏览 {{ p.viewCount || 0 }}</span>
+              </span>
+              <button type="button" class="act-btn" :class="{ on: p.liked }" @click.stop="toggleLike(p)">
                 <van-icon :name="p.liked ? 'good-job' : 'good-job-o'" size="16" />
                 <span>{{ p.liked ? '已赞' : '赞' }} {{ p.likeCount || 0 }}</span>
               </button>
-              <button
-                type="button"
-                class="act-btn"
-                :class="{ on: expandedPostId === p.id }"
-                @click="toggleComments(p)"
-              >
+              <span class="act-stat">
                 <van-icon name="comment-o" size="16" />
                 <span>评论 {{ p.commentCount || 0 }}</span>
-              </button>
-            </div>
-
-            <div v-if="expandedPostId === p.id" class="comments">
-              <div v-if="commentsLoading" class="comments-hint">评论加载中…</div>
-              <template v-else>
-                <div v-for="c in comments" :key="c.id" class="comment-item">
-                  <div class="c-avatar">
-                    <img v-if="mediaUrl(c.avatar)" :src="mediaUrl(c.avatar)" alt="" />
-                    <span v-else>{{ initial(c.nickname) }}</span>
-                  </div>
-                  <div class="c-main">
-                    <div class="c-head">
-                      <strong>{{ c.nickname || '同学' }}</strong>
-                      <small>{{ relTime(c.createdAt) }}</small>
-                    </div>
-                    <p>{{ c.content }}</p>
-                  </div>
-                </div>
-                <p v-if="!comments.length" class="comments-hint">还没有评论，来说两句吧</p>
-              </template>
-              <div class="comment-input">
-                <input
-                  v-model="commentText"
-                  maxlength="300"
-                  placeholder="写评论…"
-                  @keyup.enter="submitComment(p)"
-                />
-                <button type="button" :disabled="commentSending" @click="submitComment(p)">
-                  {{ commentSending ? '发送中' : '发送' }}
-                </button>
-              </div>
+              </span>
             </div>
           </article>
 
@@ -327,12 +303,6 @@ const loading = ref(false)
 const loadingMore = ref(false)
 const refreshing = ref(false)
 const failed = ref(false)
-// 评论展开状态
-const expandedPostId = ref(null)
-const comments = ref([])
-const commentsLoading = ref(false)
-const commentText = ref('')
-const commentSending = ref(false)
 let reqSeq = 0
 
 const publicChannel = computed(() => channels.value.find((c) => c.type === 'PUBLIC') || null)
@@ -428,9 +398,6 @@ function selectChannel(c) {
   const next = c.type === 'PUBLIC' ? null : c.id
   if (next === activeChannelId.value) return
   activeChannelId.value = next
-  expandedPostId.value = null
-  comments.value = []
-  commentText.value = ''
   loadPosts(true)
 }
 
@@ -468,47 +435,9 @@ async function toggleLike(p) {
   }
 }
 
-// 评论
-async function toggleComments(p) {
-  if (expandedPostId.value === p.id) {
-    expandedPostId.value = null
-    return
-  }
-  expandedPostId.value = p.id
-  commentText.value = ''
-  comments.value = []
-  commentsLoading.value = true
-  try {
-    const res = await plazaApi.comments(p.id, { page: 1, size: 50 })
-    if (expandedPostId.value !== p.id) return
-    comments.value = Array.isArray(res) ? res : res?.records || []
-  } catch {
-    comments.value = []
-  } finally {
-    commentsLoading.value = false
-  }
-}
-
-async function submitComment(p) {
-  if (!requireLogin()) return
-  const content = commentText.value.trim()
-  if (!content) {
-    showToast('写点评论再发送吧')
-    return
-  }
-  if (commentSending.value) return
-  commentSending.value = true
-  try {
-    const created = await plazaApi.comment(p.id, { content })
-    if (created) comments.value.push(created)
-    p.commentCount = (Number(p.commentCount) || 0) + 1
-    commentText.value = ''
-    showToast('评论已发布')
-  } catch {
-    // 请求层已提示
-  } finally {
-    commentSending.value = false
-  }
+// 跳转动态详情页（评论与完整互动都在详情页）
+function openDetail(p) {
+  router.push({ name: 'plazaPost', params: { id: p.id } })
 }
 
 async function removePost(p) {
@@ -521,7 +450,6 @@ async function removePost(p) {
     await plazaApi.deletePost(p.id)
     posts.value = posts.value.filter((x) => x.id !== p.id)
     total.value = Math.max(0, total.value - 1)
-    if (expandedPostId.value === p.id) expandedPostId.value = null
     showToast('已删除')
   } catch {
     // 请求层已提示
@@ -618,7 +546,6 @@ async function submitPost() {
     showToast('动态已发布')
     await loadChannels()
     activeChannelId.value = channels.value.some((c) => c.id === targetId) ? targetId : null
-    expandedPostId.value = null
     await loadPosts(true)
   } catch {
     // 请求层已提示，保留表单以便重试
@@ -663,9 +590,6 @@ function viewChannel(c) {
   } else {
     activeChannelId.value = null
   }
-  expandedPostId.value = null
-  comments.value = []
-  commentText.value = ''
   loadPosts(true)
 }
 
@@ -708,7 +632,6 @@ async function leaveChannel(c) {
     await refreshDiscover()
     if (activeChannelId.value === c.id) {
       activeChannelId.value = null
-      expandedPostId.value = null
       await loadPosts(true)
     }
   } catch {
@@ -868,6 +791,20 @@ onMounted(async () => {
   padding: 14px 14px 10px;
   box-shadow: var(--shadow);
 }
+.post-card.clickable {
+  cursor: pointer;
+  transition: box-shadow 0.15s ease, transform 0.15s ease;
+}
+.post-card.clickable:hover {
+  box-shadow: 0 10px 24px -14px rgba(16, 32, 24, 0.38);
+}
+.post-card.clickable:active {
+  transform: scale(0.995);
+}
+.post-card.clickable:focus-visible {
+  outline: 2px solid var(--brand);
+  outline-offset: 2px;
+}
 .post-head {
   display: flex;
   align-items: center;
@@ -1006,100 +943,13 @@ onMounted(async () => {
   background: var(--brand-weak);
   font-weight: 600;
 }
-
-.comments {
-  margin-top: 8px;
-  padding: 10px;
-  border-radius: 12px;
-  background: #f7f9f7;
-}
-.comments-hint {
-  padding: 4px 2px 8px;
-  font-size: 12px;
-  color: var(--muted);
-}
-.comment-item {
-  display: flex;
-  gap: 8px;
-  padding: 6px 0;
-}
-.c-avatar {
-  width: 26px;
-  height: 26px;
-  flex: none;
-  border-radius: 50%;
-  overflow: hidden;
-  display: grid;
-  place-items: center;
-  background: var(--brand-weak);
-  color: var(--brand);
-  font-size: 12px;
-  font-weight: 700;
-}
-.c-avatar img {
-  width: 100%;
-  height: 100%;
-  object-fit: cover;
-  display: block;
-}
-.c-main {
-  flex: 1;
-  min-width: 0;
-}
-.c-head {
-  display: flex;
+.act-stat {
+  display: inline-flex;
   align-items: center;
-  gap: 6px;
-}
-.c-head strong {
-  font-size: 12px;
-  color: var(--ink-2);
-}
-.c-head small {
-  font-size: 10px;
+  gap: 5px;
+  padding: 5px 10px;
   color: var(--muted);
-}
-.c-main p {
-  margin: 3px 0 0;
-  font-size: 13px;
-  line-height: 1.5;
-  color: var(--ink);
-  word-break: break-word;
-}
-.comment-input {
-  display: flex;
-  gap: 8px;
-  margin-top: 8px;
-}
-.comment-input input {
-  flex: 1;
-  min-width: 0;
-  height: 34px;
-  padding: 0 12px;
-  border: 1px solid var(--line);
-  border-radius: 999px;
-  background: #fff;
-  color: var(--ink);
-  font-size: 13px;
-  outline: none;
-}
-.comment-input input:focus {
-  border-color: var(--brand);
-}
-.comment-input button {
-  flex: none;
-  height: 34px;
-  padding: 0 14px;
-  border: none;
-  border-radius: 999px;
-  background: var(--brand);
-  color: #fff;
   font-size: 12px;
-  font-weight: 600;
-  cursor: pointer;
-}
-.comment-input button:disabled {
-  opacity: 0.6;
 }
 
 .more-row {

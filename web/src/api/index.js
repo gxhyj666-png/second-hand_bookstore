@@ -220,6 +220,8 @@ export const plazaApi = {
   unfollow: (id) => request.delete(`/v1/plaza/channels/${id}/follow`),
   /** 动态列表：不传 channelId（或传公共频道 id）= 公共聚合流；传学校频道 id = 该频道动态 */
   posts: (params) => request.get('/v1/plaza/posts', { params }),
+  /** 动态详情（每次进入详情页浏览量 +1） */
+  detail: (id) => request.get(`/v1/plaza/posts/${id}`),
   publish: (data) => request.post('/v1/plaza/posts', data), // { channelId, content, images }
   deletePost: (id) => request.delete(`/v1/plaza/posts/${id}`),
   like: (id) => request.post(`/v1/plaza/posts/${id}/like`),
