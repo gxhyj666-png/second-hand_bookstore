@@ -1325,11 +1325,41 @@ CREATE TABLE biz_channel_post_like (
 -- 59. 动态评论
 -- -----------------------------------------------------------------------------
 CREATE TABLE biz_channel_post_comment (
-    id         BIGINT       NOT NULL AUTO_INCREMENT COMMENT '主键',
-    post_id    BIGINT       NOT NULL COMMENT '动态 ID',
-    user_id    BIGINT       NOT NULL COMMENT '评论者用户 ID',
-    content    VARCHAR(500) NOT NULL COMMENT '评论内容',
-    created_at DATETIME     NOT NULL DEFAULT CURRENT_TIMESTAMP,
+    id               BIGINT       NOT NULL AUTO_INCREMENT COMMENT '主键',
+    post_id          BIGINT       NOT NULL COMMENT '动态 ID',
+    user_id          BIGINT       NOT NULL COMMENT '评论者用户 ID',
+    content          VARCHAR(500) NOT NULL COMMENT '评论内容',
+    parent_id        BIGINT       NOT NULL DEFAULT 0 COMMENT '根评论 ID：0 为一级评论，非 0 为该评论下的回复',
+    reply_to_user_id BIGINT       NOT NULL DEFAULT 0 COMMENT '被回复用户 ID（回复楼中楼时记录，回复一级评论为 0）',
+    like_count       INT          NOT NULL DEFAULT 0 COMMENT '评论点赞数',
+    created_at       DATETIME     NOT NULL DEFAULT CURRENT_TIMESTAMP,
     PRIMARY KEY (id),
-    KEY idx_comment_post (post_id, created_at)
+    KEY idx_comment_post (post_id, parent_id, created_at),
+    KEY idx_comment_parent (parent_id, created_at)
 ) ENGINE=InnoDB DEFAULT CHARSET=utf8mb4 COMMENT='动态评论';
+
+-- -----------------------------------------------------------------------------
+-- 60. 评论点赞
+-- -----------------------------------------------------------------------------
+CREATE TABLE biz_channel_post_comment_like (
+    id         BIGINT   NOT NULL AUTO_INCREMENT COMMENT '主键',
+    comment_id BIGINT   NOT NULL COMMENT '评论 ID',
+    user_id    BIGINT   NOT NULL COMMENT '用户 ID',
+    created_at DATETIME NOT NULL DEFAULT CURRENT_TIMESTAMP,
+    PRIMARY KEY (id),
+    UNIQUE KEY uk_comment_like_user (comment_id, user_id),
+    KEY idx_comment_like_user (user_id)
+) ENGINE=InnoDB DEFAULT CHARSET=utf8mb4 COMMENT='评论点赞';
+
+-- -----------------------------------------------------------------------------
+-- 61. 用户隐藏（不看）的评论
+-- -----------------------------------------------------------------------------
+CREATE TABLE biz_channel_post_comment_hide (
+    id         BIGINT   NOT NULL AUTO_INCREMENT COMMENT '主键',
+    comment_id BIGINT   NOT NULL COMMENT '评论 ID',
+    user_id    BIGINT   NOT NULL COMMENT '用户 ID',
+    created_at DATETIME NOT NULL DEFAULT CURRENT_TIMESTAMP,
+    PRIMARY KEY (id),
+    UNIQUE KEY uk_comment_hide_user (comment_id, user_id),
+    KEY idx_comment_hide_user (user_id)
+) ENGINE=InnoDB DEFAULT CHARSET=utf8mb4 COMMENT='用户不看的评论';

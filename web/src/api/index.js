@@ -227,7 +227,11 @@ export const plazaApi = {
   like: (id) => request.post(`/v1/plaza/posts/${id}/like`),
   unlike: (id) => request.delete(`/v1/plaza/posts/${id}/like`),
   comments: (id, params) => request.get(`/v1/plaza/posts/${id}/comments`, { params }),
-  comment: (id, data) => request.post(`/v1/plaza/posts/${id}/comments`, data) // { content }
+  /** 发评论或回复：data = { content, parentId? }，parentId 为目标评论/回复 ID */
+  comment: (id, data) => request.post(`/v1/plaza/posts/${id}/comments`, data),
+  likeComment: (postId, commentId) => request.post(`/v1/plaza/posts/${postId}/comments/${commentId}/like`),
+  unlikeComment: (postId, commentId) => request.delete(`/v1/plaza/posts/${postId}/comments/${commentId}/like`),
+  hideComment: (postId, commentId) => request.post(`/v1/plaza/posts/${postId}/comments/${commentId}/hide`)
 }
 
 export const healthApi = () => request.get('/v1/health')

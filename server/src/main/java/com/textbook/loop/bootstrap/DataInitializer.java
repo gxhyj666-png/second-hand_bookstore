@@ -1537,8 +1537,18 @@ public class DataInitializer implements CommandLineRunner {
                     + "constraint biz_channel_post_like_uk_post_like_user unique (post_id, user_id))");
             jdbc.execute("create table if not exists biz_channel_post_comment ("
                     + "id bigint not null auto_increment, post_id bigint not null, user_id bigint not null, "
-                    + "content varchar(500) not null, created_at datetime not null default current_timestamp, "
+                    + "content varchar(500) not null, parent_id bigint not null default 0, "
+                    + "reply_to_user_id bigint not null default 0, like_count int not null default 0, "
+                    + "created_at datetime not null default current_timestamp, "
                     + "primary key (id))");
+            jdbc.execute("create table if not exists biz_channel_post_comment_like ("
+                    + "id bigint not null auto_increment, comment_id bigint not null, user_id bigint not null, "
+                    + "created_at datetime not null default current_timestamp, primary key (id), "
+                    + "constraint biz_channel_post_comment_like_uk_comment_like_user unique (comment_id, user_id))");
+            jdbc.execute("create table if not exists biz_channel_post_comment_hide ("
+                    + "id bigint not null auto_increment, comment_id bigint not null, user_id bigint not null, "
+                    + "created_at datetime not null default current_timestamp, primary key (id), "
+                    + "constraint biz_channel_post_comment_hide_uk_comment_hide_user unique (comment_id, user_id))");
         } catch (RuntimeException e) {
             log.warn("广场建表跳过：{}", e.getMessage());
             return;
@@ -1546,6 +1556,22 @@ public class DataInitializer implements CommandLineRunner {
         // v1.17.1：老库（表已存在但没有 view_count）补浏览量列；新库建表时已带该列，下面会因列已存在而跳过
         try {
             jdbc.execute("alter table biz_channel_post add column view_count int not null default 0");
+        } catch (RuntimeException ignored) {
+            // 列已存在
+        }
+        // v1.17.2：老库评论表补楼中楼回复与评论点赞列
+        try {
+            jdbc.execute("alter table biz_channel_post_comment add column parent_id bigint not null default 0");
+        } catch (RuntimeException ignored) {
+            // 列已存在
+        }
+        try {
+            jdbc.execute("alter table biz_channel_post_comment add column reply_to_user_id bigint not null default 0");
+        } catch (RuntimeException ignored) {
+            // 列已存在
+        }
+        try {
+            jdbc.execute("alter table biz_channel_post_comment add column like_count int not null default 0");
         } catch (RuntimeException ignored) {
             // 列已存在
         }
@@ -1557,7 +1583,13 @@ public class DataInitializer implements CommandLineRunner {
         createIndexQuietly("biz_channel_follow", "biz_channel_follow_idx_channel", "channel_id");
         createIndexQuietly("biz_channel_post_like", "biz_channel_post_like_idx_user", "user_id");
         createIndexQuietly("biz_channel_post_comment", "biz_channel_post_comment_idx_comment_post",
-                "post_id, created_at");
+                "post_id, parent_id, created_at");
+        createIndexQuietly("biz_channel_post_comment", "biz_channel_post_comment_idx_comment_parent",
+                "parent_id, created_at");
+        createIndexQuietly("biz_channel_post_comment_like", "biz_channel_post_comment_like_idx_comment_like_user",
+                "user_id");
+        createIndexQuietly("biz_channel_post_comment_hide", "biz_channel_post_comment_hide_idx_comment_hide_user",
+                "user_id");
         try {
             ensurePlazaChannels();
             seedPlazaDemo();

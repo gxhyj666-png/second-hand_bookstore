@@ -30,7 +30,7 @@ public class PlazaController {
     public record PostReq(Long channelId, String content, List<String> images) {
     }
 
-    public record CommentReq(String content) {
+    public record CommentReq(String content, Long parentId) {
     }
 
     /** 我的频道：公共频道 + 自己学校的频道 + 已加入的频道（游客仅公共频道）。 */
@@ -94,16 +94,36 @@ public class PlazaController {
         return ApiResponse.ok(plazaService.unlike(UserContext.requireUserId(), id));
     }
 
+    /** 评论分页：一级评论分页返回，每条评论附带 replies 回复列表；当前用户隐藏过的评论不返回。 */
     @GetMapping("/posts/{id}/comments")
     public ApiResponse<PageResult<Map<String, Object>>> comments(@PathVariable Long id,
                                                                  @RequestParam(defaultValue = "1") long page,
                                                                  @RequestParam(defaultValue = "20") long size) {
-        return ApiResponse.ok(plazaService.comments(id, page, size));
+        return ApiResponse.ok(plazaService.comments(UserContext.currentUserIdOrNull(), id, page, size));
     }
 
+    /** 发表评论（parentId 为空）或回复某条评论（parentId 为目标评论 ID）。 */
     @PostMapping("/posts/{id}/comments")
     public ApiResponse<Map<String, Object>> comment(@PathVariable Long id, @RequestBody CommentReq req) {
         Long userId = UserContext.requireUserId();
-        return ApiResponse.ok(plazaService.comment(userId, id, req == null ? null : req.content()));
+        return ApiResponse.ok(plazaService.comment(userId, id,
+                req == null ? null : req.content(),
+                req == null ? null : req.parentId()));
+    }
+
+    @PostMapping("/posts/{id}/comments/{commentId}/like")
+    public ApiResponse<Map<String, Object>> likeComment(@PathVariable Long id, @PathVariable Long commentId) {
+        return ApiResponse.ok(plazaService.likeComment(UserContext.requireUserId(), id, commentId));
+    }
+
+    @DeleteMapping("/posts/{id}/comments/{commentId}/like")
+    public ApiResponse<Map<String, Object>> unlikeComment(@PathVariable Long id, @PathVariable Long commentId) {
+        return ApiResponse.ok(plazaService.unlikeComment(UserContext.requireUserId(), id, commentId));
+    }
+
+    /** 不看这条评论：仅对当前用户隐藏。 */
+    @PostMapping("/posts/{id}/comments/{commentId}/hide")
+    public ApiResponse<Map<String, Object>> hideComment(@PathVariable Long id, @PathVariable Long commentId) {
+        return ApiResponse.ok(plazaService.hideComment(UserContext.requireUserId(), id, commentId));
     }
 }

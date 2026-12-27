@@ -1222,12 +1222,39 @@ CREATE TABLE IF NOT EXISTS biz_channel_post_like (
 -- 59. 动态评论
 -- -----------------------------------------------------------------------------
 CREATE TABLE IF NOT EXISTS biz_channel_post_comment (
-    id         BIGINT       NOT NULL AUTO_INCREMENT,
-    post_id    BIGINT       NOT NULL,
-    user_id    BIGINT       NOT NULL,
-    content    VARCHAR(500) NOT NULL,
-    created_at DATETIME     NOT NULL DEFAULT CURRENT_TIMESTAMP,
+    id               BIGINT       NOT NULL AUTO_INCREMENT,
+    post_id          BIGINT       NOT NULL,
+    user_id          BIGINT       NOT NULL,
+    content          VARCHAR(500) NOT NULL,
+    parent_id        BIGINT       NOT NULL DEFAULT 0,
+    reply_to_user_id BIGINT       NOT NULL DEFAULT 0,
+    like_count       INT          NOT NULL DEFAULT 0,
+    created_at       DATETIME     NOT NULL DEFAULT CURRENT_TIMESTAMP,
     PRIMARY KEY (id)
+);
+
+-- -----------------------------------------------------------------------------
+-- 60. 评论点赞
+-- -----------------------------------------------------------------------------
+CREATE TABLE IF NOT EXISTS biz_channel_post_comment_like (
+    id         BIGINT   NOT NULL AUTO_INCREMENT,
+    comment_id BIGINT   NOT NULL,
+    user_id    BIGINT   NOT NULL,
+    created_at DATETIME NOT NULL DEFAULT CURRENT_TIMESTAMP,
+    PRIMARY KEY (id),
+    CONSTRAINT biz_channel_post_comment_like_uk_comment_like_user UNIQUE (comment_id, user_id)
+);
+
+-- -----------------------------------------------------------------------------
+-- 61. 用户隐藏（不看）的评论
+-- -----------------------------------------------------------------------------
+CREATE TABLE IF NOT EXISTS biz_channel_post_comment_hide (
+    id         BIGINT   NOT NULL AUTO_INCREMENT,
+    comment_id BIGINT   NOT NULL,
+    user_id    BIGINT   NOT NULL,
+    created_at DATETIME NOT NULL DEFAULT CURRENT_TIMESTAMP,
+    PRIMARY KEY (id),
+    CONSTRAINT biz_channel_post_comment_hide_uk_comment_hide_user UNIQUE (comment_id, user_id)
 );
 
 
@@ -1340,4 +1367,7 @@ CREATE INDEX IF NOT EXISTS biz_channel_post_idx_status_created ON biz_channel_po
 CREATE INDEX IF NOT EXISTS biz_channel_post_idx_author ON biz_channel_post (author_id, created_at);
 CREATE INDEX IF NOT EXISTS biz_channel_follow_idx_channel ON biz_channel_follow (channel_id);
 CREATE INDEX IF NOT EXISTS biz_channel_post_like_idx_user ON biz_channel_post_like (user_id);
-CREATE INDEX IF NOT EXISTS biz_channel_post_comment_idx_comment_post ON biz_channel_post_comment (post_id, created_at);
+CREATE INDEX IF NOT EXISTS biz_channel_post_comment_idx_comment_post ON biz_channel_post_comment (post_id, parent_id, created_at);
+CREATE INDEX IF NOT EXISTS biz_channel_post_comment_idx_comment_parent ON biz_channel_post_comment (parent_id, created_at);
+CREATE INDEX IF NOT EXISTS biz_channel_post_comment_like_idx_comment_like_user ON biz_channel_post_comment_like (user_id);
+CREATE INDEX IF NOT EXISTS biz_channel_post_comment_hide_idx_comment_hide_user ON biz_channel_post_comment_hide (user_id);

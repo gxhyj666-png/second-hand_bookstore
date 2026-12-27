@@ -83,17 +83,67 @@
 
           <div v-if="commentsLoading && !comments.length" class="comments-hint">评论加载中…</div>
           <template v-else>
-            <div v-for="c in comments" :key="c.id" class="comment-item">
-              <div class="c-avatar">
-                <img v-if="mediaUrl(c.avatar)" :src="mediaUrl(c.avatar)" alt="" />
-                <span v-else>{{ initial(c.nickname) }}</span>
-              </div>
-              <div class="c-main">
-                <div class="c-head">
-                  <strong>{{ c.nickname || '同学' }}</strong>
-                  <small>{{ relTime(c.createdAt) }}</small>
+            <div v-for="c in comments" :key="c.id" class="comment-thread">
+              <div class="comment-item">
+                <div class="c-avatar">
+                  <img v-if="mediaUrl(c.avatar)" :src="mediaUrl(c.avatar)" alt="" />
+                  <span v-else>{{ initial(c.nickname) }}</span>
                 </div>
-                <p>{{ c.content }}</p>
+                <div class="c-main">
+                  <div class="c-head">
+                    <strong>
+                      {{ c.nickname || '同学' }}
+                      <span v-if="c.own" class="c-own">我</span>
+                    </strong>
+                    <small>{{ relTime(c.createdAt) }}</small>
+                  </div>
+                  <p class="c-content" @click="startReply(c, c)">{{ c.content }}</p>
+                  <div class="c-ops">
+                    <button type="button" class="c-op" @click="startReply(c, c)">回复</button>
+                    <button type="button" class="c-op" @click="hideComment(c, c)">不看</button>
+                  </div>
+                </div>
+                <button type="button" class="c-like" :class="{ on: c.liked }" @click="toggleCommentLike(c)">
+                  <van-icon :name="c.liked ? 'good-job' : 'good-job-o'" size="17" />
+                  <span>{{ c.likeCount || 0 }}</span>
+                </button>
+              </div>
+
+              <div v-if="c.replies && c.replies.length" class="c-replies">
+                <div v-for="r in visibleReplies(c)" :key="r.id" class="c-reply">
+                  <div class="c-avatar small">
+                    <img v-if="mediaUrl(r.avatar)" :src="mediaUrl(r.avatar)" alt="" />
+                    <span v-else>{{ initial(r.nickname) }}</span>
+                  </div>
+                  <div class="c-main">
+                    <div class="c-head">
+                      <strong>
+                        {{ r.nickname || '同学' }}
+                        <span v-if="r.own" class="c-own">我</span>
+                      </strong>
+                      <small>{{ relTime(r.createdAt) }}</small>
+                    </div>
+                    <p class="c-content" @click="startReply(c, r)">
+                      <span v-if="r.replyToNickname" class="reply-to">回复 @{{ r.replyToNickname }}：</span>{{ r.content }}
+                    </p>
+                    <div class="c-ops">
+                      <button type="button" class="c-op" @click="startReply(c, r)">回复</button>
+                      <button type="button" class="c-op" @click="hideComment(c, r)">不看</button>
+                    </div>
+                  </div>
+                  <button type="button" class="c-like" :class="{ on: r.liked }" @click="toggleCommentLike(r)">
+                    <van-icon :name="r.liked ? 'good-job' : 'good-job-o'" size="15" />
+                    <span>{{ r.likeCount || 0 }}</span>
+                  </button>
+                </div>
+                <button
+                  v-if="c.replies.length > REPLY_PREVIEW"
+                  type="button"
+                  class="c-expand"
+                  @click="toggleReplies(c)"
+                >
+                  {{ isExpanded(c) ? '收起回复' : `展开其余 ${c.replies.length - REPLY_PREVIEW} 条回复` }}
+                </button>
               </div>
             </div>
             <p v-if="!comments.length" class="comments-hint">还没有评论，来说两句吧</p>
@@ -105,7 +155,7 @@
             </van-button>
           </div>
 
-          <div class="comment-input">
+          <div v-if="!replyTarget" class="comment-input">
             <input
               v-model="commentText"
               maxlength="300"
@@ -121,11 +171,27 @@
         </section>
       </template>
     </div>
+
+    <div v-if="replyTarget" class="reply-bar">
+      <button type="button" class="reply-cancel" aria-label="取消回复" @click="cancelReply">
+        <van-icon name="cross" size="16" />
+      </button>
+      <input
+        ref="replyInputEl"
+        v-model="commentText"
+        maxlength="300"
+        :placeholder="`回复 @${replyTarget.nickname || '同学'}：`"
+        @keyup.enter="submitComment"
+      />
+      <button type="button" class="reply-send" :disabled="commentSending" @click="submitComment">
+        {{ commentSending ? '发送中' : '发送' }}
+      </button>
+    </div>
   </div>
 </template>
 
 <script setup>
-import { onMounted, ref } from 'vue'
+import { nextTick, onMounted, ref } from 'vue'
 import { useRoute, useRouter } from 'vue-router'
 import { showConfirmDialog, showImagePreview, showToast } from 'vant'
 import { plazaApi } from '@/api'
@@ -141,12 +207,18 @@ const post = ref(null)
 const loading = ref(false)
 const failed = ref(false)
 // 评论
+const REPLY_PREVIEW = 2
 const comments = ref([])
 const commentsTotal = ref(0)
 const commentsPage = ref(1)
 const commentsLoading = ref(false)
 const commentText = ref('')
 const commentSending = ref(false)
+// 回复目标：{ rootId: 一级评论 ID, targetId: 被回复的评论/回复 ID, nickname }
+const replyTarget = ref(null)
+const replyInputEl = ref(null)
+// 每条一级评论是否展开全部回复（默认只展示前 REPLY_PREVIEW 条）
+const expandedMap = ref({})
 
 function requireLogin() {
   if (store.isLogin) return true
@@ -241,30 +313,121 @@ async function toggleLike() {
   }
 }
 
+function visibleReplies(c) {
+  const list = (c && c.replies) || []
+  if (expandedMap.value[c.id] || list.length <= REPLY_PREVIEW) return list
+  return list.slice(0, REPLY_PREVIEW)
+}
+
+function isExpanded(c) {
+  return !!expandedMap.value[c.id]
+}
+
+function toggleReplies(c) {
+  expandedMap.value = { ...expandedMap.value, [c.id]: !expandedMap.value[c.id] }
+}
+
+function startReply(root, target) {
+  if (!requireLogin()) return
+  replyTarget.value = {
+    rootId: root.id,
+    targetId: target.id,
+    nickname: target.nickname || '同学'
+  }
+  nextTick(() => {
+    if (replyInputEl.value && replyInputEl.value.focus) replyInputEl.value.focus()
+  })
+}
+
+function cancelReply() {
+  replyTarget.value = null
+  commentText.value = ''
+}
+
 async function submitComment() {
   if (!requireLogin()) return
   const content = commentText.value.trim()
   if (!content) {
-    showToast('写点评论再发送吧')
+    showToast(replyTarget.value ? '写点回复再发送吧' : '写点评论再发送吧')
     return
   }
   if (commentSending.value) return
   commentSending.value = true
+  const target = replyTarget.value
   try {
-    const created = await plazaApi.comment(postId, { content })
+    const created = await plazaApi.comment(postId, target ? { content, parentId: target.targetId } : { content })
     if (created && created.id) {
-      comments.value.push(created)
-      commentsTotal.value = (Number(commentsTotal.value) || 0) + 1
+      if (target) {
+        const root = comments.value.find((x) => x.id === target.rootId)
+        if (root) {
+          if (!Array.isArray(root.replies)) root.replies = []
+          root.replies.push(created)
+          root.replyCount = root.replies.length
+          if (root.replies.length > REPLY_PREVIEW) {
+            expandedMap.value = { ...expandedMap.value, [root.id]: true }
+          }
+        } else {
+          await loadComments(true)
+        }
+      } else {
+        comments.value.push({ ...created, replies: [], replyCount: 0 })
+        commentsTotal.value = (Number(commentsTotal.value) || 0) + 1
+      }
     } else {
       await loadComments(true)
     }
     if (post.value) post.value.commentCount = (Number(post.value.commentCount) || 0) + 1
     commentText.value = ''
-    showToast('评论已发布')
+    replyTarget.value = null
+    showToast(target ? '回复已发布' : '评论已发布')
   } catch {
     // 请求层已提示
   } finally {
     commentSending.value = false
+  }
+}
+
+async function toggleCommentLike(item) {
+  if (!item || !requireLogin() || item._liking) return
+  item._liking = true
+  try {
+    const res = item.liked
+      ? await plazaApi.unlikeComment(postId, item.id)
+      : await plazaApi.likeComment(postId, item.id)
+    if (res) {
+      item.liked = !!res.liked
+      if (res.likeCount != null) item.likeCount = res.likeCount
+    }
+  } catch {
+    // 请求层已提示
+  } finally {
+    item._liking = false
+  }
+}
+
+async function hideComment(root, target) {
+  if (!requireLogin() || target._hiding) return
+  target._hiding = true
+  try {
+    await plazaApi.hideComment(postId, target.id)
+    if (target.id === root.id) {
+      comments.value = comments.value.filter((x) => x.id !== root.id)
+      commentsTotal.value = Math.max(0, (Number(commentsTotal.value) || 0) - 1)
+    } else {
+      const r = comments.value.find((x) => x.id === root.id)
+      if (r) {
+        r.replies = (r.replies || []).filter((x) => x.id !== target.id)
+        r.replyCount = r.replies.length
+      }
+    }
+    if (replyTarget.value && (replyTarget.value.targetId === target.id || replyTarget.value.rootId === target.id)) {
+      cancelReply()
+    }
+    showToast('已隐藏这条评论')
+  } catch {
+    // 请求层已提示
+  } finally {
+    target._hiding = false
   }
 }
 
@@ -523,14 +686,16 @@ onMounted(async () => {
   font-size: 12.5px;
   color: var(--muted);
 }
+.comment-thread {
+  border-bottom: 1px solid var(--line);
+}
+.comment-thread:last-of-type {
+  border-bottom: none;
+}
 .comment-item {
   display: flex;
   gap: 8px;
-  padding: 8px 0;
-  border-bottom: 1px solid var(--line);
-}
-.comment-item:last-of-type {
-  border-bottom: none;
+  padding: 8px 0 4px;
 }
 .c-avatar {
   width: 28px;
@@ -544,6 +709,11 @@ onMounted(async () => {
   color: var(--brand);
   font-size: 12px;
   font-weight: 700;
+}
+.c-avatar.small {
+  width: 22px;
+  height: 22px;
+  font-size: 10px;
 }
 .c-avatar img {
   width: 100%;
@@ -564,6 +734,15 @@ onMounted(async () => {
   font-size: 12.5px;
   color: var(--ink-2);
 }
+.c-own {
+  margin-left: 4px;
+  padding: 0 4px;
+  border-radius: 4px;
+  background: var(--brand-weak);
+  color: var(--brand);
+  font-size: 9.5px;
+  font-weight: 600;
+}
 .c-head small {
   font-size: 10.5px;
   color: var(--muted);
@@ -575,6 +754,121 @@ onMounted(async () => {
   color: var(--ink);
   word-break: break-word;
   white-space: pre-wrap;
+}
+.c-content {
+  cursor: pointer;
+}
+.c-ops {
+  display: flex;
+  align-items: center;
+  gap: 12px;
+  margin-top: 2px;
+}
+.c-op {
+  padding: 2px 0;
+  border: none;
+  background: transparent;
+  color: var(--muted);
+  font-size: 11.5px;
+  cursor: pointer;
+}
+.c-op:active {
+  color: var(--brand);
+}
+.c-like {
+  flex: none;
+  display: inline-flex;
+  flex-direction: column;
+  align-items: center;
+  gap: 2px;
+  min-width: 28px;
+  padding: 2px 0;
+  border: none;
+  background: transparent;
+  color: var(--muted);
+  font-size: 10.5px;
+  cursor: pointer;
+}
+.c-like.on {
+  color: #e5484d;
+}
+.c-replies {
+  margin: -2px 0 6px 36px;
+  padding: 2px 0 2px 8px;
+  border-left: 2px solid var(--line);
+}
+.c-reply {
+  display: flex;
+  gap: 6px;
+  padding: 5px 0;
+}
+.reply-to {
+  color: var(--brand);
+  font-size: 12.5px;
+}
+.c-expand {
+  padding: 2px 0 4px;
+  border: none;
+  background: transparent;
+  color: var(--brand);
+  font-size: 12px;
+  cursor: pointer;
+}
+.reply-bar {
+  position: fixed;
+  left: 0;
+  right: 0;
+  bottom: 0;
+  z-index: 40;
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  padding: 8px 10px calc(8px + env(safe-area-inset-bottom, 0px));
+  background: #fff;
+  border-top: 1px solid var(--line);
+  box-shadow: 0 -6px 18px -12px rgba(16, 32, 24, 0.35);
+}
+.reply-cancel {
+  width: 32px;
+  height: 32px;
+  flex: none;
+  display: grid;
+  place-items: center;
+  border: none;
+  border-radius: 50%;
+  background: var(--bg);
+  color: var(--ink-2);
+  cursor: pointer;
+}
+.reply-bar input {
+  flex: 1;
+  min-width: 0;
+  height: 36px;
+  padding: 0 13px;
+  border: 1px solid var(--line);
+  border-radius: 999px;
+  background: #fff;
+  color: var(--ink);
+  font-size: 13px;
+  outline: none;
+}
+.reply-bar input:focus {
+  border-color: var(--brand);
+}
+.reply-send {
+  flex: none;
+  height: 36px;
+  padding: 0 16px;
+  border: none;
+  border-radius: 999px;
+  background: var(--brand);
+  color: #fff;
+  font-size: 12.5px;
+  font-weight: 600;
+  cursor: pointer;
+}
+.reply-send:disabled {
+  opacity: 0.6;
 }
 .comment-input {
   display: flex;

@@ -10,11 +10,15 @@ import com.textbook.loop.domain.BizChannel;
 import com.textbook.loop.domain.BizChannelFollow;
 import com.textbook.loop.domain.BizChannelPost;
 import com.textbook.loop.domain.BizChannelPostComment;
+import com.textbook.loop.domain.BizChannelPostCommentHide;
+import com.textbook.loop.domain.BizChannelPostCommentLike;
 import com.textbook.loop.domain.BizChannelPostLike;
 import com.textbook.loop.domain.SysSchool;
 import com.textbook.loop.domain.SysUser;
 import com.textbook.loop.mapper.BizChannelFollowMapper;
 import com.textbook.loop.mapper.BizChannelMapper;
+import com.textbook.loop.mapper.BizChannelPostCommentHideMapper;
+import com.textbook.loop.mapper.BizChannelPostCommentLikeMapper;
 import com.textbook.loop.mapper.BizChannelPostCommentMapper;
 import com.textbook.loop.mapper.BizChannelPostLikeMapper;
 import com.textbook.loop.mapper.BizChannelPostMapper;
@@ -62,19 +66,26 @@ public class PlazaService {
     private final BizChannelFollowMapper followMapper;
     private final BizChannelPostLikeMapper likeMapper;
     private final BizChannelPostCommentMapper commentMapper;
+    private final BizChannelPostCommentLikeMapper commentLikeMapper;
+    private final BizChannelPostCommentHideMapper commentHideMapper;
     private final SysSchoolMapper schoolMapper;
     private final SysUserMapper userMapper;
     private final AiContentService aiContentService;
 
     public PlazaService(BizChannelMapper channelMapper, BizChannelPostMapper postMapper,
                         BizChannelFollowMapper followMapper, BizChannelPostLikeMapper likeMapper,
-                        BizChannelPostCommentMapper commentMapper, SysSchoolMapper schoolMapper,
-                        SysUserMapper userMapper, AiContentService aiContentService) {
+                        BizChannelPostCommentMapper commentMapper,
+                        BizChannelPostCommentLikeMapper commentLikeMapper,
+                        BizChannelPostCommentHideMapper commentHideMapper,
+                        SysSchoolMapper schoolMapper, SysUserMapper userMapper,
+                        AiContentService aiContentService) {
         this.channelMapper = channelMapper;
         this.postMapper = postMapper;
         this.followMapper = followMapper;
         this.likeMapper = likeMapper;
         this.commentMapper = commentMapper;
+        this.commentLikeMapper = commentLikeMapper;
+        this.commentHideMapper = commentHideMapper;
         this.schoolMapper = schoolMapper;
         this.userMapper = userMapper;
         this.aiContentService = aiContentService;
@@ -470,20 +481,65 @@ public class PlazaService {
         return likeState(userId, postId);
     }
 
-    public PageResult<Map<String, Object>> comments(Long postId, long page, long size) {
+    /**
+     * 评论分页：只分页一级评论（parent_id=0），每条一级评论挂载该楼下的全部回复；
+     * 当前登录用户隐藏（不看）过的评论不返回，游客不过滤。
+     */
+    public PageResult<Map<String, Object>> comments(Long userId, Long postId, long page, long size) {
         requirePost(postId);
         long p = Math.max(1, page);
         long s = Math.min(Math.max(1, size), MAX_PAGE_SIZE);
-        Page<BizChannelPostComment> pg = commentMapper.selectPage(new Page<>(p, s),
-                new LambdaQueryWrapper<BizChannelPostComment>()
-                        .eq(BizChannelPostComment::getPostId, postId)
-                        .orderByAsc(BizChannelPostComment::getCreatedAt)
-                        .orderByAsc(BizChannelPostComment::getId));
-        return new PageResult<>(toCommentViews(pg.getRecords()), pg.getTotal(), pg.getCurrent(), pg.getSize());
+        Set<Long> hiddenIds = hiddenCommentIds(userId);
+        LambdaQueryWrapper<BizChannelPostComment> rootWrapper = new LambdaQueryWrapper<BizChannelPostComment>()
+                .eq(BizChannelPostComment::getPostId, postId)
+                .eq(BizChannelPostComment::getParentId, 0L)
+                .orderByAsc(BizChannelPostComment::getCreatedAt)
+                .orderByAsc(BizChannelPostComment::getId);
+        if (!hiddenIds.isEmpty()) {
+            rootWrapper.notIn(BizChannelPostComment::getId, hiddenIds);
+        }
+        Page<BizChannelPostComment> pg = commentMapper.selectPage(new Page<>(p, s), rootWrapper);
+        List<BizChannelPostComment> roots = pg.getRecords();
+        List<Map<String, Object>> rows = toCommentViews(roots, userId);
+        Map<Long, Map<String, Object>> rootViews = new HashMap<>();
+        for (Map<String, Object> m : rows) {
+            m.put("replies", new ArrayList<Map<String, Object>>());
+            m.put("replyCount", 0);
+            rootViews.put((Long) m.get("id"), m);
+        }
+        if (!roots.isEmpty()) {
+            List<Long> rootIds = roots.stream().map(BizChannelPostComment::getId).toList();
+            List<BizChannelPostComment> replyList = commentMapper.selectList(
+                    new LambdaQueryWrapper<BizChannelPostComment>()
+                            .eq(BizChannelPostComment::getPostId, postId)
+                            .in(BizChannelPostComment::getParentId, rootIds)
+                            .orderByAsc(BizChannelPostComment::getCreatedAt)
+                            .orderByAsc(BizChannelPostComment::getId));
+            if (!hiddenIds.isEmpty()) {
+                replyList = replyList.stream().filter(r -> !hiddenIds.contains(r.getId())).toList();
+            }
+            Map<Long, List<BizChannelPostComment>> byParent = replyList.stream()
+                    .collect(Collectors.groupingBy(BizChannelPostComment::getParentId,
+                            LinkedHashMap::new, Collectors.toList()));
+            for (Map.Entry<Long, List<BizChannelPostComment>> e : byParent.entrySet()) {
+                Map<String, Object> rootView = rootViews.get(e.getKey());
+                if (rootView == null) {
+                    continue;
+                }
+                List<Map<String, Object>> replyViews = toCommentViews(e.getValue(), userId);
+                rootView.put("replies", replyViews);
+                rootView.put("replyCount", replyViews.size());
+            }
+        }
+        return new PageResult<>(rows, pg.getTotal(), pg.getCurrent(), pg.getSize());
     }
 
+    /**
+     * 发表评论或回复。targetCommentId 为空/0 表示对动态发一级评论；
+     * 指向一级评论时在其楼下回复（replyToUserId=0）；指向回复时挂到同一根评论下并记录被回复者。
+     */
     @Transactional
-    public Map<String, Object> comment(Long userId, Long postId, String content) {
+    public Map<String, Object> comment(Long userId, Long postId, String content, Long targetCommentId) {
         requirePost(postId);
         String text = content == null ? "" : content.trim();
         if (text.isEmpty()) {
@@ -492,17 +548,88 @@ public class PlazaService {
         if (text.length() > MAX_COMMENT_CONTENT) {
             throw BizException.badRequest("评论内容不能超过 " + MAX_COMMENT_CONTENT + " 字");
         }
+        long parentId = 0L;
+        long replyToUserId = 0L;
+        if (targetCommentId != null && targetCommentId > 0) {
+            BizChannelPostComment target = requireComment(postId, targetCommentId);
+            long targetParent = target.getParentId() == null ? 0L : target.getParentId();
+            if (targetParent > 0) {
+                parentId = targetParent;
+                replyToUserId = target.getUserId() == null ? 0L : target.getUserId();
+            } else {
+                parentId = target.getId();
+            }
+        }
         aiContentService.assertAllowed(text);
         BizChannelPostComment c = new BizChannelPostComment();
         c.setPostId(postId);
         c.setUserId(userId);
         c.setContent(text);
+        c.setParentId(parentId);
+        c.setReplyToUserId(replyToUserId);
+        c.setLikeCount(0);
         commentMapper.insert(c);
         postMapper.update(null, new LambdaUpdateWrapper<BizChannelPost>()
                 .eq(BizChannelPost::getId, postId)
                 .setSql("comment_count = comment_count + 1"));
         aiContentService.audit("CHANNEL_COMMENT", c.getId(), userId, text);
-        return toCommentViews(List.of(c)).get(0);
+        return toCommentViews(List.of(c), userId).get(0);
+    }
+
+    @Transactional
+    public Map<String, Object> likeComment(Long userId, Long postId, Long commentId) {
+        requirePost(postId);
+        requireComment(postId, commentId);
+        boolean inserted = false;
+        try {
+            BizChannelPostCommentLike l = new BizChannelPostCommentLike();
+            l.setCommentId(commentId);
+            l.setUserId(userId);
+            commentLikeMapper.insert(l);
+            inserted = true;
+        } catch (DuplicateKeyException e) {
+            // 幂等：已经点过赞，不重复计数
+        }
+        if (inserted) {
+            commentMapper.update(null, new LambdaUpdateWrapper<BizChannelPostComment>()
+                    .eq(BizChannelPostComment::getId, commentId)
+                    .setSql("like_count = like_count + 1"));
+        }
+        return commentLikeState(userId, commentId);
+    }
+
+    @Transactional
+    public Map<String, Object> unlikeComment(Long userId, Long postId, Long commentId) {
+        requirePost(postId);
+        requireComment(postId, commentId);
+        int n = commentLikeMapper.delete(new LambdaQueryWrapper<BizChannelPostCommentLike>()
+                .eq(BizChannelPostCommentLike::getCommentId, commentId)
+                .eq(BizChannelPostCommentLike::getUserId, userId));
+        if (n > 0) {
+            commentMapper.update(null, new LambdaUpdateWrapper<BizChannelPostComment>()
+                    .eq(BizChannelPostComment::getId, commentId)
+                    .setSql("like_count = case when like_count > 0 then like_count - 1 else 0 end"));
+        }
+        return commentLikeState(userId, commentId);
+    }
+
+    /** 不看这条评论：仅对当前用户隐藏（幂等），不影响其他用户。 */
+    @Transactional
+    public Map<String, Object> hideComment(Long userId, Long postId, Long commentId) {
+        requirePost(postId);
+        requireComment(postId, commentId);
+        try {
+            BizChannelPostCommentHide h = new BizChannelPostCommentHide();
+            h.setCommentId(commentId);
+            h.setUserId(userId);
+            commentHideMapper.insert(h);
+        } catch (DuplicateKeyException e) {
+            // 幂等：已经隐藏过
+        }
+        Map<String, Object> m = new LinkedHashMap<>();
+        m.put("commentId", commentId);
+        m.put("hidden", true);
+        return m;
     }
 
     // ------------------------------------------------------------------ 内部工具
@@ -521,6 +648,36 @@ public class PlazaService {
             throw BizException.notFound("动态不存在或已删除");
         }
         return p;
+    }
+
+    private BizChannelPostComment requireComment(Long postId, Long commentId) {
+        BizChannelPostComment c = commentId == null ? null : commentMapper.selectById(commentId);
+        if (c == null || !Objects.equals(c.getPostId(), postId)) {
+            throw BizException.notFound("评论不存在或已删除");
+        }
+        return c;
+    }
+
+    private Set<Long> hiddenCommentIds(Long userId) {
+        if (userId == null) {
+            return Set.of();
+        }
+        return commentHideMapper.selectList(new LambdaQueryWrapper<BizChannelPostCommentHide>()
+                        .eq(BizChannelPostCommentHide::getUserId, userId))
+                .stream().map(BizChannelPostCommentHide::getCommentId)
+                .filter(Objects::nonNull).collect(Collectors.toSet());
+    }
+
+    private Map<String, Object> commentLikeState(Long userId, Long commentId) {
+        BizChannelPostComment c = commentMapper.selectById(commentId);
+        long liked = commentLikeMapper.selectCount(new LambdaQueryWrapper<BizChannelPostCommentLike>()
+                .eq(BizChannelPostCommentLike::getCommentId, commentId)
+                .eq(BizChannelPostCommentLike::getUserId, userId));
+        Map<String, Object> m = new LinkedHashMap<>();
+        m.put("commentId", commentId);
+        m.put("liked", liked > 0);
+        m.put("likeCount", c == null || c.getLikeCount() == null ? 0 : c.getLikeCount());
+        return m;
     }
 
     private Map<String, Object> likeState(Long userId, Long postId) {
@@ -665,18 +822,36 @@ public class PlazaService {
         return rows;
     }
 
-    private List<Map<String, Object>> toCommentViews(List<BizChannelPostComment> comments) {
+    private List<Map<String, Object>> toCommentViews(List<BizChannelPostComment> comments, Long userId) {
         if (comments == null || comments.isEmpty()) {
             return List.of();
         }
-        Set<Long> userIds = comments.stream().map(BizChannelPostComment::getUserId)
-                .filter(Objects::nonNull).collect(Collectors.toSet());
+        Set<Long> userIds = new HashSet<>();
+        for (BizChannelPostComment c : comments) {
+            if (c.getUserId() != null) {
+                userIds.add(c.getUserId());
+            }
+            if (c.getReplyToUserId() != null && c.getReplyToUserId() > 0) {
+                userIds.add(c.getReplyToUserId());
+            }
+        }
         Map<Long, SysUser> users = userIds.isEmpty() ? Map.of()
                 : userMapper.selectBatchIds(userIds).stream()
                 .collect(Collectors.toMap(SysUser::getId, x -> x));
+        List<Long> commentIds = comments.stream().map(BizChannelPostComment::getId)
+                .filter(Objects::nonNull).toList();
+        Set<Long> likedIds = new HashSet<>();
+        if (userId != null && !commentIds.isEmpty()) {
+            likedIds = commentLikeMapper.selectList(new LambdaQueryWrapper<BizChannelPostCommentLike>()
+                            .eq(BizChannelPostCommentLike::getUserId, userId)
+                            .in(BizChannelPostCommentLike::getCommentId, commentIds))
+                    .stream().map(BizChannelPostCommentLike::getCommentId).collect(Collectors.toSet());
+        }
         List<Map<String, Object>> rows = new ArrayList<>();
         for (BizChannelPostComment c : comments) {
             SysUser u = users.get(c.getUserId());
+            boolean hasReplyTo = c.getReplyToUserId() != null && c.getReplyToUserId() > 0;
+            SysUser ru = hasReplyTo ? users.get(c.getReplyToUserId()) : null;
             Map<String, Object> m = new LinkedHashMap<>();
             m.put("id", c.getId());
             m.put("postId", c.getPostId());
@@ -685,6 +860,13 @@ public class PlazaService {
             m.put("nickname", nickname.isBlank() ? "同学" : nickname);
             m.put("avatar", u == null ? "" : nz(u.getAvatar()));
             m.put("content", c.getContent() == null ? "" : c.getContent());
+            m.put("parentId", c.getParentId() == null ? 0L : c.getParentId());
+            m.put("replyToUserId", hasReplyTo ? c.getReplyToUserId() : 0L);
+            String replyNickname = ru == null ? "" : nz(ru.getNickname());
+            m.put("replyToNickname", replyNickname.isBlank() ? "" : replyNickname);
+            m.put("likeCount", c.getLikeCount() == null ? 0 : c.getLikeCount());
+            m.put("liked", likedIds.contains(c.getId()));
+            m.put("own", userId != null && Objects.equals(userId, c.getUserId()));
             m.put("createdAt", c.getCreatedAt());
             rows.add(m);
         }

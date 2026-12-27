@@ -928,10 +928,32 @@ CREATE TABLE IF NOT EXISTS biz_channel_post_comment (
   post_id BIGINT NOT NULL,
   user_id BIGINT NOT NULL,
   content VARCHAR(500) NOT NULL,
+  parent_id BIGINT NOT NULL DEFAULT 0,
+  reply_to_user_id BIGINT NOT NULL DEFAULT 0,
+  like_count INT NOT NULL DEFAULT 0,
   created_at DATETIME NOT NULL DEFAULT CURRENT_TIMESTAMP,
   PRIMARY KEY (id),
-  KEY idx_comment_post (post_id, created_at)
+  KEY idx_comment_post (post_id, parent_id, created_at),
+  KEY idx_comment_parent (parent_id, created_at)
 ) ENGINE=InnoDB DEFAULT CHARSET=utf8mb4 COMMENT='动态评论';
+CREATE TABLE IF NOT EXISTS biz_channel_post_comment_like (
+  id BIGINT NOT NULL AUTO_INCREMENT,
+  comment_id BIGINT NOT NULL,
+  user_id BIGINT NOT NULL,
+  created_at DATETIME NOT NULL DEFAULT CURRENT_TIMESTAMP,
+  PRIMARY KEY (id),
+  UNIQUE KEY uk_comment_like_user (comment_id, user_id),
+  KEY idx_comment_like_user (user_id)
+) ENGINE=InnoDB DEFAULT CHARSET=utf8mb4 COMMENT='评论点赞';
+CREATE TABLE IF NOT EXISTS biz_channel_post_comment_hide (
+  id BIGINT NOT NULL AUTO_INCREMENT,
+  comment_id BIGINT NOT NULL,
+  user_id BIGINT NOT NULL,
+  created_at DATETIME NOT NULL DEFAULT CURRENT_TIMESTAMP,
+  PRIMARY KEY (id),
+  UNIQUE KEY uk_comment_hide_user (comment_id, user_id),
+  KEY idx_comment_hide_user (user_id)
+) ENGINE=InnoDB DEFAULT CHARSET=utf8mb4 COMMENT='用户不看的评论';
 
 -- 公共频道（school_id=0 唯一）
 INSERT IGNORE INTO biz_channel (school_id, name, type, intro, status, sort_no)
@@ -951,6 +973,24 @@ if [ "$PLAZA_VIEW_COL" = "0" ]; then
     || fail E_DB_MIGRATE "广场动态浏览量补列失败"
 fi
 
+# v1.17.2 广场评论回复/评论点赞：老库评论表补 parent_id / reply_to_user_id / like_count（幂等）
+for PLAZA_COMMENT_COL in "parent_id:BIGINT NOT NULL DEFAULT 0 COMMENT '根评论 ID：0 为一级评论，非 0 为该评论下的回复' AFTER content" \
+                          "reply_to_user_id:BIGINT NOT NULL DEFAULT 0 COMMENT '被回复用户 ID' AFTER parent_id" \
+                          "like_count:INT NOT NULL DEFAULT 0 COMMENT '评论点赞数' AFTER reply_to_user_id"; do
+  COL_NAME=${PLAZA_COMMENT_COL%%:*}
+  COL_DDL=${PLAZA_COMMENT_COL#*:}
+  COL_EXISTS=$(docker exec tl-mysql mysql -uroot -proot textbook_loop -N -e "select count(*) from information_schema.COLUMNS where TABLE_SCHEMA='textbook_loop' and TABLE_NAME='biz_channel_post_comment' and COLUMN_NAME='$COL_NAME'" 2>/dev/null)
+  if [ "$COL_EXISTS" = "0" ]; then
+    docker exec tl-mysql mysql --default-character-set=utf8mb4 -uroot -proot textbook_loop -e "ALTER TABLE biz_channel_post_comment ADD COLUMN $COL_NAME $COL_DDL" 2>/dev/null \
+      || fail E_DB_MIGRATE "广场评论补列 $COL_NAME 失败"
+  fi
+done
+PLAZA_COMMENT_IDX=$(docker exec tl-mysql mysql -uroot -proot textbook_loop -N -e "select count(*) from information_schema.STATISTICS where TABLE_SCHEMA='textbook_loop' and TABLE_NAME='biz_channel_post_comment' and INDEX_NAME='idx_comment_parent'" 2>/dev/null)
+if [ "$PLAZA_COMMENT_IDX" = "0" ]; then
+  docker exec tl-mysql mysql --default-character-set=utf8mb4 -uroot -proot textbook_loop -e "ALTER TABLE biz_channel_post_comment ADD KEY idx_comment_parent (parent_id, created_at)" 2>/dev/null \
+    || fail E_DB_MIGRATE "广场评论回复索引创建失败"
+fi
+
 echo "[5/8] 构建并启动容器（含前端，约 5-10 分钟）"
 # 上传的图片/视频挂在宿主机 /opt/uploads，容器重建不会丢
 mkdir -p /opt/uploads || fail E_BUILD "创建 /opt/uploads 失败"
@@ -966,7 +1006,7 @@ done
 
 echo "[7/8] 校验表数量"
 TABLES=$(docker exec tl-mysql mysql -uroot -proot textbook_loop -N -e 'show tables' 2>/dev/null | wc -l | tr -d ' ')
-[ "$TABLES" = "66" ] || fail E_TABLES "表数量是 $TABLES，期望 66"
+[ "$TABLES" = "68" ] || fail E_TABLES "表数量是 $TABLES，期望 68"
 
 echo "[8/8] 校验前端与登录"
 WEB=$(curl -s -o /dev/null -w '%{http_code}' http://127.0.0.1/)
