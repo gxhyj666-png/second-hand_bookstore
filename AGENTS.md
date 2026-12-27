@@ -1,7 +1,7 @@
 # AGENTS.md — 同窗书项目记忆与协作约定
 
 > 任何 AI 助手（或第一次接手的人）在动代码前，**先读完本文件**，再读 `docs/09-项目状态与交接.md`。
-> 本文件是"项目宪法"：写清楚这是什么、怎么跑、改哪里、别踩哪些坑。最后更新：2026-12-26。
+> 本文件是"项目宪法"：写清楚这是什么、怎么跑、改哪里、别踩哪些坑。最后更新：2026-12-27。
 
 ## 1. 这是什么
 
@@ -239,6 +239,8 @@ powershell -NoProfile -ExecutionPolicy Bypass -File tools\gen-demo-media.ps1
 
 61. **演示账号「同学4083」200 条在售教材商品（v1.16，2026-12-26）**：作者要求「多发布一些有关的教材商品，特别是给 4083 这个账号多一点，先添加 200 条教材」。实现：`DataInitializer.seedAccount4083Listings()`（在 `seedBaseData()` 末尾 `seedGuilinVirtualTextbooks()` 之后调用，空库与非空库启动都执行）按手机号 `18077634083` 找到演示账号（线上用户 id=7、昵称「同学4083」、`school_id=1` 桂航；找不到账号直接跳过），覆盖桂航 50 本虚拟教材（`virtualIsbn(i+1)` + `queryCourseId(1,VTCxxx)`），每本 4 件、共 200 条 `biz_listing`：成色循环 `LIKE_NEW/GOOD/GOOD/FAIR`（九成新/八成新/八成新/七成新），售价 = 原价 × `0.55/0.45/0.62/0.35`（≥1 元），标题「书名（成色）」，描述 4 段模板，`pickup_place="图书馆东门一楼大厅自提点（桂航）"`，`pickup_time` 次日 10:00 起，`status=ON_SALE`，发布时间按索引分散，每件 7 张 `demo/books/<n>/` 实拍图（`biz_listing_image`）与 `biz_track_event` PUBLISH 行，日志「v1.18 种子：同学4083 在售教材商品 N 条（目标 200 条）」；**幂等**按 `seller_id+course_id+textbook_id` 统计在售数量补足到 4 件。验证：`mvnw -B test` 103/103（测试库无该手机号所以不影响用例）、`package` 通过；部署后线上 `GET /v1/listings` total 29→229、线上账号 id=7 在售 200 条、verify-online 9/9。坑：种子直接 JDBC 写库（绕过 `ListingService.publish`），字段口径须与 publish 对齐（`pickup_place/pickup_time/cover_url/image_count/published_at`）；`listingSeq` 只在首次 seed 递增；演示图只有 10 套按 `(seq-1)%10+1` 循环复用。
 
+62. **校园广场：公共频道按校聚合，学校频道随学校字典自动建/停用（v1.17，2026-12-27）**：作者要求「首页再加一个广场，类似 QQ 频道：平台已录入的学校自动建一个学校专属频道，每人都有公共和本校频道，进去默认公共频道，顶部可切换，公共频道展示其他学校近期优质内容，可把其他频道加入自己的频道列表」。实现：`db/schema.sql` 增 5 表 `biz_channel / biz_channel_post / biz_channel_follow / bichannel_post_like / biz_channel_post_comment`（总线 66），`tools/gen-h2-schema.js` 生成 H2；`PlazaService` + `PlazaController`（`/v1/plaza/*`）提供 `my/channels`（默认列表 = 公共 + 本校 `own` + 已关注）、`channels`（发现全部启用学校频道）、`channels/{id}/follow|unfollow`、`posts?channelId=&page=&size=`、`posts`（发布）、`posts/{id}`（删除）、`posts/{id}/like|unlike`、`posts/{id}/comments`（查/发）。公共频道 `school_id=0`、`type='PUBLIC'`，是**只读聚合视图**：不存自己的帖子、发布一律 `40000`，聚合「排除当前用户本校、近 30 天有互动（赞+评>0）」的学校频道动态，按 `like_count*3 + comment_count*2` 倒序再按时间倒序；学校频道由 `BaseDataService.saveSchool/deleteSchool` 同步建/停用，`DataInitializer.migratePlaza()` + `ensurePlazaChannels()` 补历史库，`seedPlazaDemo()`（仅空表）种 4 条动态（桂电 2、深大 1、桂航 1）与演示账号 `13900000011 桂电小陈`、`13900000012 深大阿琳`；**两处启动路径**（老库与 fresh）都在 `seedBaseData()` 后调用，否则旧库有 `sys_school` 却没有公共频道。发布仅限本校或已加入学校频道（未加入 `40300`、公共 `40000`），正文 1–500 字、图片 0–9 张、走 `AiContentService.assertAllowed` 并记 `CHANNEL_POST` / `CHANNEL_COMMENT` 审计；评论 1–300 字；点赞/取消幂等；删除仅本人（`40300`/`40400`）。前端 `web/src/views/PlazaView.vue`（路由 `/plaza`，无 auth，频道 tabs、发动态弹层、发现/加入弹层、点赞评论、删除、图片预览）、`plazaApi`、`HomeView.vue` tiles 首位「广场」入口（`.tiles` 桌面 9 列 / ≤520px 5 列）。部署：`deploy/update-server.sh` 5 表幂等 DDL + 公共/学校频道种子 + 表数校验 61→66。验证：`mvnw test` 103/103、`pnpm --dir web build` 通过、`tools/check-clicks.mjs` 0 问题、隔离 H2 实例广场接口 22/22。坑：`/v1/health` 在 `DataInitializer` 种子完成前就可能返回 UP，验广场接口要等种子日志或重试；广场发布未强制实名+学生（仅登录 + 频道归属 + 内容审查），如需收紧另议。
+
 ## 8. 踩坑清单（都是实际踩过的，别再踩）
 
 | 现象 | 原因 / 修法 |
@@ -316,5 +318,6 @@ powershell -NoProfile -ExecutionPolicy Bypass -File tools\gen-demo-media.ps1
 - **每次任务完成后必须更新需求文档**（硬规则，2026-12-25 起）：任务收尾在「文档 → 提交推送 → 部署」的固定动作里增加一步——按本次改动同步 `docs/14-需求规格说明书.md` 对应章节（功能 FR 条目、接口、数据/迁移、非功能与部署、验证基线），并在 §10 变更记录追加一行（版本/日期/摘要，版本号顺延）；同时重新生成 `docs/word/14-需求规格说明书.docx`。判断标准：**只要系统行为与需求文档描述不一致就必须改**；纯重构/样式/拼写修复可不改，但变更记录注明「无行为变化」。
 - **提交**：一个主题一次提交，中文说明写清"做了什么/为什么"；`git add` 具体路径，别 `git add -A` 扫进 `.vite`、`dist`、`data`。
 - **凭证**：Spug 模板编码、JWT 密钥、数据库密码一律不进仓库（`**/application-*-local.yml` 已忽略）。
+- **描述完先解析、等指令再执行**（硬规则，2026-12-27 起）：用户描述完需求后，AI 先只做解析与确认——复述理解的目标、涉及范围、实现思路与待确认点，**不修改代码、不执行命令**；必须等用户明确说「开始执行 / 按这个做」之类的指令后才动手。
 - **不确定就问**：涉及产品口径（要不要小程序、要不要接支付）先问，不擅自扩展范围。
 - **网络事实**：本机 GitHub **HTTPS 出网被拦**（`Failed to connect to github.com:443`），remote 已改为 SSH `git@github.com:gxhyj666-png/second-hand_bookstore.git`（复用 `~/.ssh/id_ed25519`，`ssh -T git@github.com` 返回 "Hi gxhyj666-png!" 即通）。push 走 SSH，别改回 HTTPS。

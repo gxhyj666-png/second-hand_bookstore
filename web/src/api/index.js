@@ -210,6 +210,24 @@ export const noticeApi = {
   readAll: () => request.post('/v1/notices/read-all')
 }
 
+/** 校园广场（类似 QQ 频道：公共频道 + 各校专属频道，可加入其他学校频道） */
+export const plazaApi = {
+  /** 我的频道列表：公共频道 + 本校频道 + 已加入的其他学校频道（游客只返回公共频道） */
+  mineChannels: () => request.get('/v1/plaza/channels/mine'),
+  /** 可加入的学校频道列表（含 own/followed 标记） */
+  channels: () => request.get('/v1/plaza/channels'),
+  follow: (id) => request.post(`/v1/plaza/channels/${id}/follow`),
+  unfollow: (id) => request.delete(`/v1/plaza/channels/${id}/follow`),
+  /** 动态列表：不传 channelId（或传公共频道 id）= 公共聚合流；传学校频道 id = 该频道动态 */
+  posts: (params) => request.get('/v1/plaza/posts', { params }),
+  publish: (data) => request.post('/v1/plaza/posts', data), // { channelId, content, images }
+  deletePost: (id) => request.delete(`/v1/plaza/posts/${id}`),
+  like: (id) => request.post(`/v1/plaza/posts/${id}/like`),
+  unlike: (id) => request.delete(`/v1/plaza/posts/${id}/like`),
+  comments: (id, params) => request.get(`/v1/plaza/posts/${id}/comments`, { params }),
+  comment: (id, data) => request.post(`/v1/plaza/posts/${id}/comments`, data) // { content }
+}
+
 export const healthApi = () => request.get('/v1/health')
 
 /** 存储：图片与视频统一上传，返回可访问 URL */

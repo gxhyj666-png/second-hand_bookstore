@@ -872,6 +872,77 @@ DELETE FROM sys_course_grade WHERE grade_id IN (SELECT id FROM sys_grade WHERE s
 UPDATE sys_grade SET deleted=1, status='DISABLED' WHERE school_id=0 AND name='研究生' AND (code IS NULL OR code='');
 SQL
 
+# v1.17 广场：新增 5 张表（频道 / 动态 / 关注 / 点赞 / 评论），并按已录入学校幂等补建公共频道与学校频道（幂等，可重复执行）
+docker exec -i tl-mysql mysql --default-character-set=utf8mb4 -uroot -proot textbook_loop >/dev/null 2>&1 <<'SQL' || fail E_DB_MIGRATE "广场建表/频道初始化失败"
+CREATE TABLE IF NOT EXISTS biz_channel (
+  id BIGINT NOT NULL AUTO_INCREMENT,
+  school_id BIGINT NOT NULL DEFAULT 0,
+  name VARCHAR(64) NOT NULL,
+  type VARCHAR(16) NOT NULL DEFAULT 'SCHOOL',
+  intro VARCHAR(255) NOT NULL DEFAULT '',
+  status VARCHAR(16) NOT NULL DEFAULT 'ENABLED',
+  sort_no INT NOT NULL DEFAULT 0,
+  created_at DATETIME NOT NULL DEFAULT CURRENT_TIMESTAMP,
+  updated_at DATETIME NOT NULL DEFAULT CURRENT_TIMESTAMP ON UPDATE CURRENT_TIMESTAMP,
+  PRIMARY KEY (id),
+  UNIQUE KEY uk_channel_school (school_id),
+  KEY idx_channel_type (type, sort_no)
+) ENGINE=InnoDB DEFAULT CHARSET=utf8mb4 COMMENT='广场频道';
+CREATE TABLE IF NOT EXISTS biz_channel_post (
+  id BIGINT NOT NULL AUTO_INCREMENT,
+  channel_id BIGINT NOT NULL,
+  author_id BIGINT NOT NULL,
+  content VARCHAR(1000) NOT NULL,
+  images VARCHAR(2000) NOT NULL DEFAULT '',
+  like_count INT NOT NULL DEFAULT 0,
+  comment_count INT NOT NULL DEFAULT 0,
+  status VARCHAR(16) NOT NULL DEFAULT 'PUBLISHED',
+  created_at DATETIME NOT NULL DEFAULT CURRENT_TIMESTAMP,
+  updated_at DATETIME NOT NULL DEFAULT CURRENT_TIMESTAMP ON UPDATE CURRENT_TIMESTAMP,
+  PRIMARY KEY (id),
+  KEY idx_channel_status_created (channel_id, status, created_at),
+  KEY idx_status_created (status, created_at),
+  KEY idx_author (author_id, created_at)
+) ENGINE=InnoDB DEFAULT CHARSET=utf8mb4 COMMENT='频道动态';
+CREATE TABLE IF NOT EXISTS biz_channel_follow (
+  id BIGINT NOT NULL AUTO_INCREMENT,
+  user_id BIGINT NOT NULL,
+  channel_id BIGINT NOT NULL,
+  created_at DATETIME NOT NULL DEFAULT CURRENT_TIMESTAMP,
+  PRIMARY KEY (id),
+  UNIQUE KEY uk_channel_follow_user (user_id, channel_id),
+  KEY idx_channel (channel_id)
+) ENGINE=InnoDB DEFAULT CHARSET=utf8mb4 COMMENT='用户加入的频道';
+CREATE TABLE IF NOT EXISTS biz_channel_post_like (
+  id BIGINT NOT NULL AUTO_INCREMENT,
+  post_id BIGINT NOT NULL,
+  user_id BIGINT NOT NULL,
+  created_at DATETIME NOT NULL DEFAULT CURRENT_TIMESTAMP,
+  PRIMARY KEY (id),
+  UNIQUE KEY uk_post_like_user (post_id, user_id),
+  KEY idx_user (user_id)
+) ENGINE=InnoDB DEFAULT CHARSET=utf8mb4 COMMENT='动态点赞';
+CREATE TABLE IF NOT EXISTS biz_channel_post_comment (
+  id BIGINT NOT NULL AUTO_INCREMENT,
+  post_id BIGINT NOT NULL,
+  user_id BIGINT NOT NULL,
+  content VARCHAR(500) NOT NULL,
+  created_at DATETIME NOT NULL DEFAULT CURRENT_TIMESTAMP,
+  PRIMARY KEY (id),
+  KEY idx_comment_post (post_id, created_at)
+) ENGINE=InnoDB DEFAULT CHARSET=utf8mb4 COMMENT='动态评论';
+
+-- 公共频道（school_id=0 唯一）
+INSERT IGNORE INTO biz_channel (school_id, name, type, intro, status, sort_no)
+VALUES (0, '公共频道', 'PUBLIC', '聚合各校频道的近期优质内容', 'ENABLED', 0);
+
+-- 平台已录入的学校自动生成专属频道（按 unique(school_id) 幂等；改名/启停由后端 DataInitializer.syncAllSchoolChannels 启动时同步）
+INSERT IGNORE INTO biz_channel (school_id, name, type, intro, status, sort_no)
+SELECT s.id, s.name, 'SCHOOL', CONCAT(s.name, '的校园频道，分享学习与校园生活'),
+       IF(s.status='ENABLED', 'ENABLED', 'DISABLED'), 0
+FROM sys_school s WHERE s.deleted = 0;
+SQL
+
 echo "[5/8] 构建并启动容器（含前端，约 5-10 分钟）"
 # 上传的图片/视频挂在宿主机 /opt/uploads，容器重建不会丢
 mkdir -p /opt/uploads || fail E_BUILD "创建 /opt/uploads 失败"
@@ -887,7 +958,7 @@ done
 
 echo "[7/8] 校验表数量"
 TABLES=$(docker exec tl-mysql mysql -uroot -proot textbook_loop -N -e 'show tables' 2>/dev/null | wc -l | tr -d ' ')
-[ "$TABLES" = "61" ] || fail E_TABLES "表数量是 $TABLES，期望 61"
+[ "$TABLES" = "66" ] || fail E_TABLES "表数量是 $TABLES，期望 66"
 
 echo "[8/8] 校验前端与登录"
 WEB=$(curl -s -o /dev/null -w '%{http_code}' http://127.0.0.1/)

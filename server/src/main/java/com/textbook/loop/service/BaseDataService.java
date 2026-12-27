@@ -25,12 +25,14 @@ public class BaseDataService {
     private final SysCategoryMapper categoryMapper;
     private final SysGradeMapper gradeMapper;
     private final SysSchoolMapper schoolMapper;
+    private final PlazaService plazaService;
 
     public BaseDataService(SysCategoryMapper categoryMapper, SysGradeMapper gradeMapper,
-                           SysSchoolMapper schoolMapper) {
+                           SysSchoolMapper schoolMapper, PlazaService plazaService) {
         this.categoryMapper = categoryMapper;
         this.gradeMapper = gradeMapper;
         this.schoolMapper = schoolMapper;
+        this.plazaService = plazaService;
     }
 
     // ------------------------------------------------------------------ 图书类别
@@ -363,6 +365,8 @@ public class BaseDataService {
         } else {
             schoolMapper.updateById(s);
         }
+        // 平台已录入的学校自动拥有一个学校专属频道（改名/启停同步）
+        plazaService.syncSchoolChannel(s);
         return schoolAdminView(s);
     }
 
@@ -372,5 +376,7 @@ public class BaseDataService {
             throw BizException.notFound("学校不存在");
         }
         schoolMapper.deleteById(id);
+        // 学校被删后停用其广场频道，保留历史动态
+        plazaService.disableSchoolChannel(id);
     }
 }

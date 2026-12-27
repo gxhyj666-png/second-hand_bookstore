@@ -370,6 +370,7 @@ const greeting = computed(() => {
 const badgeText = computed(() => (store.unread > 99 ? '99+' : String(store.unread)))
 
 const tiles = computed(() => [
+  { text: '广场', path: '/plaza', icon: 'comment-o', bg: '#e9f5ff', color: '#1f70c8' },
   { text: '找教材', path: '/find', icon: 'cluster-o', bg: '#eef3ff', color: '#3b6fd4' },
   { text: '发布', path: '/publish', icon: 'plus', bg: '#fff1ec', color: '#e6532f' },
   { text: '接龙', path: '/group-buys', icon: 'friends-o', bg: '#eef3ff', color: '#3b6fd4' },
@@ -652,7 +653,7 @@ onActivated(() => {
   margin: -26px 0 4px;
   padding: 14px 8px 10px;
   display: grid;
-  grid-template-columns: repeat(8, minmax(0, 1fr));
+  grid-template-columns: repeat(9, minmax(0, 1fr));
   gap: 4px;
   background: var(--card);
   border-radius: var(--radius-lg);
@@ -779,7 +780,7 @@ onActivated(() => {
 }
 @media (max-width: 520px) {
   .tiles {
-    grid-template-columns: repeat(4, minmax(0, 1fr));
+    grid-template-columns: repeat(5, minmax(0, 1fr));
     row-gap: 10px;
     padding: 12px 6px;
   }

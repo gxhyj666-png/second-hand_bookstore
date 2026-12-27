@@ -1159,6 +1159,76 @@ CREATE TABLE IF NOT EXISTS sys_academic_apply (
     PRIMARY KEY (id)
 );
 
+-- -----------------------------------------------------------------------------
+-- 55. 广场频道（公共频道 school_id=0 + 每个已录入学校自动创建的学校频道）
+-- -----------------------------------------------------------------------------
+CREATE TABLE IF NOT EXISTS biz_channel (
+    id         BIGINT       NOT NULL AUTO_INCREMENT,
+    school_id  BIGINT       NOT NULL DEFAULT 0,
+    name       VARCHAR(64)  NOT NULL,
+    type       VARCHAR(16)  NOT NULL DEFAULT 'SCHOOL',
+    intro      VARCHAR(255) NOT NULL DEFAULT '',
+    status     VARCHAR(16)  NOT NULL DEFAULT 'ENABLED',
+    sort_no    INT          NOT NULL DEFAULT 0,
+    created_at DATETIME     NOT NULL DEFAULT CURRENT_TIMESTAMP,
+    updated_at DATETIME     NOT NULL DEFAULT CURRENT_TIMESTAMP,
+    PRIMARY KEY (id),
+    CONSTRAINT biz_channel_uk_channel_school UNIQUE (school_id)
+);
+
+-- -----------------------------------------------------------------------------
+-- 56. 频道动态（内容来自学校频道；公共频道是各校优质动态的聚合视图）
+-- -----------------------------------------------------------------------------
+CREATE TABLE IF NOT EXISTS biz_channel_post (
+    id            BIGINT        NOT NULL AUTO_INCREMENT,
+    channel_id    BIGINT        NOT NULL,
+    author_id     BIGINT        NOT NULL,
+    content       VARCHAR(1000) NOT NULL,
+    images        VARCHAR(2000) NOT NULL DEFAULT '',
+    like_count    INT           NOT NULL DEFAULT 0,
+    comment_count INT           NOT NULL DEFAULT 0,
+    status        VARCHAR(16)   NOT NULL DEFAULT 'PUBLISHED',
+    created_at    DATETIME      NOT NULL DEFAULT CURRENT_TIMESTAMP,
+    updated_at    DATETIME      NOT NULL DEFAULT CURRENT_TIMESTAMP,
+    PRIMARY KEY (id)
+);
+
+-- -----------------------------------------------------------------------------
+-- 57. 用户加入的频道（自己的学校频道与公共频道默认在列表中，不写本表）
+-- -----------------------------------------------------------------------------
+CREATE TABLE IF NOT EXISTS biz_channel_follow (
+    id         BIGINT   NOT NULL AUTO_INCREMENT,
+    user_id    BIGINT   NOT NULL,
+    channel_id BIGINT   NOT NULL,
+    created_at DATETIME NOT NULL DEFAULT CURRENT_TIMESTAMP,
+    PRIMARY KEY (id),
+    CONSTRAINT biz_channel_follow_uk_channel_follow_user UNIQUE (user_id, channel_id)
+);
+
+-- -----------------------------------------------------------------------------
+-- 58. 动态点赞
+-- -----------------------------------------------------------------------------
+CREATE TABLE IF NOT EXISTS biz_channel_post_like (
+    id         BIGINT   NOT NULL AUTO_INCREMENT,
+    post_id    BIGINT   NOT NULL,
+    user_id    BIGINT   NOT NULL,
+    created_at DATETIME NOT NULL DEFAULT CURRENT_TIMESTAMP,
+    PRIMARY KEY (id),
+    CONSTRAINT biz_channel_post_like_uk_post_like_user UNIQUE (post_id, user_id)
+);
+
+-- -----------------------------------------------------------------------------
+-- 59. 动态评论
+-- -----------------------------------------------------------------------------
+CREATE TABLE IF NOT EXISTS biz_channel_post_comment (
+    id         BIGINT       NOT NULL AUTO_INCREMENT,
+    post_id    BIGINT       NOT NULL,
+    user_id    BIGINT       NOT NULL,
+    content    VARCHAR(500) NOT NULL,
+    created_at DATETIME     NOT NULL DEFAULT CURRENT_TIMESTAMP,
+    PRIMARY KEY (id)
+);
+
 
 -- -----------------------------------------------------------------------------
 -- 普通索引（MySQL 里写在 CREATE TABLE 的 KEY 行，H2 需要单独 CREATE INDEX）
@@ -1263,3 +1333,10 @@ CREATE INDEX IF NOT EXISTS sys_user_ban_idx_operator ON sys_user_ban (operator_i
 CREATE INDEX IF NOT EXISTS biz_want_image_idx_demand ON biz_want_image (demand_id, sort_no);
 CREATE INDEX IF NOT EXISTS sys_academic_apply_idx_user ON sys_academic_apply (user_id, status);
 CREATE INDEX IF NOT EXISTS sys_academic_apply_idx_status_time ON sys_academic_apply (status, created_at);
+CREATE INDEX IF NOT EXISTS biz_channel_idx_channel_type ON biz_channel (type, sort_no);
+CREATE INDEX IF NOT EXISTS biz_channel_post_idx_channel_status_created ON biz_channel_post (channel_id, status, created_at);
+CREATE INDEX IF NOT EXISTS biz_channel_post_idx_status_created ON biz_channel_post (status, created_at);
+CREATE INDEX IF NOT EXISTS biz_channel_post_idx_author ON biz_channel_post (author_id, created_at);
+CREATE INDEX IF NOT EXISTS biz_channel_follow_idx_channel ON biz_channel_follow (channel_id);
+CREATE INDEX IF NOT EXISTS biz_channel_post_like_idx_user ON biz_channel_post_like (user_id);
+CREATE INDEX IF NOT EXISTS biz_channel_post_comment_idx_comment_post ON biz_channel_post_comment (post_id, created_at);

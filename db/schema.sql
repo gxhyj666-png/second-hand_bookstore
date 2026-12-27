@@ -1255,3 +1255,80 @@ CREATE TABLE sys_academic_apply (
     KEY idx_user (user_id, status),
     KEY idx_status_time (status, created_at)
 ) ENGINE=InnoDB DEFAULT CHARSET=utf8mb4 COMMENT='教务申请';
+
+-- -----------------------------------------------------------------------------
+-- 55. 广场频道（公共频道 school_id=0 + 每个已录入学校自动创建的学校频道）
+-- -----------------------------------------------------------------------------
+CREATE TABLE biz_channel (
+    id         BIGINT       NOT NULL AUTO_INCREMENT COMMENT '主键',
+    school_id  BIGINT       NOT NULL DEFAULT 0 COMMENT '所属学校 ID；0 表示公共频道',
+    name       VARCHAR(64)  NOT NULL COMMENT '频道名称',
+    type       VARCHAR(16)  NOT NULL DEFAULT 'SCHOOL' COMMENT 'PUBLIC 公共 / SCHOOL 学校',
+    intro      VARCHAR(255) NOT NULL DEFAULT '' COMMENT '频道简介',
+    status     VARCHAR(16)  NOT NULL DEFAULT 'ENABLED' COMMENT 'ENABLED / DISABLED',
+    sort_no    INT          NOT NULL DEFAULT 0 COMMENT '排序号，越小越靠前',
+    created_at DATETIME     NOT NULL DEFAULT CURRENT_TIMESTAMP,
+    updated_at DATETIME     NOT NULL DEFAULT CURRENT_TIMESTAMP ON UPDATE CURRENT_TIMESTAMP,
+    PRIMARY KEY (id),
+    UNIQUE KEY uk_channel_school (school_id),
+    KEY idx_channel_type (type, sort_no)
+) ENGINE=InnoDB DEFAULT CHARSET=utf8mb4 COMMENT='广场频道';
+
+-- -----------------------------------------------------------------------------
+-- 56. 频道动态（内容来自学校频道；公共频道是各校优质动态的聚合视图）
+-- -----------------------------------------------------------------------------
+CREATE TABLE biz_channel_post (
+    id            BIGINT        NOT NULL AUTO_INCREMENT COMMENT '主键',
+    channel_id    BIGINT        NOT NULL COMMENT '所属频道 ID',
+    author_id     BIGINT        NOT NULL COMMENT '发布者用户 ID',
+    content       VARCHAR(1000) NOT NULL COMMENT '动态正文',
+    images        VARCHAR(2000) NOT NULL DEFAULT '' COMMENT '图片地址，逗号分隔，最多 9 张',
+    like_count    INT           NOT NULL DEFAULT 0 COMMENT '点赞数',
+    comment_count INT           NOT NULL DEFAULT 0 COMMENT '评论数',
+    status        VARCHAR(16)   NOT NULL DEFAULT 'PUBLISHED' COMMENT 'PUBLISHED / DELETED',
+    created_at    DATETIME      NOT NULL DEFAULT CURRENT_TIMESTAMP,
+    updated_at    DATETIME      NOT NULL DEFAULT CURRENT_TIMESTAMP ON UPDATE CURRENT_TIMESTAMP,
+    PRIMARY KEY (id),
+    KEY idx_channel_status_created (channel_id, status, created_at),
+    KEY idx_status_created (status, created_at),
+    KEY idx_author (author_id, created_at)
+) ENGINE=InnoDB DEFAULT CHARSET=utf8mb4 COMMENT='频道动态';
+
+-- -----------------------------------------------------------------------------
+-- 57. 用户加入的频道（自己的学校频道与公共频道默认在列表中，不写本表）
+-- -----------------------------------------------------------------------------
+CREATE TABLE biz_channel_follow (
+    id         BIGINT   NOT NULL AUTO_INCREMENT COMMENT '主键',
+    user_id    BIGINT   NOT NULL COMMENT '用户 ID',
+    channel_id BIGINT   NOT NULL COMMENT '频道 ID',
+    created_at DATETIME NOT NULL DEFAULT CURRENT_TIMESTAMP,
+    PRIMARY KEY (id),
+    UNIQUE KEY uk_channel_follow_user (user_id, channel_id),
+    KEY idx_channel (channel_id)
+) ENGINE=InnoDB DEFAULT CHARSET=utf8mb4 COMMENT='用户加入的频道';
+
+-- -----------------------------------------------------------------------------
+-- 58. 动态点赞
+-- -----------------------------------------------------------------------------
+CREATE TABLE biz_channel_post_like (
+    id         BIGINT   NOT NULL AUTO_INCREMENT COMMENT '主键',
+    post_id    BIGINT   NOT NULL COMMENT '动态 ID',
+    user_id    BIGINT   NOT NULL COMMENT '用户 ID',
+    created_at DATETIME NOT NULL DEFAULT CURRENT_TIMESTAMP,
+    PRIMARY KEY (id),
+    UNIQUE KEY uk_post_like_user (post_id, user_id),
+    KEY idx_user (user_id)
+) ENGINE=InnoDB DEFAULT CHARSET=utf8mb4 COMMENT='动态点赞';
+
+-- -----------------------------------------------------------------------------
+-- 59. 动态评论
+-- -----------------------------------------------------------------------------
+CREATE TABLE biz_channel_post_comment (
+    id         BIGINT       NOT NULL AUTO_INCREMENT COMMENT '主键',
+    post_id    BIGINT       NOT NULL COMMENT '动态 ID',
+    user_id    BIGINT       NOT NULL COMMENT '评论者用户 ID',
+    content    VARCHAR(500) NOT NULL COMMENT '评论内容',
+    created_at DATETIME     NOT NULL DEFAULT CURRENT_TIMESTAMP,
+    PRIMARY KEY (id),
+    KEY idx_comment_post (post_id, created_at)
+) ENGINE=InnoDB DEFAULT CHARSET=utf8mb4 COMMENT='动态评论';

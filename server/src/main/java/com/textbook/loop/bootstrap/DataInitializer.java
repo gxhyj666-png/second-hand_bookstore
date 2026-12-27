@@ -327,6 +327,7 @@ public class DataInitializer implements CommandLineRunner {
             migrateV15();
             migrateV16();
             seedBaseData();
+            migratePlaza();
             return;
         }
         long schoolId = 1L;
@@ -475,6 +476,7 @@ public class DataInitializer implements CommandLineRunner {
         migrateV15();
         migrateV16();
         seedBaseData();
+        migratePlaza();
 
         log.info("示例数据初始化完成：admin/13800000001 admin123；其余账号密码 123456；团长陈班长 13800000005，接龙码 JY2026");
     }
@@ -1501,6 +1503,220 @@ public class DataInitializer implements CommandLineRunner {
         } catch (RuntimeException e) {
             log.warn("v1.6 编码回填跳过：{}", e.getMessage());
         }
+    }
+
+    /**
+     * v1.17 广场：建 biz_channel / biz_channel_post / biz_channel_follow / biz_channel_post_like /
+     * biz_channel_post_comment 五张表（H2 老库幂等兜底，MySQL 正式 DDL 由 deploy/update-server.sh 负责），
+     * 补公共频道与所有已录入学校的专属频道，并种少量演示动态（公共频道只聚合「其他学校 + 近期 + 有互动」的内容）。
+     */
+    private void migratePlaza() {
+        try {
+            jdbc.execute("create table if not exists biz_channel ("
+                    + "id bigint not null auto_increment, school_id bigint not null default 0, "
+                    + "name varchar(64) not null, type varchar(16) not null default 'SCHOOL', "
+                    + "intro varchar(255) not null default '', status varchar(16) not null default 'ENABLED', "
+                    + "sort_no int not null default 0, created_at datetime not null default current_timestamp, "
+                    + "updated_at datetime not null default current_timestamp, primary key (id), "
+                    + "constraint biz_channel_uk_channel_school unique (school_id))");
+            jdbc.execute("create table if not exists biz_channel_post ("
+                    + "id bigint not null auto_increment, channel_id bigint not null, author_id bigint not null, "
+                    + "content varchar(1000) not null, images varchar(2000) not null default '', "
+                    + "like_count int not null default 0, comment_count int not null default 0, "
+                    + "status varchar(16) not null default 'PUBLISHED', "
+                    + "created_at datetime not null default current_timestamp, "
+                    + "updated_at datetime not null default current_timestamp, primary key (id))");
+            jdbc.execute("create table if not exists biz_channel_follow ("
+                    + "id bigint not null auto_increment, user_id bigint not null, channel_id bigint not null, "
+                    + "created_at datetime not null default current_timestamp, primary key (id), "
+                    + "constraint biz_channel_follow_uk_channel_follow_user unique (user_id, channel_id))");
+            jdbc.execute("create table if not exists biz_channel_post_like ("
+                    + "id bigint not null auto_increment, post_id bigint not null, user_id bigint not null, "
+                    + "created_at datetime not null default current_timestamp, primary key (id), "
+                    + "constraint biz_channel_post_like_uk_post_like_user unique (post_id, user_id))");
+            jdbc.execute("create table if not exists biz_channel_post_comment ("
+                    + "id bigint not null auto_increment, post_id bigint not null, user_id bigint not null, "
+                    + "content varchar(500) not null, created_at datetime not null default current_timestamp, "
+                    + "primary key (id))");
+        } catch (RuntimeException e) {
+            log.warn("广场建表跳过：{}", e.getMessage());
+            return;
+        }
+        createIndexQuietly("biz_channel", "biz_channel_idx_channel_type", "type, sort_no");
+        createIndexQuietly("biz_channel_post", "biz_channel_post_idx_channel_status_created",
+                "channel_id, status, created_at");
+        createIndexQuietly("biz_channel_post", "biz_channel_post_idx_status_created", "status, created_at");
+        createIndexQuietly("biz_channel_post", "biz_channel_post_idx_author", "author_id, created_at");
+        createIndexQuietly("biz_channel_follow", "biz_channel_follow_idx_channel", "channel_id");
+        createIndexQuietly("biz_channel_post_like", "biz_channel_post_like_idx_user", "user_id");
+        createIndexQuietly("biz_channel_post_comment", "biz_channel_post_comment_idx_comment_post",
+                "post_id, created_at");
+        try {
+            ensurePlazaChannels();
+            seedPlazaDemo();
+        } catch (RuntimeException e) {
+            log.warn("广场频道/演示数据初始化跳过：{}", e.getMessage());
+        }
+    }
+
+    /** 补公共频道（school_id=0）并为每所已录入、未删除的学校同步一个专属频道（改名/启停同步）。 */
+    private void ensurePlazaChannels() {
+        Long pub = jdbc.queryForObject("select count(*) from biz_channel where school_id=0", Long.class);
+        if (pub == null || pub == 0) {
+            jdbc.update("insert into biz_channel (school_id, name, type, intro, status, sort_no) values (?,?,?,?,?,?)",
+                    0L, "公共频道", "PUBLIC", "聚合各校频道的近期优质内容", "ENABLED", 0);
+        }
+        List<Map<String, Object>> schools = jdbc.queryForList(
+                "select id, name, status from sys_school where deleted=0");
+        List<Map<String, Object>> channels = jdbc.queryForList(
+                "select id, school_id, name, status from biz_channel where school_id > 0");
+        Map<Long, Map<String, Object>> bySchool = new HashMap<>();
+        for (Map<String, Object> c : channels) {
+            Object sid = c.get("school_id");
+            if (sid instanceof Number) {
+                bySchool.put(((Number) sid).longValue(), c);
+            }
+        }
+        for (Map<String, Object> s : schools) {
+            Object idObj = s.get("id");
+            if (!(idObj instanceof Number)) {
+                continue;
+            }
+            long sid = ((Number) idObj).longValue();
+            String name = s.get("name") == null || String.valueOf(s.get("name")).isBlank()
+                    ? "学校频道" : String.valueOf(s.get("name")).trim();
+            String status = "ENABLED".equalsIgnoreCase(String.valueOf(s.get("status"))) ? "ENABLED" : "DISABLED";
+            Map<String, Object> c = bySchool.get(sid);
+            if (c == null) {
+                try {
+                    jdbc.update("insert into biz_channel (school_id, name, type, intro, status, sort_no) "
+                                    + "values (?,?,?,?,?,?)",
+                            sid, name, "SCHOOL", name + "的校园频道，分享学习与校园生活", status, 0);
+                } catch (RuntimeException ignored) {
+                    // 并发/唯一键（school_id）兜底，下次启动再同步
+                }
+            } else {
+                long cid = ((Number) c.get("id")).longValue();
+                if (!name.equals(String.valueOf(c.get("name")))
+                        || !status.equals(String.valueOf(c.get("status")))) {
+                    jdbc.update("update biz_channel set name=?, status=? where id=?", name, status, cid);
+                }
+            }
+        }
+    }
+
+    /**
+     * 广场演示动态：只在 biz_channel_post 为空时种一次。
+     * 桂电/深大各一条带赞评的动态（公共频道会聚合给桂航用户看）、桂电一条零互动动态（只进本校频道，验证「优质」门槛）、
+     * 桂航一条本校动态（本校频道显示；对桂航用户不出现在公共频道）。
+     */
+    private void seedPlazaDemo() {
+        Long posts = jdbc.queryForObject("select count(*) from biz_channel_post", Long.class);
+        if (posts != null && posts > 0) {
+            return;
+        }
+        long gdChannel = channelIdBySchoolName("桂林电子科技大学");
+        long szChannel = channelIdBySchoolName("深圳大学");
+        long gxChannel = channelIdBySchoolName("桂林航天工业学院");
+        long gdUser = plazaDemoUser("13900000011", "桂电小陈", "桂林电子科技大学",
+                "计算机与信息安全学院", "软件工程");
+        long szUser = plazaDemoUser("13900000012", "深大阿琳", "深圳大学",
+                "计算机与软件学院", "计算机科学与技术");
+        long buyerId = userId("13800000002");
+        long sellerId = userId("13800000003");
+        if (gdChannel <= 0 || gdUser <= 0) {
+            return;
+        }
+        LocalDateTime now = LocalDateTime.now();
+        long p1 = insertPlazaPost(gdChannel, gdUser,
+                "期末复习季，整理了一份《数据结构》重点题型清单，有需要的同学可以到本校频道交流～", now.minusHours(5));
+        long p2 = 0;
+        if (szChannel > 0 && szUser > 0) {
+            p2 = insertPlazaPost(szChannel, szUser,
+                    "图书馆四楼靠窗的位置超适合背书，今天还捡到两本学长留下的考研笔记，分享给需要的同学。",
+                    now.minusDays(1));
+        }
+        insertPlazaPost(gdChannel, gdUser,
+                "求推荐二手《概率论与数理统计》教材，7 成新以上就可以，有出的同学欢迎留言～", now.minusHours(2));
+        if (gxChannel > 0 && buyerId > 0) {
+            insertPlazaPost(gxChannel, buyerId,
+                    "本周三晚上在图书馆西门自提点交接教材，有顺路的同学可以一起～", now.minusHours(8));
+        }
+        if (buyerId > 0) {
+            addPlazaLike(p1, buyerId);
+            addPlazaComment(p1, buyerId, "太实用了，已经收藏，谢谢分享！", now.minusHours(4));
+            if (p2 > 0) {
+                addPlazaLike(p2, buyerId);
+                addPlazaComment(p2, buyerId, "四楼靠窗确实很安静，推荐！", now.minusHours(20));
+            }
+        }
+        if (sellerId > 0 && sellerId != buyerId) {
+            addPlazaLike(p1, sellerId);
+        }
+        log.info("广场演示数据初始化完成：桂电频道动态 2 条、深大频道 {} 条、桂航频道 {} 条",
+                p2 > 0 ? 1 : 0, gxChannel > 0 && buyerId > 0 ? 1 : 0);
+    }
+
+    private long channelIdBySchoolName(String schoolName) {
+        List<Long> ids = jdbc.queryForList("select c.id from biz_channel c join sys_school s on s.id = c.school_id "
+                + "where s.name=? and s.deleted=0 and c.status='ENABLED' order by c.id limit 1", Long.class, schoolName);
+        return ids.isEmpty() ? 0L : ids.get(0);
+    }
+
+    private long plazaDemoUser(String phone, String nickname, String schoolName, String college, String major) {
+        long exist = userId(phone);
+        if (exist > 0) {
+            return exist;
+        }
+        List<Long> schoolIds = jdbc.queryForList(
+                "select id from sys_school where name=? and deleted=0 order by id limit 1",
+                Long.class, schoolName);
+        if (schoolIds.isEmpty()) {
+            return 0L;
+        }
+        jdbc.update("insert into sys_user (nickname, phone, real_name, student_no, school_id, college, major, "
+                        + "grade, dorm, credit_score, id_verified, face_verified, student_verified, role, "
+                        + "verify_state, status, avatar) values (?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?)",
+                nickname, phone, nickname, "", schoolIds.get(0), college, major, "2023", "", 100,
+                1, 1, 1, "STUDENT", "VERIFIED", "NORMAL", "");
+        long id = userId(phone);
+        if (id > 0) {
+            jdbc.update("insert into user_auth (user_id, auth_type, identifier, credential, verified) "
+                    + "values (?,?,?,?,?)", id, "PASSWORD", phone, encoder.encode("123456"), 1);
+        }
+        return id;
+    }
+
+    private long insertPlazaPost(long channelId, long authorId, String content, LocalDateTime createdAt) {
+        jdbc.update("insert into biz_channel_post (channel_id, author_id, content, images, like_count, "
+                        + "comment_count, status, created_at, updated_at) values (?,?,?,?,?,?,?,?,?)",
+                channelId, authorId, content, "", 0, 0, "PUBLISHED", createdAt, createdAt);
+        Long id = jdbc.queryForObject("select max(id) from biz_channel_post", Long.class);
+        return id == null ? 0L : id;
+    }
+
+    private void addPlazaLike(long postId, long userId) {
+        if (postId <= 0 || userId <= 0) {
+            return;
+        }
+        Long exists = jdbc.queryForObject(
+                "select count(*) from biz_channel_post_like where post_id=? and user_id=?",
+                Long.class, postId, userId);
+        if (exists != null && exists > 0) {
+            return;
+        }
+        jdbc.update("insert into biz_channel_post_like (post_id, user_id, created_at) values (?,?,?)",
+                postId, userId, LocalDateTime.now());
+        jdbc.update("update biz_channel_post set like_count = like_count + 1 where id=?", postId);
+    }
+
+    private void addPlazaComment(long postId, long userId, String content, LocalDateTime createdAt) {
+        if (postId <= 0 || userId <= 0) {
+            return;
+        }
+        jdbc.update("insert into biz_channel_post_comment (post_id, user_id, content, created_at) values (?,?,?,?)",
+                postId, userId, content, createdAt);
+        jdbc.update("update biz_channel_post set comment_count = comment_count + 1 where id=?", postId);
     }
 
     private void backfillSchoolCodes() {
