@@ -49,6 +49,10 @@ export function getOrderDetail(orderNo) {
   return request.get(`/v1/admin/orders/${orderNo}`)
 }
 
+export function getOrderRefunds(orderNo) {
+  return request.get(`/v1/orders/${orderNo}/refunds`)
+}
+
 // ---------- 退款仲裁 ----------
 export function judgeRefund(refundId, data) {
   return request.post(`/v1/orders/refunds/${refundId}/judge`, data)

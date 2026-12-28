@@ -11,6 +11,7 @@ import com.textbook.loop.domain.BizConversation;
 import com.textbook.loop.domain.BizListing;
 import com.textbook.loop.domain.BizMessage;
 import com.textbook.loop.domain.BizOrders;
+import com.textbook.loop.domain.BizRefund;
 import com.textbook.loop.domain.BizReview;
 import com.textbook.loop.domain.BizSettlement;
 import com.textbook.loop.domain.BizTicket;
@@ -26,6 +27,7 @@ import com.textbook.loop.mapper.BizConversationMapper;
 import com.textbook.loop.mapper.BizListingMapper;
 import com.textbook.loop.mapper.BizMessageMapper;
 import com.textbook.loop.mapper.BizOrdersMapper;
+import com.textbook.loop.mapper.BizRefundMapper;
 import com.textbook.loop.mapper.BizReviewMapper;
 import com.textbook.loop.mapper.BizSettlementMapper;
 import com.textbook.loop.mapper.BizTicketMapper;
@@ -63,6 +65,7 @@ public class AdminService {
     private final SysUserMapper userMapper;
     private final BizListingMapper listingMapper;
     private final BizOrdersMapper ordersMapper;
+    private final BizRefundMapper refundMapper;
     private final SysTextbookMapper textbookMapper;
     private final BizTicketMapper ticketMapper;
     private final BizGroupBuyMapper groupBuyMapper;
@@ -82,6 +85,7 @@ public class AdminService {
     private final NoticeService noticeService;
 
     public AdminService(SysUserMapper userMapper, BizListingMapper listingMapper, BizOrdersMapper ordersMapper,
+                        BizRefundMapper refundMapper,
                         SysTextbookMapper textbookMapper, BizTicketMapper ticketMapper,
                         BizGroupBuyMapper groupBuyMapper, BizReviewMapper reviewMapper,
                         BizTrackEventMapper trackMapper, StatDailyMapper statMapper,
@@ -95,6 +99,7 @@ public class AdminService {
         this.userMapper = userMapper;
         this.listingMapper = listingMapper;
         this.ordersMapper = ordersMapper;
+        this.refundMapper = refundMapper;
         this.textbookMapper = textbookMapper;
         this.ticketMapper = ticketMapper;
         this.groupBuyMapper = groupBuyMapper;
@@ -309,6 +314,16 @@ public class AdminService {
         for (SysUser user : userMapper.selectBatchIds(userIds)) {
             names.put(user.getId(), user.getNickname());
         }
+        Set<Long> orderIds = new HashSet<>();
+        for (BizOrders order : rows) {
+            orderIds.add(order.getId());
+        }
+        Map<Long, BizRefund> latestRefunds = new HashMap<>();
+        for (BizRefund refund : refundMapper.selectList(new LambdaQueryWrapper<BizRefund>()
+                .in(BizRefund::getOrderId, orderIds)
+                .orderByDesc(BizRefund::getId))) {
+            latestRefunds.putIfAbsent(refund.getOrderId(), refund);
+        }
         List<Map<String, Object>> views = new ArrayList<>();
         for (BizOrders order : rows) {
             Map<String, Object> view = new LinkedHashMap<>();
@@ -327,6 +342,16 @@ public class AdminService {
             view.put("payChannel", order.getPayChannel());
             view.put("createdAt", order.getCreatedAt());
             view.put("refundReason", order.getRefundReason());
+            BizRefund refund = latestRefunds.get(order.getId());
+            if (refund != null) {
+                view.put("refundId", refund.getId());
+                view.put("refundStatus", refund.getStatus());
+                view.put("refundAmount", refund.getAmount());
+                view.put("refundCreatedAt", refund.getCreatedAt());
+                view.put("refundEvidenceUrl", refund.getEvidenceUrl());
+                view.put("platformVerdict", refund.getPlatformVerdict());
+                view.put("platformRemark", refund.getPlatformRemark());
+            }
             views.add(view);
         }
         return new PageResult<>(views, result.getTotal(), result.getCurrent(), result.getSize());

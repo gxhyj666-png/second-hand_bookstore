@@ -142,12 +142,13 @@
             />
           </div>
         </template>
-        <el-empty v-else description="订单接口未返回退款记录" :image-size="60" />
+        <el-empty v-else-if="!refundLoading" description="该订单暂无退款记录" :image-size="60" />
+        <el-skeleton v-else :rows="3" animated />
 
         <div class="drawer-tip">
           <el-icon><InfoFilled /></el-icon>
           <span>
-            当前后端暂未提供「按订单查询退款记录」的接口，若页面提示“接口未返回”，请在下方的判定弹窗中手动填写退款单 ID。
+            退款单信息自动读取自订单的退款申请记录（GET /v1/orders/{orderNo}/refunds），判定弹窗会自动填入仲裁中的退款单 ID，如未取到仍可手动修改。
           </span>
         </div>
       </template>
@@ -177,7 +178,16 @@
           <span>{{ judgeOrder?.orderNo }}</span>
         </el-form-item>
         <el-form-item label="退款单 ID" prop="refundId">
-          <el-input v-model="judgeForm.refundId" placeholder="后端未返回时请手动填写退款申请 ID" />
+          <div class="refund-id-row">
+            <el-input
+              v-model="judgeForm.refundId"
+              :disabled="judgeRefundLoading"
+              placeholder="自动获取仲裁中的退款单 ID，可手动修改"
+            />
+            <el-button link type="primary" :loading="judgeRefundLoading" @click="resolveJudgeRefundId">
+              重新获取
+            </el-button>
+          </div>
         </el-form-item>
         <el-form-item label="判定结果" prop="buyerWin">
           <el-radio-group v-model="judgeForm.buyerWin">
@@ -208,7 +218,7 @@
 import { computed, onMounted, reactive, ref } from 'vue'
 import { ElMessage } from 'element-plus'
 import { Search } from '@element-plus/icons-vue'
-import { getOrderDetail, getOrders, judgeRefund } from '@/api/modules'
+import { getOrderDetail, getOrderRefunds, getOrders, judgeRefund } from '@/api/modules'
 
 const statusOptions = [
   { label: '仲裁中（可判定）', value: 'ARBITRATING' },
@@ -252,10 +262,13 @@ const orderNoInput = ref('')
 
 const detailVisible = ref(false)
 const currentOrder = ref(null)
+const currentRefunds = ref([])
+const refundLoading = ref(false)
 
 const judgeVisible = ref(false)
 const judgeOrder = ref(null)
 const judgeFormRef = ref(null)
+const judgeRefundLoading = ref(false)
 const judgeForm = reactive({ refundId: '', buyerWin: true, note: '' })
 const judgeRules = {
   refundId: [
@@ -269,7 +282,7 @@ const judgeRules = {
 }
 
 const arbitratingCount = computed(() => rows.value.filter((row) => row.status === 'ARBITRATING').length)
-const currentRefund = computed(() => refundOf(currentOrder.value))
+const currentRefund = computed(() => refundOf(currentOrder.value) || currentRefunds.value[0] || null)
 
 function refundOf(order) {
   if (!order) return null
@@ -329,6 +342,20 @@ async function load() {
   }
 }
 
+async function fetchOrderRefunds(orderNo) {
+  if (!orderNo) return []
+  refundLoading.value = true
+  try {
+    const res = await getOrderRefunds(orderNo)
+    const list = Array.isArray(res) ? res : res?.records || []
+    return list.slice().sort((a, b) => Number(b.id || 0) - Number(a.id || 0))
+  } catch (e) {
+    return []
+  } finally {
+    refundLoading.value = false
+  }
+}
+
 async function lookupByNo(orderNo) {
   const no = String(orderNo || '').trim()
   if (!no) {
@@ -343,7 +370,9 @@ async function lookupByNo(orderNo) {
       return
     }
     currentOrder.value = order
+    currentRefunds.value = []
     detailVisible.value = true
+    currentRefunds.value = await fetchOrderRefunds(no)
   } finally {
     lookupLoading.value = false
   }
@@ -355,7 +384,35 @@ function handleLookup() {
 
 function openDetail(row) {
   currentOrder.value = row
+  currentRefunds.value = []
   detailVisible.value = true
+  if (row?.orderNo) {
+    fetchOrderRefunds(row.orderNo).then((list) => {
+      if (currentOrder.value?.orderNo === row.orderNo) currentRefunds.value = list
+    })
+  }
+}
+
+async function resolveJudgeRefundId() {
+  const order = judgeOrder.value
+  if (!order?.orderNo) return
+  judgeRefundLoading.value = true
+  try {
+    const list = await fetchOrderRefunds(order.orderNo)
+    const arbitrating = list.find((item) => item.status === 'ARBITRATING')
+    const target = arbitrating || list[0]
+    if (target?.id != null) {
+      judgeForm.refundId = String(target.id)
+      judgeFormRef.value?.clearValidate('refundId')
+      if (!arbitrating) {
+        ElMessage.warning('未找到仲裁中的退款单，已填入最新一条退款单 ID，请核对状态')
+      }
+    } else {
+      ElMessage.warning('该订单暂无退款记录，请确认买家已申请平台介入')
+    }
+  } finally {
+    judgeRefundLoading.value = false
+  }
 }
 
 function openJudge(row) {
@@ -365,6 +422,9 @@ function openJudge(row) {
   judgeForm.buyerWin = true
   judgeForm.note = ''
   judgeVisible.value = true
+  if (!judgeForm.refundId) {
+    resolveJudgeRefundId()
+  }
 }
 
 function resetJudge() {
@@ -373,6 +433,7 @@ function resetJudge() {
   judgeForm.note = ''
   judgeForm.buyerWin = true
   judgeOrder.value = null
+  judgeRefundLoading.value = false
 }
 
 async function handleJudge() {
@@ -403,6 +464,13 @@ onMounted(load)
 </script>
 
 <style scoped>
+.refund-id-row {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  width: 100%;
+}
+
 .rule-box {
   display: flex;
   gap: 12px;
