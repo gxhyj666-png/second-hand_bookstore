@@ -42,24 +42,71 @@ export function isWechatBrowser() {
  */
 export function jumpToPay(url, meta) {
   if (!url || typeof window === 'undefined') return false
+  const payload = JSON.stringify({ ...(meta || {}), ts: Date.now() })
   try {
-    sessionStorage.setItem(PENDING_KEY, JSON.stringify(meta || {}))
+    sessionStorage.setItem(PENDING_KEY, payload)
   } catch (e) {
     /* 隐私模式下写不进去也不影响主流程 */
+  }
+  try {
+    localStorage.setItem(PENDING_KEY, payload)
+  } catch (e) {
+    /* 忽略本地存储不可用 */
   }
   window.location.href = url
   return true
 }
 
-/** 取走并清空「跳转支付未回跳验证」标记，返回值形如 { type: 'order', id: '…' } */
-export function takePendingPay() {
-  if (typeof window === 'undefined') return null
+const PENDING_TTL_MS = 30 * 60 * 1000
+
+function parsePending(raw) {
+  if (!raw) return null
   try {
-    const raw = sessionStorage.getItem(PENDING_KEY)
-    if (!raw) return null
-    sessionStorage.removeItem(PENDING_KEY)
-    return JSON.parse(raw)
+    const obj = JSON.parse(raw)
+    if (obj && obj.ts && Date.now() - Number(obj.ts) > PENDING_TTL_MS) return null
+    return obj
   } catch (e) {
     return null
   }
+}
+
+function readPendingRaw() {
+  if (typeof window === 'undefined') return ''
+  try {
+    const s = sessionStorage.getItem(PENDING_KEY)
+    if (s) return s
+  } catch (e) {
+    /* ignore */
+  }
+  try {
+    return localStorage.getItem(PENDING_KEY) || ''
+  } catch (e) {
+    return ''
+  }
+}
+
+function clearPending() {
+  try {
+    sessionStorage.removeItem(PENDING_KEY)
+  } catch (e) {
+    /* ignore */
+  }
+  try {
+    localStorage.removeItem(PENDING_KEY)
+  } catch (e) {
+    /* ignore */
+  }
+}
+
+/** 只读查看待回跳的支付标记（不消费），形如 { type: 'order', id: '…' } */
+export function peekPendingPay() {
+  return parsePending(readPendingRaw())
+}
+
+/** 取走并清空「跳转支付未回跳验证」标记，返回值形如 { type: 'order', id: '…' } */
+export function takePendingPay() {
+  if (typeof window === 'undefined') return null
+  const obj = parsePending(readPendingRaw())
+  clearPending()
+  return obj
 }

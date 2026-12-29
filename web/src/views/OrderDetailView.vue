@@ -1349,6 +1349,9 @@ async function resumePendingPay() {
     if (s.feeStatus === 'PAID') {
       showToast('服务费支付成功，订单已确认')
       await load()
+    } else if (s.feeStatus === 'PAYING') {
+      showToast('正在确认支付结果，请稍候…')
+      startPayPolling()
     }
   } catch {
     // 查询失败时用户可手动点「我已完成支付」

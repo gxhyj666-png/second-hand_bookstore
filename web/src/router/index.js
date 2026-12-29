@@ -1,5 +1,6 @@
 import { createRouter, createWebHashHistory } from 'vue-router'
 import { showToast } from 'vant'
+import { peekPendingPay } from '@/utils/client'
 
 /**
  * 用 hash 路由：① 静态托管不需要 history fallback；② 将来 Capacitor 打包 APK 时本地加载不会 404。
@@ -67,6 +68,12 @@ const router = createRouter({
 
 router.beforeEach(async (to) => {
   document.title = to.meta.title ? `${to.meta.title} · 同窗书` : '同窗书 · 校园教材循环'
+  // 跳转收银台支付完回到站点根地址时，按待回跳标记送回对应订单详情页（由订单页挂载后补查支付结果）
+  const pending = peekPendingPay()
+  if (pending && pending.type === 'order' && pending.id) {
+    const target = `/order/${pending.id}`
+    if (to.path !== target) return { path: target }
+  }
   if (to.meta.auth && !localStorage.getItem('tl_token')) {
     return { path: '/login', query: { redirect: to.fullPath } }
   }
